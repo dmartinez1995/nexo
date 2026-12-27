@@ -18,6 +18,8 @@ import type {
   BucketCategory,
   BucketItem,
   CycleConfig,
+  CyclePrivacy,
+  CycleSymptomId,
   Expense,
   ImportantDate,
   Locale,
@@ -72,6 +74,11 @@ type Action =
   | { type: 'UPDATE_USER_FAVORITES'; userId: UserId; patch: Partial<UserFavorites> }
   | { type: 'UPDATE_SETTINGS'; patch: Partial<Omit<AppSettings, 'cycle'>> }
   | { type: 'UPDATE_CYCLE'; patch: Partial<CycleConfig> }
+  | { type: 'TOGGLE_CYCLE_SYMPTOM'; dateISO: string; symptomId: CycleSymptomId }
+  | { type: 'SAVE_CYCLE_NOTE'; dateISO: string; note: string }
+  | { type: 'TOGGLE_CYCLE_PERIOD_DAY'; dateISO: string }
+  | { type: 'UPDATE_CYCLE_PRIVACY'; patch: Partial<CyclePrivacy> }
+  | { type: 'START_PERIOD_TODAY'; dateISO: string }
   | { type: 'REPLACE_STATE'; state: NexoState };
 
 function nexoReducer(state: NexoState, action: Action): NexoState {
@@ -326,6 +333,115 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
           cycle: { ...state.settings.cycle, ...action.patch },
         },
       };
+
+    case 'TOGGLE_CYCLE_SYMPTOM': {
+      const existing = state.settings.cycle.dailyLogs[action.dateISO] ?? {
+        date: action.dateISO,
+        symptoms: [],
+        note: '',
+      };
+      const has = existing.symptoms.includes(action.symptomId);
+      const nextSymptoms = has
+        ? existing.symptoms.filter((s) => s !== action.symptomId)
+        : [...existing.symptoms, action.symptomId];
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          cycle: {
+            ...state.settings.cycle,
+            dailyLogs: {
+              ...state.settings.cycle.dailyLogs,
+              [action.dateISO]: { ...existing, symptoms: nextSymptoms },
+            },
+          },
+        },
+      };
+    }
+
+    case 'SAVE_CYCLE_NOTE': {
+      const existing = state.settings.cycle.dailyLogs[action.dateISO] ?? {
+        date: action.dateISO,
+        symptoms: [],
+        note: '',
+      };
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          cycle: {
+            ...state.settings.cycle,
+            dailyLogs: {
+              ...state.settings.cycle.dailyLogs,
+              [action.dateISO]: { ...existing, note: action.note.trim() },
+            },
+          },
+        },
+      };
+    }
+
+    case 'TOGGLE_CYCLE_PERIOD_DAY': {
+      const existing = state.settings.cycle.dailyLogs[action.dateISO] ?? {
+        date: action.dateISO,
+        symptoms: [],
+        note: '',
+      };
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          cycle: {
+            ...state.settings.cycle,
+            dailyLogs: {
+              ...state.settings.cycle.dailyLogs,
+              [action.dateISO]: { ...existing, isPeriodDay: !existing.isPeriodDay },
+            },
+          },
+        },
+      };
+    }
+
+    case 'UPDATE_CYCLE_PRIVACY':
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          cycle: {
+            ...state.settings.cycle,
+            privacy: { ...state.settings.cycle.privacy, ...action.patch },
+          },
+        },
+      };
+
+    case 'START_PERIOD_TODAY': {
+      const history = state.settings.cycle.periodHistory ?? [];
+      const alreadyLogged = history.some((h) => h.startDate === action.dateISO);
+      const nextHistory = alreadyLogged
+        ? history
+        : [...history, { id: createId('ph'), startDate: action.dateISO }].sort((a, b) =>
+            a.startDate.localeCompare(b.startDate)
+          );
+      const existing = state.settings.cycle.dailyLogs[action.dateISO] ?? {
+        date: action.dateISO,
+        symptoms: [],
+        note: '',
+      };
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          cycle: {
+            ...state.settings.cycle,
+            lastPeriodStart: action.dateISO,
+            periodHistory: nextHistory,
+            dailyLogs: {
+              ...state.settings.cycle.dailyLogs,
+              [action.dateISO]: { ...existing, isPeriodDay: true },
+            },
+          },
+        },
+      };
+    }
 
     case 'REPLACE_STATE':
       return action.state;
@@ -781,6 +897,35 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     [pushToast, t.inicio.cycleTitle]
   );
 
+  const toggleCycleSymptom = useCallback((dateISO: string, symptomId: CycleSymptomId) => {
+    dispatch({ type: 'TOGGLE_CYCLE_SYMPTOM', dateISO, symptomId });
+  }, []);
+
+  const saveCycleDailyNote = useCallback(
+    (dateISO: string, note: string) => {
+      dispatch({ type: 'SAVE_CYCLE_NOTE', dateISO, note });
+      pushToast(t.common.save, { emoji: '📝', tone: 'success' });
+    },
+    [pushToast, t.common.save]
+  );
+
+  const toggleCyclePeriodDay = useCallback((dateISO: string) => {
+    dispatch({ type: 'TOGGLE_CYCLE_PERIOD_DAY', dateISO });
+  }, []);
+
+  const updateCyclePrivacy = useCallback(
+    (patch: Partial<CyclePrivacy>) => {
+      dispatch({ type: 'UPDATE_CYCLE_PRIVACY', patch });
+      pushToast(t.common.save, { emoji: '🔒', tone: 'neutral' });
+    },
+    [pushToast, t.common.save]
+  );
+
+  const startPeriodToday = useCallback(() => {
+    dispatch({ type: 'START_PERIOD_TODAY', dateISO: formatLocalISO(new Date()) });
+    pushToast(t.inicio.startedToday, { emoji: '🌙', tone: 'success' });
+  }, [pushToast, t.inicio.startedToday]);
+
   const exportBackup = useCallback(() => storage.exportJson(state), [state]);
 
   const importBackup = useCallback(
@@ -846,6 +991,11 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       updateUserFavorites,
       updateSettings,
       updateCycle,
+      toggleCycleSymptom,
+      saveCycleDailyNote,
+      toggleCyclePeriodDay,
+      updateCyclePrivacy,
+      startPeriodToday,
       exportBackup,
       importBackup,
       resetAllData,
@@ -894,6 +1044,11 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       updateUserFavorites,
       updateSettings,
       updateCycle,
+      toggleCycleSymptom,
+      saveCycleDailyNote,
+      toggleCyclePeriodDay,
+      updateCyclePrivacy,
+      startPeriodToday,
       exportBackup,
       importBackup,
       resetAllData,

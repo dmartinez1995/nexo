@@ -6,6 +6,8 @@ import type {
   BucketCategory,
   BucketItem,
   CycleConfig,
+  CyclePrivacy,
+  CycleSymptomId,
   Expense,
   ImportantDate,
   Locale,
@@ -93,6 +95,11 @@ export interface NexoContextValue {
   updateUserFavorites: (userId: UserId, patch: Partial<UserFavorites>) => void;
   updateSettings: (patch: Partial<Omit<AppSettings, 'cycle'>>) => void;
   updateCycle: (patch: Partial<CycleConfig>) => void;
+  toggleCycleSymptom: (dateISO: string, symptomId: CycleSymptomId) => void;
+  saveCycleDailyNote: (dateISO: string, note: string) => void;
+  toggleCyclePeriodDay: (dateISO: string) => void;
+  updateCyclePrivacy: (patch: Partial<CyclePrivacy>) => void;
+  startPeriodToday: () => void;
   exportBackup: () => string;
   importBackup: (raw: string) => void;
   resetAllData: () => void;

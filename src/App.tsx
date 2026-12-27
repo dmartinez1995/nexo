@@ -6,7 +6,7 @@ import { ToastHost } from './components/layout/ToastHost';
 import { QuestionFlowModal } from './components/questions/QuestionFlowModal';
 import { NexoProvider } from './context/NexoContext';
 import { useNexo } from './context/useNexo';
-import { pickRandomUnanswered } from './data/questionBank';
+import { pickNextUnanswered } from './data/questionBank';
 import { CasaPage } from './pages/CasaPage';
 import { InicioPage } from './pages/InicioPage';
 import { NosotrosPage } from './pages/NosotrosPage';
@@ -26,10 +26,10 @@ function AppShell() {
   }, []);
 
   const needsOnboarding = state.auth.isAuthenticated && activeUser.onboardingDone === false;
-  const onboardingQuestions = useMemo(() => {
-    if (!needsOnboarding) return [];
+  const onboardingInitialQuestion = useMemo(() => {
+    if (!needsOnboarding) return null;
     const answered = new Set((state.questionAnswers[activeUser.id] ?? []).map((a) => a.questionId));
-    return pickRandomUnanswered(answered, 3);
+    return pickNextUnanswered(answered);
   }, [activeUser.id, needsOnboarding, state.questionAnswers]);
 
   if (!state.auth.isAuthenticated) {
@@ -42,11 +42,11 @@ function AppShell() {
   }
 
   return (
-    <div className="min-h-dvh w-full max-w-[430px] mx-auto bg-cream dark:bg-night shadow-[0_0_50px_rgba(31,29,27,0.08)] dark:shadow-[0_0_60px_rgba(0,0,0,0.45)] flex flex-col relative overflow-x-hidden">
+    <div className="min-h-dvh w-full max-w-[460px] sm:max-w-[680px] lg:max-w-[820px] mx-auto bg-cream dark:bg-night shadow-[0_0_50px_rgba(31,29,27,0.08)] dark:shadow-[0_0_60px_rgba(0,0,0,0.45)] flex flex-col relative overflow-x-hidden">
       <Header activeTab={activeTab} />
       <ToastHost />
 
-      <main className="flex-1 px-4 pt-4 pb-28">
+      <main className="flex-1 safe-px pt-4 pb-28">
         {activeTab === 'inicio' && (
           <InicioPage onNavigateTab={setActiveTab} onNavigateCasa={navigateToCasa} />
         )}
@@ -62,7 +62,7 @@ function AppShell() {
       <QuestionFlowModal
         open={needsOnboarding}
         onClose={() => undefined}
-        questions={onboardingQuestions}
+        initialQuestion={onboardingInitialQuestion}
         mode="onboarding"
       />
     </div>

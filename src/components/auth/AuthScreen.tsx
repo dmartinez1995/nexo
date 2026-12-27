@@ -51,7 +51,7 @@ export function AuthScreen() {
   };
 
   return (
-    <div className="min-h-dvh w-full max-w-[430px] mx-auto bg-cream dark:bg-night px-5 py-6 flex flex-col justify-between shadow-[0_0_50px_rgba(31,29,27,0.08)] dark:shadow-[0_0_60px_rgba(0,0,0,0.45)] overflow-x-hidden">
+    <div className="min-h-dvh w-full max-w-[460px] sm:max-w-[500px] mx-auto bg-cream dark:bg-night safe-px safe-pt safe-pb py-6 flex flex-col justify-between shadow-[0_0_50px_rgba(31,29,27,0.08)] dark:shadow-[0_0_60px_rgba(0,0,0,0.45)] overflow-x-hidden">
       {/* Selector de idioma arriba */}
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white dark:bg-night-surface border border-line dark:border-night-line text-[10.5px] font-bold text-ink-soft dark:text-[#B6ACA2]">

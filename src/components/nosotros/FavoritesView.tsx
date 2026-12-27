@@ -348,8 +348,8 @@ export function FavoritesView() {
       <QuestionFlowModal
         open={questionOpen}
         onClose={() => setQuestionOpen(false)}
-        questions={questionList}
-        mode="single"
+        initialQuestion={questionList[0] ?? null}
+        mode="continuous"
       />
     </div>
   );

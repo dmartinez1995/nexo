@@ -714,6 +714,56 @@ export function createInitialState(): NexoState {
         lastPeriodStart,
         cycleLength: 28,
         periodLength: 5,
+        privacy: {
+          shareSymptoms: true,
+          shareNotes: false,
+        },
+        periodHistory: [
+          { id: 'ph-1', startDate: addDays(now, -103), lengthDays: 29 },
+          { id: 'ph-2', startDate: addDays(now, -74), lengthDays: 28 },
+          { id: 'ph-3', startDate: addDays(now, -46), lengthDays: 28 },
+          { id: 'ph-4', startDate: lastPeriodStart },
+        ],
+        dailyLogs: {
+          [addDays(now, -18)]: {
+            date: addDays(now, -18),
+            symptoms: ['colicos', 'fatiga', 'antojos'],
+            note: 'Primer día con algo de cólicos, me provocó té caliente.',
+            isPeriodDay: true,
+          },
+          [addDays(now, -17)]: {
+            date: addDays(now, -17),
+            symptoms: ['colicos', 'hinchazon', 'sensible'],
+            note: 'Mejor en la tarde descansando en casa.',
+            isPeriodDay: true,
+          },
+          [addDays(now, -16)]: {
+            date: addDays(now, -16),
+            symptoms: ['fatiga', 'antojos'],
+            note: '',
+            isPeriodDay: true,
+          },
+          [addDays(now, -10)]: {
+            date: addDays(now, -10),
+            symptoms: ['buen_humor', 'energia'],
+            note: 'Muy buena energía para salir.',
+          },
+          [addDays(now, -5)]: {
+            date: addDays(now, -5),
+            symptoms: ['energia', 'buen_humor', 'piel_sensible'],
+            note: '',
+          },
+          [addDays(now, -1)]: {
+            date: addDays(now, -1),
+            symptoms: ['hinchazon', 'antojos', 'sensible'],
+            note: 'Un poco más sensible de lo normal hoy.',
+          },
+          [formatLocalISO(now)]: {
+            date: formatLocalISO(now),
+            symptoms: ['fatiga', 'antojos'],
+            note: 'Hoy me provocaría un plan tranquilo con algo dulce.',
+          },
+        },
       },
     },
   };

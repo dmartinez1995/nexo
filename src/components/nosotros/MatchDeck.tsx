@@ -181,7 +181,7 @@ export function MatchDeck() {
       </p>
 
       {currentCard ? (
-        <div className="space-y-4">
+        <div className="space-y-4 max-w-[420px] mx-auto w-full">
           <div className="relative h-[290px] flex items-center justify-center touch-pan-y">
             {pendingCards[1] && (
               <div

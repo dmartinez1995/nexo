@@ -19,6 +19,7 @@ import type {
   PlanesSubTab,
 } from '../types/nexo';
 import { buildGoogleCalendarUrl, downloadICSFile } from '../utils/calendar';
+import { checkDateCycleOverlap, predictNextCycles } from '../utils/cycle';
 import { formatFullDateEs, formatLocalISO, getCountdownDays } from '../utils/dates';
 import { Modal } from '../components/ui/Modal';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
@@ -86,16 +87,25 @@ export function PlanesPage() {
   const [memoryDate, setMemoryDate] = useState(() => formatLocalISO(new Date()));
   const [memoryNote, setMemoryNote] = useState('');
 
+  const cyclePredictions = useMemo(
+    () => predictNextCycles(state.settings.cycle, 6),
+    [state.settings.cycle]
+  );
+
   const sortedDates = useMemo(() => {
     return state.importantDates
-      .map((item) => ({ item, days: getCountdownDays(item) }))
+      .map((item) => ({
+        item,
+        days: getCountdownDays(item),
+        cycleOverlap: checkDateCycleOverlap(item.date, state.settings.cycle, cyclePredictions),
+      }))
       .sort((a, b) => {
         const aFuture = a.days >= 0;
         const bFuture = b.days >= 0;
         if (aFuture !== bFuture) return aFuture ? -1 : 1;
         return aFuture ? a.days - b.days : b.days - a.days;
       });
-  }, [state.importantDates]);
+  }, [cyclePredictions, state.importantDates, state.settings.cycle]);
 
   const filteredBucket = useMemo(() => {
     return state.bucketList.filter((item) => {
@@ -236,10 +246,32 @@ export function PlanesPage() {
               <p className="text-[12px] text-ink-soft mt-1">{t.planes.noDatesSub}</p>
             </div>
           ) : (
-            <div className="space-y-2.5">
-              {sortedDates.map(({ item, days }) => {
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+              {sortedDates.map(({ item, days, cycleOverlap }) => {
                 const isSoon = days >= 0 && days <= 7;
                 const isPast = days < 0;
+
+                const overlapLabel =
+                  cycleOverlap === 'period'
+                    ? locale === 'en'
+                      ? 'Est. period'
+                      : 'Posible periodo'
+                    : cycleOverlap === 'ovulation'
+                    ? locale === 'en'
+                      ? 'Ovulation'
+                      : 'Ovulación'
+                    : cycleOverlap === 'fertile'
+                    ? locale === 'en'
+                      ? 'Fertile window'
+                      : 'Ventana fértil'
+                    : null;
+
+                const overlapClass =
+                  cycleOverlap === 'period'
+                    ? 'bg-rose-soft dark:bg-rose/20 text-rose dark:text-[#F4B4C0]'
+                    : cycleOverlap === 'ovulation'
+                    ? 'bg-amber-soft dark:bg-amber/20 text-[#9E6B18] dark:text-[#F2C97D]'
+                    : 'bg-sage-soft dark:bg-sage/20 text-sage dark:text-[#9FD0C1]';
 
                 return (
                   <div
@@ -281,6 +313,15 @@ export function PlanesPage() {
                             </span>
                           )}
                         </p>
+
+                        {overlapLabel && (
+                          <span
+                            className={`inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${overlapClass}`}
+                          >
+                            {cycleOverlap === 'period' ? '🩸' : cycleOverlap === 'ovulation' ? '☀️' : '🌱'}{' '}
+                            {overlapLabel}
+                          </span>
+                        )}
 
                         {item.note && (
                           <p className="text-[12px] text-ink/80 dark:text-[#D9D0C6] mt-1.5 leading-snug">

@@ -142,6 +142,24 @@ export function normalizeState(raw: unknown): NexoState {
             : fallback.settings.cycle.lastPeriodStart,
         cycleLength,
         periodLength,
+        privacy: isRecord(rawCycle.privacy)
+          ? {
+              shareSymptoms:
+                typeof rawCycle.privacy.shareSymptoms === 'boolean'
+                  ? rawCycle.privacy.shareSymptoms
+                  : fallback.settings.cycle.privacy.shareSymptoms,
+              shareNotes:
+                typeof rawCycle.privacy.shareNotes === 'boolean'
+                  ? rawCycle.privacy.shareNotes
+                  : fallback.settings.cycle.privacy.shareNotes,
+            }
+          : fallback.settings.cycle.privacy,
+        dailyLogs: isRecord(rawCycle.dailyLogs)
+          ? (rawCycle.dailyLogs as NexoState['settings']['cycle']['dailyLogs'])
+          : fallback.settings.cycle.dailyLogs,
+        periodHistory: Array.isArray(rawCycle.periodHistory)
+          ? (rawCycle.periodHistory as NexoState['settings']['cycle']['periodHistory'])
+          : fallback.settings.cycle.periodHistory,
       },
     },
   };

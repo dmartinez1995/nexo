@@ -357,7 +357,7 @@ export function ShoppingView() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
             {toBuyItems.map((item) => renderTile(item, 'cart'))}
           </div>
         )}
@@ -387,7 +387,7 @@ export function ShoppingView() {
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-2.5">
+          <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
             {pantryItems.map((item) => renderTile(item, 'pantry'))}
           </div>
         )}

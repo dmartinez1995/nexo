@@ -30,7 +30,7 @@ export function Modal({ open, onClose, title, subtitle, children }: ModalProps) 
       aria-label={title}
     >
       <div
-        className="w-full max-w-[430px] max-h-[88dvh] overflow-y-auto no-scrollbar bg-cream dark:bg-night-surface rounded-t-[28px] sm:rounded-[28px] border-t sm:border border-line dark:border-night-line shadow-2xl animate-nexo-slide-up safe-pb"
+        className="w-full max-w-[460px] sm:max-w-[500px] max-h-[90dvh] overflow-y-auto no-scrollbar bg-cream dark:bg-night-surface rounded-t-[28px] sm:rounded-[28px] border-t sm:border border-line dark:border-night-line shadow-2xl animate-nexo-slide-up safe-pb"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 pt-4 pb-3 bg-cream/95 dark:bg-night-surface/95 backdrop-blur-sm border-b border-line/60 dark:border-night-line/60">

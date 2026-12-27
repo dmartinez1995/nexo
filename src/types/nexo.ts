@@ -126,12 +126,44 @@ export interface UserMood {
 
 export type CyclePhaseId = 'menstrual' | 'follicular' | 'ovulation' | 'luteal';
 
+export type CycleSymptomId =
+  | 'colicos'
+  | 'fatiga'
+  | 'antojos'
+  | 'hinchazon'
+  | 'dolor_cabeza'
+  | 'piel_sensible'
+  | 'buen_humor'
+  | 'energia'
+  | 'sensible';
+
+export interface CycleDailyLog {
+  date: string; // YYYY-MM-DD
+  symptoms: CycleSymptomId[];
+  note: string;
+  isPeriodDay?: boolean;
+}
+
+export interface CyclePeriodRecord {
+  id: string;
+  startDate: string; // YYYY-MM-DD
+  lengthDays?: number;
+}
+
+export interface CyclePrivacy {
+  shareSymptoms: boolean;
+  shareNotes: boolean;
+}
+
 export interface CycleConfig {
   enabled: boolean;
   ownerId: UserId;
   lastPeriodStart: string; // YYYY-MM-DD
   cycleLength: number; // e.g., 28
   periodLength: number; // e.g., 5
+  privacy: CyclePrivacy;
+  dailyLogs: Record<string, CycleDailyLog>;
+  periodHistory: CyclePeriodRecord[];
 }
 
 export interface ImportantDate {

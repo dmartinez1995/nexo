@@ -14,7 +14,7 @@ export function Header({ activeTab }: HeaderProps) {
 
   return (
     <header className="sticky top-0 z-30 safe-pt bg-cream/90 dark:bg-night/90 backdrop-blur-md border-b border-line/70 dark:border-night-line/80">
-      <div className="px-5 h-14 flex items-center justify-between gap-3">
+      <div className="safe-px h-14 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           {activeTab === 'inicio' && (
             <div className="w-7 h-7 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line flex items-center justify-center shrink-0 shadow-xs">
