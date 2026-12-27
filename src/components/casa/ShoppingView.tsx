@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
-import { Check, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import { Check, ChevronRight, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
+import { DEFAULT_SHOPPING_CATALOG } from '../../data/defaultCatalog';
 import type { ShoppingCategory, ShoppingItem } from '../../types/nexo';
 import { suggestProductMeta } from '../../utils/shoppingMatcher';
 import { IconPicker } from '../ui/IconPicker';
@@ -12,6 +13,7 @@ const CATEGORY_EMOJI: Record<ShoppingCategory, string> = {
   lacteos: '🧀',
   despensa: '🫙',
   carniceria: '🥩',
+  farmacia: '💊',
   bebes: '👶',
   mascotas: '🐾',
   limpieza: '🧼',
@@ -19,6 +21,17 @@ const CATEGORY_EMOJI: Record<ShoppingCategory, string> = {
 };
 
 const ALL_CATEGORIES = Object.keys(CATEGORY_EMOJI) as ShoppingCategory[];
+const PREVIEW_PER_CATEGORY = 9;
+
+interface DisplayShoppingItem extends ShoppingItem {
+  persisted: boolean;
+  isCatalog: boolean;
+  tags: string[];
+}
+
+function stripAccents(value: string): string {
+  return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}
 
 export function ShoppingView() {
   const {
@@ -29,12 +42,12 @@ export function ShoppingView() {
     addShoppingItem,
     updateShoppingItem,
     deleteShoppingItem,
-    seedDefaultShoppingCatalog,
   } = useNexo();
   const isEn = locale === 'en';
 
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ShoppingCategory | 'all'>('all');
+  const [expandAllCatalog, setExpandAllCatalog] = useState(false);
 
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
@@ -45,13 +58,64 @@ export function ShoppingView() {
   const [categoryTouched, setCategoryTouched] = useState(false);
   const [autoMatched, setAutoMatched] = useState(false);
 
-  const [editingItem, setEditingItem] = useState<ShoppingItem | null>(null);
+  const [editingItem, setEditingItem] = useState<DisplayShoppingItem | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmoji, setEditEmoji] = useState('🛒');
   const [editCategory, setEditCategory] = useState<ShoppingCategory>('despensa');
   const [editNote, setEditNote] = useState('');
 
   const trimmedQuery = query.trim();
+  const normalizedQuery = stripAccents(trimmedQuery);
+
+  const catalogMaps = useMemo(() => {
+    const byId = new Map<string, string[]>();
+    const byName = new Map<string, string[]>();
+    for (const c of DEFAULT_SHOPPING_CATALOG) {
+      const tags = c.tags ?? [];
+      byId.set(c.clientId, tags);
+      byName.set(stripAccents(c.name), tags);
+    }
+    return { byId, byName };
+  }, []);
+
+  const mergedItems = useMemo<DisplayShoppingItem[]>(() => {
+    const existingIds = new Set<string>();
+    const existingNames = new Set<string>();
+    const persistedList: DisplayShoppingItem[] = state.shopping.map((item) => {
+      const normName = stripAccents(item.name);
+      existingIds.add(item.id);
+      existingNames.add(normName);
+      const isCatalog = catalogMaps.byId.has(item.id) || catalogMaps.byName.has(normName);
+      const tags = catalogMaps.byId.get(item.id) ?? catalogMaps.byName.get(normName) ?? [];
+      return {
+        ...item,
+        persisted: true,
+        isCatalog,
+        tags,
+      };
+    });
+
+    const catalogOnly: DisplayShoppingItem[] = [];
+    for (const c of DEFAULT_SHOPPING_CATALOG) {
+      const normName = stripAccents(c.name);
+      if (existingIds.has(c.clientId) || existingNames.has(normName)) continue;
+      catalogOnly.push({
+        id: c.clientId,
+        name: c.name,
+        emoji: c.emoji,
+        category: c.category,
+        note: c.note,
+        inCart: false,
+        addedBy: state.activeUserId,
+        updatedAt: '',
+        persisted: false,
+        isCatalog: true,
+        tags: c.tags ?? [],
+      });
+    }
+
+    return [...persistedList, ...catalogOnly];
+  }, [catalogMaps, state.activeUserId, state.shopping]);
 
   const quickSuggestion = useMemo(
     () => (trimmedQuery ? suggestProductMeta(trimmedQuery) : null),
@@ -59,17 +123,15 @@ export function ShoppingView() {
   );
 
   const filteredItems = useMemo(() => {
-    const q = trimmedQuery.toLowerCase();
-    return state.shopping.filter((item) => {
+    return mergedItems.filter((item) => {
       if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
-      if (!q) return true;
-      return (
-        item.name.toLowerCase().includes(q) ||
-        item.note.toLowerCase().includes(q) ||
-        t.shoppingCategories[item.category].toLowerCase().includes(q)
-      );
+      if (!normalizedQuery) return true;
+      if (stripAccents(item.name).includes(normalizedQuery)) return true;
+      if (stripAccents(item.note).includes(normalizedQuery)) return true;
+      if (stripAccents(t.shoppingCategories[item.category]).includes(normalizedQuery)) return true;
+      return item.tags.some((tag) => stripAccents(tag).includes(normalizedQuery));
     });
-  }, [selectedCategory, state.shopping, t.shoppingCategories, trimmedQuery]);
+  }, [mergedItems, normalizedQuery, selectedCategory, t.shoppingCategories]);
 
   const toBuyItems = useMemo(
     () =>
@@ -87,11 +149,17 @@ export function ShoppingView() {
     [filteredItems]
   );
 
+  const groupedPantry = useMemo(() => {
+    return ALL_CATEGORIES.map((cat) => ({
+      cat,
+      items: pantryItems.filter((i) => i.category === cat),
+    })).filter((g) => g.items.length > 0);
+  }, [pantryItems]);
+
   const exactMatchExists = useMemo(() => {
-    if (!trimmedQuery) return true;
-    const q = trimmedQuery.toLowerCase();
-    return state.shopping.some((i) => i.name.toLowerCase() === q);
-  }, [state.shopping, trimmedQuery]);
+    if (!normalizedQuery) return true;
+    return mergedItems.some((i) => stripAccents(i.name) === normalizedQuery);
+  }, [mergedItems, normalizedQuery]);
 
   const openQuickCreate = (prefillName = '') => {
     const suggestion = suggestProductMeta(prefillName);
@@ -133,7 +201,22 @@ export function ShoppingView() {
     setQuery('');
   };
 
-  const openEdit = (e: React.MouseEvent, item: ShoppingItem) => {
+  const handleTileTap = (item: DisplayShoppingItem) => {
+    if (item.persisted) {
+      toggleShoppingItem(item.id);
+    } else {
+      addShoppingItem({
+        id: item.id,
+        name: item.name,
+        emoji: item.emoji,
+        category: item.category,
+        note: item.note,
+        inCart: true,
+      });
+    }
+  };
+
+  const openEdit = (e: React.MouseEvent, item: DisplayShoppingItem) => {
     e.stopPropagation();
     setEditingItem(item);
     setEditName(item.name);
@@ -145,16 +228,27 @@ export function ShoppingView() {
   const handleEditSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingItem || !editName.trim()) return;
-    updateShoppingItem(editingItem.id, {
-      name: editName.trim(),
-      emoji: editEmoji,
-      category: editCategory,
-      note: editNote.trim(),
-    });
+    if (editingItem.persisted) {
+      updateShoppingItem(editingItem.id, {
+        name: editName.trim(),
+        emoji: editEmoji,
+        category: editCategory,
+        note: editNote.trim(),
+      });
+    } else {
+      addShoppingItem({
+        id: editingItem.id,
+        name: editName.trim(),
+        emoji: editEmoji,
+        category: editCategory,
+        note: editNote.trim(),
+        inCart: false,
+      });
+    }
     setEditingItem(null);
   };
 
-  const renderTile = (item: ShoppingItem, variant: 'cart' | 'pantry') => {
+  const renderTile = (item: DisplayShoppingItem, variant: 'cart' | 'pantry') => {
     const owner = state.users[item.addedBy];
     const isCart = variant === 'cart';
 
@@ -163,11 +257,11 @@ export function ShoppingView() {
         key={item.id}
         role="button"
         tabIndex={0}
-        onClick={() => toggleShoppingItem(item.id)}
+        onClick={() => handleTileTap(item)}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
-            toggleShoppingItem(item.id);
+            handleTileTap(item);
           }
         }}
         className={`relative flex flex-col items-center justify-between text-center rounded-[22px] p-3 min-h-[118px] transition-all active:scale-[0.93] select-none border animate-nexo-pop ${
@@ -244,7 +338,11 @@ export function ShoppingView() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder={t.casa.searchPlaceholder}
+            placeholder={
+              isEn
+                ? 'Search groceries, pharmacy, home...'
+                : 'Buscar mercado, farmacia, hogar...'
+            }
             className="w-full h-11 pl-10 pr-9 rounded-2xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[13.5px] text-ink dark:text-[#F4EFEA] placeholder:text-ink-soft/70 focus:outline-none focus:ring-2 focus:ring-terracotta/30 focus:border-terracotta/50"
           />
           {query && (
@@ -292,21 +390,6 @@ export function ShoppingView() {
           <span className="w-8 h-8 rounded-full bg-terracotta text-white flex items-center justify-center shrink-0">
             <Plus className="w-4 h-4" />
           </span>
-        </button>
-      )}
-
-      {state.shopping.length < 10 && !trimmedQuery && (
-        <button
-          id="seed-default-catalog-btn"
-          type="button"
-          onClick={() => void seedDefaultShoppingCatalog()}
-          className="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-sage-soft/80 dark:bg-sage/20 border border-sage/30 text-sage dark:text-[#9FD0C1] text-[12.5px] font-bold active:scale-[0.99] transition-transform"
-        >
-          <span className="flex items-center gap-2">
-            <Sparkles className="w-4 h-4 shrink-0" />
-            {isEn ? 'Load starter grocery catalog (+45)' : 'Cargar catálogo básico (+45)'}
-          </span>
-          <Plus className="w-4 h-4 shrink-0" />
         </button>
       )}
 
@@ -375,18 +458,20 @@ export function ShoppingView() {
         )}
       </section>
 
-      <section aria-labelledby="shopping-pantry-heading" className="pt-1">
-        <div className="flex items-center justify-between mb-2.5 px-0.5">
+      <section aria-labelledby="shopping-pantry-heading" className="pt-1 space-y-3">
+        <div className="flex items-center justify-between gap-2 px-0.5">
           <h2
             id="shopping-pantry-heading"
-            className="text-[14px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2"
+            className="text-[14px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2 min-w-0"
           >
-            {t.casa.pantry}
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sage-soft dark:bg-sage/20 text-sage">
+            <span className="truncate">
+              {isEn ? 'Catalog & pantry' : 'Catálogo y despensa'}
+            </span>
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sage-soft dark:bg-sage/20 text-sage shrink-0 tabular-nums">
               {pantryItems.length}
             </span>
           </h2>
-          <span className="text-[11px] font-medium text-ink-soft dark:text-[#9C9288]">
+          <span className="text-[11px] font-medium text-ink-soft dark:text-[#9C9288] shrink-0">
             {t.casa.tapToAdd}
           </span>
         </div>
@@ -396,6 +481,58 @@ export function ShoppingView() {
             <p className="text-[12.5px] text-ink-soft dark:text-[#9C9288]">
               {t.casa.noPantryFilter}
             </p>
+          </div>
+        ) : selectedCategory === 'all' && !normalizedQuery ? (
+          <div className="space-y-4">
+            {groupedPantry.map(({ cat, items }) => {
+              const visibleItems = expandAllCatalog ? items : items.slice(0, PREVIEW_PER_CATEGORY);
+              const hiddenCount = items.length - visibleItems.length;
+              return (
+                <div key={cat} className="space-y-2">
+                  <div className="flex items-center justify-between px-0.5">
+                    <button
+                      type="button"
+                      onClick={() => setSelectedCategory(cat)}
+                      className="text-[13px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-1.5"
+                    >
+                      <span>{CATEGORY_EMOJI[cat]}</span>
+                      <span>{t.shoppingCategories[cat]}</span>
+                      <span className="text-[11px] font-semibold text-ink-soft dark:text-[#9C9288] tabular-nums">
+                        ({items.length})
+                      </span>
+                    </button>
+                    {hiddenCount > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedCategory(cat)}
+                        className="inline-flex items-center gap-0.5 text-[11.5px] font-bold text-terracotta"
+                      >
+                        <span>{isEn ? 'See all' : 'Ver todos'}</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
+                    {visibleItems.map((item) => renderTile(item, 'pantry'))}
+                  </div>
+                </div>
+              );
+            })}
+
+            <button
+              id="toggle-expand-catalog-btn"
+              type="button"
+              onClick={() => setExpandAllCatalog((prev) => !prev)}
+              className="w-full h-11 rounded-2xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] font-bold text-ink dark:text-[#F4EFEA] active:scale-[0.99] transition-transform"
+            >
+              {expandAllCatalog
+                ? isEn
+                  ? 'Show compact view'
+                  : 'Ver vista compacta'
+                : isEn
+                ? `Show full catalog (${pantryItems.length})`
+                : `Ver catálogo completo (${pantryItems.length})`}
+            </button>
           </div>
         ) : (
           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
@@ -572,7 +709,7 @@ export function ShoppingView() {
           </div>
 
           <div className="flex gap-2.5 pt-1">
-            {editingItem && (
+            {editingItem && editingItem.persisted && !editingItem.isCatalog && (
               <button
                 type="button"
                 onClick={() => {

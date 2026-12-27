@@ -8,11 +8,11 @@ export interface IconEntry {
 }
 
 /**
- * Catálogo masivo estilo Bring! (210+ iconos buscables: 30 ilustraciones SVG propias
- * + 180+ emojis organizados en 8 categorías en Español VE/ES e Inglés).
+ * Catálogo masivo estilo Bring! (240+ iconos buscables: 45 ilustraciones SVG propias
+ * + 200+ emojis organizados en 9 categorías en Español VE/ES e Inglés).
  */
 export const ICON_CATALOG: IconEntry[] = [
-  // === ILUSTRACIONES PROPIAS ESTILO BRING! (Venezolanos, hogar, bebé, mascotas) ===
+  // === ILUSTRACIONES PROPIAS ESTILO BRING! (Venezolanos, hogar, farmacia, bebé, mascotas) ===
   { emoji: 'svg:harina-pan', label: 'Harina PAN', category: 'despensa', tags: ['harina pan', 'harina de maiz', 'arepa', 'arepas', 'masa', 'precocida'] },
   { emoji: 'svg:tequenos', label: 'Tequeños', category: 'lacteos', tags: ['tequeno', 'tequenos', 'pasapalo', 'deditos de queso'] },
   { emoji: 'svg:queso-blanco', label: 'Queso blanco / llanero', category: 'lacteos', tags: ['queso blanco', 'queso duro', 'queso llanero', 'queso paisa', 'queso fresco', 'queso de mano', 'queso telita'] },
@@ -43,6 +43,21 @@ export const ICON_CATALOG: IconEntry[] = [
   { emoji: 'svg:fregona', label: 'Coleto / Fregona / Mopa', category: 'limpieza', tags: ['coleto', 'fregona', 'mopa', 'mop', 'trapeador'] },
   { emoji: 'svg:toallas-fem', label: 'Toallas sanitarias / Protectores', category: 'limpieza', tags: ['toallas sanitarias', 'toallas femeninas', 'compresas', 'tampones', 'protectores', 'pads'] },
   { emoji: 'svg:desodorante', label: 'Desodorante', category: 'limpieza', tags: ['desodorante', 'deodorant', 'antitranspirante'] },
+  { emoji: 'svg:analgesico', label: 'Analgésico / Ibuprofeno / Paracetamol', category: 'farmacia', tags: ['analgesico', 'ibuprofeno', 'paracetamol', 'atamel', 'acetaminofen', 'aspirina', 'dolor de cabeza', 'fiebre', 'painkiller', 'buscapina', 'antiespasmodico', 'colicos'] },
+  { emoji: 'svg:jarabe', label: 'Jarabe / Antigripal', category: 'farmacia', tags: ['jarabe', 'tos', 'gripe', 'antigripal', 'cough syrup', 'cold medicine'] },
+  { emoji: 'svg:protector-solar', label: 'Protector solar / After sun', category: 'farmacia', tags: ['protector solar', 'bloqueador', 'sunscreen', 'spf', 'after sun', 'bronceador'] },
+  { emoji: 'svg:suero-oral', label: 'Suero oral / Electrolitos', category: 'farmacia', tags: ['suero oral', 'electrolitos', 'pedialyte', 'hidratacion', 'oral rehydration'] },
+  { emoji: 'svg:termometro', label: 'Termómetro digital', category: 'farmacia', tags: ['termometro', 'fiebre', 'temperatura', 'thermometer'] },
+  { emoji: 'svg:antiseptico', label: 'Antiséptico / Alcohol / Betadine', category: 'farmacia', tags: ['antiseptico', 'betadine', 'yodo', 'alcohol', 'agua oxigenada', 'herida', 'desinfectar'] },
+  { emoji: 'svg:vitaminas', label: 'Vitaminas / Suplementos', category: 'farmacia', tags: ['vitamina', 'vitaminas', 'vitamina c', 'vitamina d', 'multivitaminico', 'magnesio', 'hierro', 'probioticos', 'suplemento'] },
+  { emoji: 'svg:colirio', label: 'Colirio / Lágrimas artificiales', category: 'farmacia', tags: ['colirio', 'gotas ojos', 'lagrimas artificiales', 'eye drops', 'lentes contacto'] },
+  { emoji: 'svg:spray-nasal', label: 'Spray nasal / Agua de mar', category: 'farmacia', tags: ['spray nasal', 'agua de mar', 'congestion', 'suero fisiologico', 'rinitis', 'alergia'] },
+  { emoji: 'svg:gel-hidro', label: 'Gel hidroalcohólico / Antibacterial', category: 'farmacia', tags: ['gel hidroalcoholico', 'gel antibacterial', 'alcohol en gel', 'sanitizer', 'desinfectante manos'] },
+  { emoji: 'svg:crema-piel', label: 'Crema hidratante / Parafarmacia', category: 'farmacia', tags: ['crema hidratante', 'crema facial', 'skincare', 'antipanalitis', 'aloe vera', 'quemadura', 'arnica', 'picadura', 'pomada'] },
+  { emoji: 'svg:pasta-dental', label: 'Pasta / Crema dental', category: 'limpieza', tags: ['pasta dental', 'crema dental', 'colgate', 'toothpaste', 'dientes'] },
+  { emoji: 'svg:champu', label: 'Champú / Acondicionador / Gel', category: 'limpieza', tags: ['champu', 'shampoo', 'acondicionador', 'gel de ducha', 'jabon liquido'] },
+  { emoji: 'svg:papel-cocina', label: 'Papel de cocina / Servilletas', category: 'limpieza', tags: ['papel cocina', 'papel absorbente', 'servilletas', 'paper towel', 'napkins'] },
+  { emoji: 'svg:aluminio-film', label: 'Papel aluminio / Envoplast / Film', category: 'limpieza', tags: ['papel aluminio', 'aluminio', 'envoplast', 'papel film', 'plastico adherente', 'foil', 'wrap'] },
 
   // === FRUTAS Y VERDURAS ===
   { emoji: '🍎', label: 'Manzana roja', category: 'fruta_verdura', tags: ['manzana', 'apple'] },
@@ -210,22 +225,62 @@ export const ICON_CATALOG: IconEntry[] = [
   { emoji: '🪣', label: 'Tobos / Balde', category: 'limpieza', tags: ['tobo', 'balde', 'cubo', 'bucket'] },
   { emoji: '🧤', label: 'Guantes de limpieza', category: 'limpieza', tags: ['guantes', 'gloves'] },
 
-  // === FARMACIA, HOGAR Y OTROS ===
-  { emoji: '💊', label: 'Medicinas / Vitaminas', category: 'otros', tags: ['medicina', 'pastilla', 'ibuprofeno', 'atamel', 'paracetamol', 'vitamina', 'farmacia'] },
-  { emoji: '🩹', label: 'Curitas / Botiquín', category: 'otros', tags: ['curita', 'tirita', 'venda', 'gasa', 'alcohol', 'agua oxigenada'] },
-  { emoji: '🩺', label: 'Salud / Consulta', category: 'otros', tags: ['salud', 'doctor', 'presion', 'test'] },
+  // === FARMACIA Y PARAFARMACIA ===
+  { emoji: '💊', label: 'Medicinas / Pastillas', category: 'farmacia', tags: ['medicina', 'pastilla', 'ibuprofeno', 'atamel', 'paracetamol', 'vitamina', 'farmacia', 'antihistaminico', 'alergia', 'omeprazol', 'antiacido'] },
+  { emoji: '🩹', label: 'Curitas / Botiquín / Gasas', category: 'farmacia', tags: ['curita', 'tirita', 'venda', 'gasa', 'esparadrapo', 'botiquin', 'herida', 'band-aid'] },
+  { emoji: '🩺', label: 'Salud / Test / Consulta', category: 'farmacia', tags: ['salud', 'doctor', 'presion', 'test embarazo', 'tensiometro'] },
+  { emoji: '🌡️', label: 'Fiebre / Temperatura', category: 'farmacia', tags: ['fiebre', 'temperatura', 'termometro', 'fever'] },
+  { emoji: '🧪', label: 'Probióticos / Análisis / Test', category: 'farmacia', tags: ['probioticos', 'test', 'antigeno', 'sal de frutas'] },
+  { emoji: '🧴', label: 'Crema corporal / After sun', category: 'farmacia', tags: ['after sun', 'locion', 'hidratante', 'aloe vera', 'body lotion'] },
+  { emoji: '☀️', label: 'Solar / SPF', category: 'farmacia', tags: ['sol', 'spf', 'bronceador', 'protector'] },
+  { emoji: '😷', label: 'Mascarillas / Tapabocas', category: 'farmacia', tags: ['mascarilla', 'tapabocas', 'mask', 'ffp2', 'quirurgica'] },
+  { emoji: '🦟', label: 'Repelente / Picaduras', category: 'farmacia', tags: ['repelente', 'mosquito', 'picadura', 'zancudo', 'off', 'insecto'] },
+  { emoji: '🔥', label: 'Parches térmicos / Calor', category: 'farmacia', tags: ['parche termico', 'bolsa calor', 'colicos', 'contractura', 'muscular'] },
+  { emoji: '💋', label: 'Bálsamo labial / Cacao', category: 'farmacia', tags: ['balsamo labial', 'labios', 'cacao', 'chapstick', 'vaselina'] },
+  { emoji: '👁️', label: 'Lentillas / Líquido ojos', category: 'farmacia', tags: ['lentillas', 'lentes de contacto', 'solucion unica', 'ojos'] },
+  { emoji: '👂', label: 'Tapones oídos / Gotas', category: 'farmacia', tags: ['tapones', 'oido', 'oidos', 'earplugs'] },
+  { emoji: '❤️', label: 'Salud íntima / Preservativos', category: 'farmacia', tags: ['preservativos', 'condones', 'lubricante', 'gel intimo', 'salud intima'] },
+  { emoji: '🌿', label: 'Árnica / Infusión / Natural', category: 'farmacia', tags: ['arnica', 'natural', 'herbolario', 'golpe', 'moreton', 'valeriana'] },
+  { emoji: '💧', label: 'Agua micelar / Limpiador facial', category: 'farmacia', tags: ['agua micelar', 'limpiador facial', 'desmaquillante', 'tonico'] },
+  { emoji: '🧻', label: 'Pañuelos mentolados', category: 'farmacia', tags: ['mentolado', 'gripe', 'resfriado', 'mocos'] },
+  { emoji: '🫧', label: 'Algodón / Discos / Hisopos', category: 'limpieza', tags: ['algodon', 'discos desmaquillantes', 'hisopos', 'bastoncillos', 'cotonetes'] },
+  { emoji: '🧻', label: 'Papel aluminio / Envoplast', category: 'limpieza', tags: ['envoplast', 'film', 'aluminio', 'bolsas zip', 'congelar'] },
+  { emoji: '🧯', label: 'Desengrasante / Quitamanchas', category: 'limpieza', tags: ['desengrasante', 'quitamanchas', 'horno', 'antical'] },
+
+  // === HOGAR, FERRETERÍA Y OTROS ===
   { emoji: '💐', label: 'Flores / Ramo', category: 'otros', tags: ['flor', 'flores', 'ramo', 'rosas', 'flowers'] },
   { emoji: '🪴', label: 'Planta / Maceta / Tierra', category: 'otros', tags: ['planta', 'maceta', 'tierra', 'abono', 'plant'] },
   { emoji: '🕯️', label: 'Vela / Aromatizante', category: 'otros', tags: ['vela', 'incienso', 'ambientador', 'difusor', 'candle'] },
   { emoji: '🔋', label: 'Pilas / Baterías', category: 'otros', tags: ['pila', 'pilas', 'bateria', 'aa', 'aaa', 'battery'] },
   { emoji: '💡', label: 'Bombillo / Bombilla', category: 'otros', tags: ['bombillo', 'bombilla', 'foco', 'led'] },
   { emoji: '🔌', label: 'Cargador / Cable / Enchufe', category: 'otros', tags: ['cargador', 'cable', 'enchufe', 'regleta', 'usb'] },
-  { emoji: '🛠️', label: 'Ferretería / Herramientas', category: 'otros', tags: ['cinta', 'pegamento', 'pega', 'tornillo', 'clavo', 'herramienta', 'tape'] },
-  { emoji: '✂️', label: 'Tijeras / Papelería', category: 'otros', tags: ['tijera', 'tijeras', 'papel', 'sobre', 'boligrafo', 'lapiz'] },
+  { emoji: '🛠️', label: 'Ferretería / Herramientas', category: 'otros', tags: ['cinta', 'tirro', 'pegamento', 'pega loca', 'tornillo', 'clavo', 'herramienta', 'tape'] },
+  { emoji: '🔥', label: 'Fósforos / Encendedor', category: 'otros', tags: ['fosforos', 'cerillas', 'encendedor', 'yesquero', 'mechero'] },
+  { emoji: '✂️', label: 'Tijeras / Papelería', category: 'otros', tags: ['tijera', 'tijeras', 'cuter', 'papel', 'sobre', 'boligrafo', 'lapiz', 'cuaderno'] },
+  { emoji: '🛍️', label: 'Bolsas reutilizables', category: 'otros', tags: ['bolsa reutilizable', 'bolsa mercado', 'tote bag'] },
+  { emoji: '🍱', label: 'Tápers / Recipientes', category: 'otros', tags: ['taper', 'tupper', 'recipiente', 'hermetico', 'envase'] },
+  { emoji: '💧', label: 'Filtros agua / Antihumedad', category: 'otros', tags: ['filtro agua', 'brita', 'filtro cafe', 'antihumedad', 'deshumidificador'] },
   { emoji: '🎁', label: 'Regalo / Papel regalo', category: 'otros', tags: ['regalo', 'bolsa regalo', 'cinta regalo', 'gift'] },
   { emoji: '☂️', label: 'Paraguas', category: 'otros', tags: ['paraguas', 'sombrilla', 'lluvia'] },
-  { emoji: '🧳', label: 'Viaje / Maleta', category: 'otros', tags: ['viaje', 'maleta', 'candado', 'travel'] },
+  { emoji: '🔒', label: 'Candado / Seguridad', category: 'otros', tags: ['candado', 'llave', 'lock'] },
+  { emoji: '🧳', label: 'Viaje / Maleta', category: 'otros', tags: ['viaje', 'maleta', 'travel'] },
   { emoji: '📦', label: 'Paquete / Varios', category: 'otros', tags: ['otro', 'varios', 'caja', 'paquete'] },
+  { emoji: '💉', label: 'Vacuna / Jeringa / Ampolla', category: 'farmacia', tags: ['vacuna', 'jeringa', 'ampolla', 'inyeccion', 'pediatra'] },
+  { emoji: '🦷', label: 'Ortodoncia / Férula / Cera dental', category: 'farmacia', tags: ['ortodoncia', 'ferula', 'cera dental', 'dentista', 'brackets'] },
+  { emoji: '🕶️', label: 'Lentes de sol / Óptica', category: 'farmacia', tags: ['gafas', 'lentes', 'sol', 'optica', 'limpia gafas'] },
+  { emoji: '🛏️', label: 'Sábanas / Almohadas / Descanso', category: 'otros', tags: ['sabana', 'almohada', 'manta', 'colcha', 'cama'] },
+  { emoji: '🍽️', label: 'Vajilla / Platos / Vasos', category: 'otros', tags: ['platos', 'vasos', 'cubiertos', 'vajilla', 'desechables'] },
+  { emoji: '🍳', label: 'Sartén / Olla / Utensilios', category: 'otros', tags: ['sarten', 'olla', 'cuchara', 'espatula', 'cocina'] },
+  { emoji: '🚿', label: 'Alcachofa / Cortina baño', category: 'otros', tags: ['ducha', 'cortina bano', 'alfombra bano'] },
+  { emoji: '🪞', label: 'Espejo / Decoración', category: 'otros', tags: ['espejo', 'cuadro', 'decoracion', 'marco'] },
+  { emoji: '👕', label: 'Ropa / Perchas / Ganchos', category: 'otros', tags: ['percha', 'gancho', 'ropa', 'organizador'] },
+  { emoji: '🧴', label: 'Ambientador ropa / Spray', category: 'limpieza', tags: ['febreze', 'spray tela', 'quitar olores'] },
+  { emoji: '🧹', label: 'Plumero / Trapo microfibra', category: 'limpieza', tags: ['plumero', 'microfibra', 'trapo', 'bayeta', 'polvo'] },
+  { emoji: '🧯', label: 'Seguridad / Detector / Extintor', category: 'otros', tags: ['extintor', 'detector humo', 'seguridad'] },
+  { emoji: '🧲', label: 'Fijación / Imanes / Ganchos', category: 'otros', tags: ['iman', 'velcro', 'gancho adhesivo', 'clavo'] },
+  { emoji: '📓', label: 'Cuaderno / Agenda / Notas', category: 'otros', tags: ['libreta', 'agenda', 'post-it', 'bloc'] },
+  { emoji: '🎈', label: 'Celebración / Velas cumple', category: 'otros', tags: ['cumpleanos', 'fiesta', 'velas', 'decoracion fiesta'] },
+  { emoji: '🌱', label: 'Semillas / Huerto casa', category: 'otros', tags: ['semillas', 'albahaca', 'hierbabuena', 'jardin'] },
   { emoji: '🛒', label: 'Compra general', category: 'despensa', tags: ['compra', 'mercado', 'super', 'general'] },
 ];
 

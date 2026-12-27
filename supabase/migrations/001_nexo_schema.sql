@@ -125,7 +125,7 @@ create table if not exists public.shopping_items (
   client_id text not null,
   name text not null,
   emoji text not null default '🛒',
-  category text not null default 'despensa' check (category in ('fruta_verdura', 'lacteos', 'despensa', 'carniceria', 'bebes', 'mascotas', 'limpieza', 'otros')),
+  category text not null default 'despensa' check (category in ('fruta_verdura', 'lacteos', 'despensa', 'carniceria', 'farmacia', 'bebes', 'mascotas', 'limpieza', 'otros')),
   note text not null default '',
   in_cart boolean not null default false,
   added_by text not null default 'A' check (added_by in ('A', 'B')),

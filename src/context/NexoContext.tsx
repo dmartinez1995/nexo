@@ -256,7 +256,12 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       };
 
     case 'ADD_SHOPPING_ITEM':
-      return { ...state, shopping: [action.item, ...state.shopping] };
+      return {
+        ...state,
+        shopping: state.shopping.some((i) => i.id === action.item.id)
+          ? state.shopping.map((i) => (i.id === action.item.id ? action.item : i))
+          : [action.item, ...state.shopping],
+      };
 
     case 'UPDATE_SHOPPING_ITEM':
       return {
@@ -1633,6 +1638,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
 
   const addShoppingItem = useCallback(
     (input: {
+      id?: string;
       name: string;
       emoji: string;
       category: ShoppingCategory;
@@ -1641,7 +1647,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     }) => {
       const cur = stateRef.current;
       const item: ShoppingItem = {
-        id: createId('shop'),
+        id: input.id?.trim() || createId('shop'),
         name: input.name.trim(),
         emoji: input.emoji || '🛒',
         category: input.category,
@@ -2111,9 +2117,12 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       if (typeof patch.shareSymptoms === 'boolean') dbPatch.share_symptoms = patch.shareSymptoms;
       if (typeof patch.shareNotes === 'boolean') dbPatch.share_notes = patch.shareNotes;
       if (Object.keys(dbPatch).length > 0) syncOp('UPDATE_CYCLE_CONFIG', dbPatch);
-      pushToast(t.common.save, { emoji: '🔒', tone: 'neutral' });
+      pushToast(
+        stateRef.current.settings.locale === 'en' ? 'Privacy updated' : 'Privacidad actualizada',
+        { emoji: '🔒', tone: 'neutral' }
+      );
     },
-    [pushToast, syncOp, t.common.save]
+    [pushToast, syncOp]
   );
 
   const startPeriodToday = useCallback(() => {

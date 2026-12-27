@@ -113,6 +113,7 @@ export interface NexoContextValue {
   seedDefaultShoppingCatalog: () => Promise<void>;
   toggleShoppingItem: (id: string) => void;
   addShoppingItem: (input: {
+    id?: string;
     name: string;
     emoji: string;
     category: ShoppingCategory;

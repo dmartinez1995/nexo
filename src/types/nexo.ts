@@ -101,6 +101,7 @@ export type ShoppingCategory =
   | 'lacteos'
   | 'despensa'
   | 'carniceria'
+  | 'farmacia'
   | 'bebes'
   | 'mascotas'
   | 'limpieza'

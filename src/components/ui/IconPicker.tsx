@@ -10,6 +10,7 @@ const PICKER_CATS: { id: ShoppingCategory | 'all'; emoji: string }[] = [
   { id: 'lacteos', emoji: '🧀' },
   { id: 'despensa', emoji: '🫙' },
   { id: 'carniceria', emoji: '🥩' },
+  { id: 'farmacia', emoji: '💊' },
   { id: 'bebes', emoji: '👶' },
   { id: 'mascotas', emoji: '🐾' },
   { id: 'limpieza', emoji: '🧼' },
@@ -25,7 +26,7 @@ interface IconPickerProps {
 export function IconPicker({
   value,
   onChange,
-  placeholder = 'Buscar icono (ej: harina, queso, pañal, perro...)',
+  placeholder = 'Buscar icono (ej: harina, ibuprofeno, pañal, perro...)',
 }: IconPickerProps) {
   const [query, setQuery] = useState('');
   const [cat, setCat] = useState<ShoppingCategory | 'all'>('all');

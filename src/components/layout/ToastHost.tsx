@@ -1,5 +1,6 @@
 import { X } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
+import { ProductGlyph } from '../ui/ProductGlyph';
 
 export function ToastHost() {
   const { toasts, dismissToast } = useNexo();
@@ -24,7 +25,12 @@ export function ToastHost() {
             key={toast.id}
             className={`pointer-events-auto animate-nexo-pop flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border shadow-lg text-[13px] font-medium ${toneClass}`}
           >
-            {toast.emoji && <span className="text-[15px] leading-none shrink-0">{toast.emoji}</span>}
+            {toast.emoji &&
+              (toast.emoji.startsWith('svg:') ? (
+                <ProductGlyph value={toast.emoji} size={22} />
+              ) : (
+                <span className="text-[15px] leading-none shrink-0">{toast.emoji}</span>
+              ))}
             <span className="flex-1 leading-snug">{toast.text}</span>
             <button
               type="button"
