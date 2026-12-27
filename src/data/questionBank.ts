@@ -26,6 +26,39 @@ export const QUESTION_CATEGORY_LABELS: Record<QuestionCategory, Record<Locale, s
  * Nunca se muestra el total en la interfaz: los usuarios pueden responder todas las que quieran.
  */
 export const QUESTION_BANK: BankQuestion[] = [
+  // --- HOGAR (adapta planes, compras y recordatorios) ---
+  {
+    id: 'sc-household-pets',
+    type: 'single_choice',
+    category: 'rutina',
+    emoji: '🐾',
+    text: {
+      'es-VE': '¿Tienen mascotas en casa actualmente?',
+      'es-ES': '¿Tenéis mascotas en casa actualmente?',
+      en: 'Do you currently have pets at home?',
+    },
+    options: {
+      'es-VE': ['Sí, perro', 'Sí, gato', 'Varios / Otros', 'No por ahora'],
+      'es-ES': ['Sí, perro', 'Sí, gato', 'Varios / Otros', 'No por ahora'],
+      en: ['Yes, a dog', 'Yes, a cat', 'Multiple / Other', 'Not right now'],
+    },
+  },
+  {
+    id: 'sc-household-kids',
+    type: 'single_choice',
+    category: 'rutina',
+    emoji: '👶',
+    text: {
+      'es-VE': '¿Tienen bebés o hijos en casa?',
+      'es-ES': '¿Tenéis bebés o hijos en casa?',
+      en: 'Do you have babies or kids at home?',
+    },
+    options: {
+      'es-VE': ['Sí, bebé', 'Sí, niños', 'En camino', 'No por ahora'],
+      'es-ES': ['Sí, bebé', 'Sí, niños', 'En camino', 'No por ahora'],
+      en: ['Yes, a baby', 'Yes, kids', 'Expecting', 'Not right now'],
+    },
+  },
   // --- SELECCIÓN SIMPLE (rápidas) ---
   {
     id: 'sc-love-lang',

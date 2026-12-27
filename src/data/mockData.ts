@@ -27,7 +27,7 @@ export function createInitialState(): NexoState {
   const lastPeriodStart = addDays(now, -18);
 
   return {
-    version: 2,
+    version: 4,
     activeUserId: 'A',
     auth: {
       isAuthenticated: false,
@@ -40,6 +40,47 @@ export function createInitialState(): NexoState {
       browserNotificationsEnabled: false,
       questionFrequencyDays: 3,
     },
+    household: {
+      configured: true,
+      hasPets: true,
+      pets: [
+        {
+          id: 'pet-benito',
+          name: 'Benito',
+          emoji: '🐶',
+          kind: 'perro',
+          note: 'Comida 2 veces al día y paseo',
+        },
+      ],
+      hasKids: false,
+      kids: [],
+    },
+    careTasks: [
+      {
+        id: 'care-1',
+        title: 'Comida mañana (Benito)',
+        emoji: '🥣',
+        targetType: 'pet',
+        targetName: 'Benito',
+        timeLabel: '08:30',
+      },
+      {
+        id: 'care-2',
+        title: 'Paseo + bolsas de caca',
+        emoji: '🐾',
+        targetType: 'pet',
+        targetName: 'Benito',
+        timeLabel: '18:30',
+      },
+      {
+        id: 'care-3',
+        title: 'Comida noche (Benito)',
+        emoji: '🦴',
+        targetType: 'pet',
+        targetName: 'Benito',
+        timeLabel: '20:30',
+      },
+    ],
     users: {
       A: {
         id: 'A',
@@ -377,6 +418,36 @@ export function createInitialState(): NexoState {
         addedBy: 'A',
         updatedAt: isoNow,
       },
+      {
+        id: 'shop-26',
+        name: 'Comida de Benito',
+        emoji: '🐶',
+        category: 'mascotas',
+        note: 'Saco grande',
+        inCart: false,
+        addedBy: 'A',
+        updatedAt: isoNow,
+      },
+      {
+        id: 'shop-27',
+        name: 'Bolsas de caca',
+        emoji: '💩',
+        category: 'mascotas',
+        note: 'Pack de rollos',
+        inCart: true,
+        addedBy: 'A',
+        updatedAt: isoNow,
+      },
+      {
+        id: 'shop-28',
+        name: 'Premios para Benito',
+        emoji: '🦴',
+        category: 'mascotas',
+        note: 'Sin azúcar',
+        inCart: false,
+        addedBy: 'B',
+        updatedAt: isoNow,
+      },
     ],
     expenses: [
       {
@@ -455,6 +526,9 @@ export function createInitialState(): NexoState {
         type: 'viaje',
         recurringYearly: false,
         note: 'Casa bonita frente al mar para desconectar',
+        location: 'Costa Brava, Girona',
+        mapsUrl: 'https://www.google.com/maps/search/?api=1&query=Costa+Brava+Girona',
+        budget: '~220 €',
       },
       {
         id: 'date-2',
@@ -464,6 +538,8 @@ export function createInitialState(): NexoState {
         type: 'aniversario',
         recurringYearly: true,
         note: 'Reservar en nuestro restaurante favorito',
+        location: 'Centro histórico',
+        budget: '~90 €',
       },
       {
         id: 'date-3',
@@ -482,6 +558,7 @@ export function createInitialState(): NexoState {
         type: 'cita',
         recurringYearly: false,
         note: 'Tequeños de entrada y música suave',
+        location: 'En casa',
       },
     ],
     bucketList: [

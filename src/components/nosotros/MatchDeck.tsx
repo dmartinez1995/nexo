@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import type { MatchCategory, MatchIdea } from '../../types/nexo';
+import { ConfettiBurst } from '../ui/ConfettiBurst';
 import { Modal } from '../ui/Modal';
 
 const CATEGORY_EMOJI: Record<MatchCategory, string> = {
@@ -35,6 +36,7 @@ export function MatchDeck() {
 
   const [filter, setFilter] = useState<MatchCategory | 'all'>('all');
   const [matchedModalIdea, setMatchedModalIdea] = useState<MatchIdea | null>(null);
+  const [showConfetti, setShowConfetti] = useState(false);
   const [addModalOpen, setAddModalOpen] = useState(false);
 
   const [newTitle, setNewTitle] = useState('');
@@ -72,6 +74,8 @@ export function MatchDeck() {
         ...res.idea,
         votes: { ...res.idea.votes, [activeId]: 'like' },
       });
+      setShowConfetti(true);
+      window.setTimeout(() => setShowConfetti(false), 1800);
     }
   };
 
@@ -133,6 +137,7 @@ export function MatchDeck() {
 
   return (
     <div className="space-y-4">
+      <ConfettiBurst active={showConfetti} />
       <div className="flex items-center justify-between gap-2">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
           <button

@@ -230,8 +230,14 @@ export function CycleModule() {
 
       {/* Anillo + estado actual (siempre visible para ambos) */}
       <div className="flex items-center gap-4">
-        <div className="relative w-[96px] h-[96px] shrink-0 flex items-center justify-center">
-          <svg className="w-full h-full -rotate-90" viewBox="0 0 96 96" aria-hidden="true">
+        <div className="relative w-[100px] h-[100px] shrink-0 flex items-center justify-center">
+          {/* Halo animado suave acorde al color de la fase */}
+          <span
+            aria-hidden="true"
+            className="absolute inset-1 rounded-full animate-nexo-pulse-soft pointer-events-none"
+            style={{ backgroundColor: status.phase.color }}
+          />
+          <svg className="relative w-full h-full -rotate-90" viewBox="0 0 96 96" aria-hidden="true">
             <circle
               cx="48"
               cy="48"
@@ -251,7 +257,7 @@ export function CycleModule() {
               strokeLinecap="round"
               strokeDasharray={circumference}
               strokeDashoffset={strokeDashoffset}
-              className="transition-all duration-500 ease-out"
+              className="transition-all duration-700 ease-out"
             />
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
@@ -275,7 +281,7 @@ export function CycleModule() {
             id="cycle-phase-badge"
             className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-bold ${status.phase.softBgClass} ${status.phase.textColorClass}`}
           >
-            <span>{status.phase.emoji}</span>
+            <span className="inline-block animate-nexo-float">{status.phase.emoji}</span>
             <span>{phaseCopy.label}</span>
           </span>
           <p className="text-[12.5px] font-semibold text-ink dark:text-[#E7E0D8] mt-2">

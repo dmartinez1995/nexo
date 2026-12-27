@@ -4,11 +4,14 @@ import {
   Check,
   Download,
   ExternalLink,
+  Link2,
+  MapPin,
   Pencil,
   Plus,
   Repeat,
   RotateCcw,
   Trash2,
+  Wallet,
 } from 'lucide-react';
 import { useNexo } from '../context/useNexo';
 import { formatCountdownText } from '../i18n/translations';
@@ -21,6 +24,7 @@ import type {
 import { buildGoogleCalendarUrl, downloadICSFile } from '../utils/calendar';
 import { checkDateCycleOverlap, predictNextCycles } from '../utils/cycle';
 import { formatFullDateEs, formatLocalISO, getCountdownDays } from '../utils/dates';
+import { ConfettiBurst } from '../components/ui/ConfettiBurst';
 import { Modal } from '../components/ui/Modal';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 
@@ -45,6 +49,23 @@ const BUCKET_EMOJIS: Record<BucketCategory, string> = {
 const BUCKET_KEYS = Object.keys(BUCKET_EMOJIS) as BucketCategory[];
 const DATE_TYPE_KEYS = Object.keys(DATE_TYPES) as ImportantDate['type'][];
 
+function resolveMapsUrl(location?: string, mapsUrl?: string): string | null {
+  const cleanUrl = mapsUrl?.trim();
+  if (cleanUrl && /^https?:\/\//i.test(cleanUrl)) return cleanUrl;
+  const cleanLoc = location?.trim();
+  if (cleanLoc) {
+    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanLoc)}`;
+  }
+  return null;
+}
+
+function resolveSafeUrl(raw?: string): string | null {
+  const clean = raw?.trim();
+  if (!clean) return null;
+  if (/^https?:\/\//i.test(clean)) return clean;
+  return `https://${clean}`;
+}
+
 export function PlanesPage() {
   const {
     t,
@@ -60,6 +81,7 @@ export function PlanesPage() {
   } = useNexo();
 
   const [subTab, setSubTab] = useState<PlanesSubTab>('fechas');
+  const [showConfetti, setShowConfetti] = useState(false);
 
   // --- Fechas Clave ---
   const [dateModalOpen, setDateModalOpen] = useState(false);
@@ -70,8 +92,11 @@ export function PlanesPage() {
   const [dateEmoji, setDateEmoji] = useState('💛');
   const [dateRecurring, setDateRecurring] = useState(false);
   const [dateNote, setDateNote] = useState('');
+  const [dateLocation, setDateLocation] = useState('');
+  const [dateMapsUrl, setDateMapsUrl] = useState('');
+  const [dateExtraUrl, setDateExtraUrl] = useState('');
+  const [dateBudget, setDateBudget] = useState('');
 
-  // Modal de calendario (Google Calendar / Apple .ics)
   const [calendarItem, setCalendarItem] = useState<ImportantDate | null>(null);
 
   // --- Bucket List ---
@@ -82,6 +107,10 @@ export function PlanesPage() {
   const [bucketTitle, setBucketTitle] = useState('');
   const [bucketCategory, setBucketCategory] = useState<BucketCategory>('restaurantes');
   const [bucketEmoji, setBucketEmoji] = useState('🍜');
+  const [bucketLocation, setBucketLocation] = useState('');
+  const [bucketMapsUrl, setBucketMapsUrl] = useState('');
+  const [bucketExtraUrl, setBucketExtraUrl] = useState('');
+  const [bucketBudget, setBucketBudget] = useState('');
 
   const [completingItem, setCompletingItem] = useState<BucketItem | null>(null);
   const [memoryDate, setMemoryDate] = useState(() => formatLocalISO(new Date()));
@@ -118,6 +147,13 @@ export function PlanesPage() {
 
   const pendingBucketCount = state.bucketList.filter((b) => !b.completed).length;
 
+  const isEn = locale === 'en';
+
+  const triggerCelebration = () => {
+    setShowConfetti(true);
+    window.setTimeout(() => setShowConfetti(false), 1800);
+  };
+
   const openNewDate = () => {
     setEditingDate(null);
     setDateTitle('');
@@ -126,6 +162,10 @@ export function PlanesPage() {
     setDateEmoji('💛');
     setDateRecurring(false);
     setDateNote('');
+    setDateLocation('');
+    setDateMapsUrl('');
+    setDateExtraUrl('');
+    setDateBudget('');
     setDateModalOpen(true);
   };
 
@@ -137,6 +177,10 @@ export function PlanesPage() {
     setDateEmoji(item.emoji);
     setDateRecurring(item.recurringYearly);
     setDateNote(item.note ?? '');
+    setDateLocation(item.location ?? '');
+    setDateMapsUrl(item.mapsUrl ?? '');
+    setDateExtraUrl(item.extraUrl ?? '');
+    setDateBudget(item.budget ?? '');
     setDateModalOpen(true);
   };
 
@@ -150,11 +194,16 @@ export function PlanesPage() {
       emoji: dateEmoji,
       recurringYearly: dateRecurring,
       note: dateNote.trim(),
+      location: dateLocation.trim() || undefined,
+      mapsUrl: dateMapsUrl.trim() || undefined,
+      extraUrl: dateExtraUrl.trim() || undefined,
+      budget: dateBudget.trim() || undefined,
     };
     if (editingDate) {
       updateImportantDate(editingDate.id, payload);
     } else {
       addImportantDate(payload);
+      triggerCelebration();
     }
     setDateModalOpen(false);
   };
@@ -164,6 +213,10 @@ export function PlanesPage() {
     setBucketTitle('');
     setBucketCategory('restaurantes');
     setBucketEmoji(BUCKET_EMOJIS.restaurantes);
+    setBucketLocation('');
+    setBucketMapsUrl('');
+    setBucketExtraUrl('');
+    setBucketBudget('');
     setBucketModalOpen(true);
   };
 
@@ -172,17 +225,28 @@ export function PlanesPage() {
     setBucketTitle(item.title);
     setBucketCategory(item.category);
     setBucketEmoji(item.emoji);
+    setBucketLocation(item.location ?? '');
+    setBucketMapsUrl(item.mapsUrl ?? '');
+    setBucketExtraUrl(item.extraUrl ?? '');
+    setBucketBudget(item.budget ?? '');
     setBucketModalOpen(true);
   };
 
   const handleSaveBucket = (e: React.FormEvent) => {
     e.preventDefault();
     if (!bucketTitle.trim()) return;
+    const extras = {
+      location: bucketLocation.trim() || undefined,
+      mapsUrl: bucketMapsUrl.trim() || undefined,
+      extraUrl: bucketExtraUrl.trim() || undefined,
+      budget: bucketBudget.trim() || undefined,
+    };
     if (editingBucket) {
       updateBucketItem(editingBucket.id, {
         title: bucketTitle.trim(),
         category: bucketCategory,
         emoji: bucketEmoji,
+        ...extras,
       });
       pushToast(t.common.save, { tone: 'success' });
     } else {
@@ -190,6 +254,7 @@ export function PlanesPage() {
         title: bucketTitle,
         category: bucketCategory,
         emoji: bucketEmoji,
+        ...extras,
       });
     }
     setBucketModalOpen(false);
@@ -209,12 +274,15 @@ export function PlanesPage() {
       completedAt: memoryDate,
       memoryNote: memoryNote.trim(),
     });
-    pushToast(t.planes.completeTitle, { emoji: '✨', tone: 'success' });
+    pushToast(t.planes.completeTitle, { emoji: '🎉', tone: 'success' });
+    triggerCelebration();
     setCompletingItem(null);
   };
 
   return (
     <div className="space-y-4">
+      <ConfettiBurst active={showConfetti} />
+
       <SegmentedControl<PlanesSubTab>
         ariaLabel={t.header.planes.title}
         value={subTab}
@@ -239,7 +307,7 @@ export function PlanesPage() {
 
           {sortedDates.length === 0 ? (
             <div className="rounded-3xl bg-white/70 dark:bg-night-surface/60 border border-dashed border-line dark:border-night-line p-7 text-center">
-              <p className="text-[28px] mb-2">📅</p>
+              <p className="text-[28px] mb-2 animate-nexo-float inline-block">📅</p>
               <p className="text-[13.5px] font-semibold text-ink dark:text-[#F4EFEA]">
                 {t.planes.noDatesTitle}
               </p>
@@ -250,18 +318,20 @@ export function PlanesPage() {
               {sortedDates.map(({ item, days, cycleOverlap }) => {
                 const isSoon = days >= 0 && days <= 7;
                 const isPast = days < 0;
+                const mapsHref = resolveMapsUrl(item.location, item.mapsUrl);
+                const extraHref = resolveSafeUrl(item.extraUrl);
 
                 const overlapLabel =
                   cycleOverlap === 'period'
-                    ? locale === 'en'
+                    ? isEn
                       ? 'Est. period'
                       : 'Posible periodo'
                     : cycleOverlap === 'ovulation'
-                    ? locale === 'en'
+                    ? isEn
                       ? 'Ovulation'
                       : 'Ovulación'
                     : cycleOverlap === 'fertile'
-                    ? locale === 'en'
+                    ? isEn
                       ? 'Fertile window'
                       : 'Ventana fértil'
                     : null;
@@ -276,9 +346,9 @@ export function PlanesPage() {
                 return (
                   <div
                     key={item.id}
-                    className={`rounded-[24px] p-4 border transition-colors ${
+                    className={`rounded-[24px] p-4 border transition-colors animate-nexo-pop ${
                       isSoon
-                        ? 'bg-terracotta-soft/75 dark:bg-terracotta/15 border-terracotta/30'
+                        ? 'bg-gradient-to-br from-terracotta-soft/90 to-amber-soft/50 dark:from-terracotta/20 dark:to-night-surface border-terracotta/30'
                         : 'bg-white dark:bg-night-surface border-line dark:border-night-line'
                     }`}
                   >
@@ -314,14 +384,27 @@ export function PlanesPage() {
                           )}
                         </p>
 
-                        {overlapLabel && (
-                          <span
-                            className={`inline-flex items-center gap-1 mt-1.5 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${overlapClass}`}
-                          >
-                            {cycleOverlap === 'period' ? '🩸' : cycleOverlap === 'ovulation' ? '☀️' : '🌱'}{' '}
-                            {overlapLabel}
-                          </span>
-                        )}
+                        {/* Etiquetas extra: ciclo, lugar, presupuesto */}
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                          {overlapLabel && (
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${overlapClass}`}
+                            >
+                              {cycleOverlap === 'period' ? '🩸' : cycleOverlap === 'ovulation' ? '☀️' : '🌱'}{' '}
+                              {overlapLabel}
+                            </span>
+                          )}
+                          {item.location && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-sky-soft dark:bg-sky/20 text-sky dark:text-[#93C5FD] text-[10.5px] font-semibold">
+                              <MapPin className="w-2.5 h-2.5" /> {item.location}
+                            </span>
+                          )}
+                          {item.budget && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-soft dark:bg-amber/20 text-[#9E6B18] dark:text-[#F2C97D] text-[10.5px] font-semibold">
+                              <Wallet className="w-2.5 h-2.5" /> {item.budget}
+                            </span>
+                          )}
+                        </div>
 
                         {item.note && (
                           <p className="text-[12px] text-ink/80 dark:text-[#D9D0C6] mt-1.5 leading-snug">
@@ -331,30 +414,56 @@ export function PlanesPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-between gap-2 mt-2.5 pt-2.5 border-t border-line/50 dark:border-night-line/60">
-                      <button
-                        type="button"
-                        onClick={() => setCalendarItem(item)}
-                        className="px-3 py-1.5 rounded-xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-[#9FD0C1] text-[11.5px] font-bold flex items-center gap-1.5 active:scale-95 transition-transform"
-                      >
-                        <CalendarPlus className="w-3.5 h-3.5" />
-                        {t.planes.addToCalendar}
-                      </button>
+                    <div className="flex items-center justify-between gap-2 flex-wrap mt-2.5 pt-2.5 border-t border-line/50 dark:border-night-line/60">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <button
+                          type="button"
+                          onClick={() => setCalendarItem(item)}
+                          className="px-2.5 py-1.5 rounded-xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-[#9FD0C1] text-[11px] font-bold flex items-center gap-1 active:scale-95 transition-transform"
+                        >
+                          <CalendarPlus className="w-3.5 h-3.5" />
+                          {t.planes.addToCalendar}
+                        </button>
+
+                        {mapsHref && (
+                          <a
+                            href={mapsHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1.5 rounded-xl bg-sky-soft dark:bg-sky/20 text-sky dark:text-[#93C5FD] text-[11px] font-bold flex items-center gap-1 active:scale-95 transition-transform"
+                          >
+                            <MapPin className="w-3.5 h-3.5" />
+                            Maps
+                          </a>
+                        )}
+
+                        {extraHref && (
+                          <a
+                            href={extraHref}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="px-2.5 py-1.5 rounded-xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] text-[11px] font-bold flex items-center gap-1"
+                          >
+                            <Link2 className="w-3.5 h-3.5" />
+                            Link
+                          </a>
+                        )}
+                      </div>
 
                       <div className="flex items-center gap-1">
                         <button
                           type="button"
                           onClick={() => openEditDate(item)}
-                          className="px-2.5 py-1 rounded-xl text-[11.5px] font-semibold text-ink-soft hover:text-ink dark:hover:text-white flex items-center gap-1"
+                          className="px-2 py-1 rounded-xl text-[11px] font-semibold text-ink-soft hover:text-ink dark:hover:text-white flex items-center gap-1"
                         >
-                          <Pencil className="w-3.5 h-3.5" /> {t.common.edit}
+                          <Pencil className="w-3.5 h-3.5" />
                         </button>
                         <button
                           type="button"
                           onClick={() => deleteImportantDate(item.id)}
-                          className="px-2.5 py-1 rounded-xl text-[11.5px] font-semibold text-ink-soft hover:text-rose flex items-center gap-1"
+                          className="px-2 py-1 rounded-xl text-[11px] font-semibold text-ink-soft hover:text-rose flex items-center gap-1"
                         >
-                          <Trash2 className="w-3.5 h-3.5" /> {t.common.delete}
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
                     </div>
@@ -433,19 +542,23 @@ export function PlanesPage() {
 
           {filteredBucket.length === 0 ? (
             <div className="rounded-3xl bg-white/70 dark:bg-night-surface/60 border border-dashed border-line dark:border-night-line p-7 text-center">
-              <p className="text-[28px] mb-2">{bucketStatus === 'pending' ? '✨' : '📖'}</p>
+              <p className="text-[28px] mb-2 animate-nexo-float inline-block">
+                {bucketStatus === 'pending' ? '✨' : '📖'}
+              </p>
               <p className="text-[13.5px] font-semibold text-ink dark:text-[#F4EFEA]">
                 {bucketStatus === 'pending' ? t.planes.noPendingBucket : t.planes.noCompletedBucket}
               </p>
             </div>
           ) : (
-            <div className="space-y-2.5">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
               {filteredBucket.map((item) => {
                 const author = state.users[item.createdBy];
+                const mapsHref = resolveMapsUrl(item.location, item.mapsUrl);
+                const extraHref = resolveSafeUrl(item.extraUrl);
                 return (
                   <div
                     key={item.id}
-                    className="rounded-2xl bg-white dark:bg-night-surface border border-line dark:border-night-line p-3.5 flex items-start gap-3"
+                    className="rounded-2xl bg-white dark:bg-night-surface border border-line dark:border-night-line p-3.5 flex items-start gap-3 animate-nexo-pop"
                   >
                     <button
                       type="button"
@@ -455,7 +568,7 @@ export function PlanesPage() {
                           : openCompleteModal(item)
                       }
                       aria-label={item.completed ? 'Undo' : 'Complete'}
-                      className={`mt-0.5 w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
+                      className={`mt-0.5 w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 transition-all active:scale-90 ${
                         item.completed
                           ? 'bg-sage border-sage text-white'
                           : 'border-line dark:border-night-line text-transparent hover:border-sage'
@@ -485,12 +598,42 @@ export function PlanesPage() {
                         <span className="text-[10.5px] text-ink-soft dark:text-[#9C9288]">
                           {t.planes.byPrefix} {author.name}
                         </span>
+                        {item.budget && (
+                          <span className="text-[10.5px] font-semibold text-[#9E6B18] dark:text-[#F2C97D]">
+                            · {item.budget}
+                          </span>
+                        )}
                         {item.completedAt && item.completed && (
                           <span className="text-[10.5px] font-semibold text-sage dark:text-[#9FD0C1]">
                             · {formatFullDateEs(item.completedAt)}
                           </span>
                         )}
                       </div>
+
+                      {(mapsHref || extraHref) && (
+                        <div className="flex flex-wrap gap-1.5 mt-2">
+                          {mapsHref && (
+                            <a
+                              href={mapsHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-soft dark:bg-sky/20 text-sky text-[10.5px] font-bold"
+                            >
+                              <MapPin className="w-3 h-3" /> {item.location || 'Maps'}
+                            </a>
+                          )}
+                          {extraHref && (
+                            <a
+                              href={extraHref}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] text-[10.5px] font-bold"
+                            >
+                              <Link2 className="w-3 h-3" /> Link
+                            </a>
+                          )}
+                        </div>
+                      )}
 
                       {item.completed && item.memoryNote && (
                         <p className="mt-2 text-[12px] italic text-ink/85 dark:text-[#DDD3C9] bg-sage-soft/60 dark:bg-sage/15 rounded-xl px-3 py-2 leading-relaxed">
@@ -525,7 +668,7 @@ export function PlanesPage() {
         </div>
       )}
 
-      {/* Modal: Agregar al calendario */}
+      {/* Modal: Calendario */}
       <Modal
         open={Boolean(calendarItem)}
         onClose={() => setCalendarItem(null)}
@@ -564,15 +707,15 @@ export function PlanesPage() {
         )}
       </Modal>
 
-      {/* Modal: Fecha clave */}
+      {/* Modal: Fecha clave con Google Maps y presupuesto */}
       <Modal
         open={dateModalOpen}
         onClose={() => setDateModalOpen(false)}
         title={editingDate ? t.planes.editDateTitle : t.planes.newDateTitle}
       >
-        <form onSubmit={handleSaveDate} className="space-y-4">
+        <form onSubmit={handleSaveDate} className="space-y-3.5">
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+            <label className="block text-[12px] font-semibold text-ink-soft mb-1">
               {t.planes.titleLabel}
             </label>
             <input
@@ -587,7 +730,7 @@ export function PlanesPage() {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+              <label className="block text-[12px] font-semibold text-ink-soft mb-1">
                 {t.casa.dateLabel}
               </label>
               <input
@@ -599,7 +742,7 @@ export function PlanesPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+              <label className="block text-[12px] font-semibold text-ink-soft mb-1">
                 {t.planes.typeLabel}
               </label>
               <select
@@ -637,6 +780,60 @@ export function PlanesPage() {
             ))}
           </div>
 
+          {/* Lugar / Google Maps / Presupuesto */}
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+                📍 {isEn ? 'Place / address' : 'Lugar o dirección'}
+              </label>
+              <input
+                type="text"
+                value={dateLocation}
+                onChange={(e) => setDateLocation(e.target.value)}
+                placeholder="Ej: Restaurante..."
+                className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-[#F4EFEA]"
+              />
+            </div>
+            <div>
+              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+                💰 {isEn ? 'Budget (opt.)' : 'Presupuesto (opc.)'}
+              </label>
+              <input
+                type="text"
+                value={dateBudget}
+                onChange={(e) => setDateBudget(e.target.value)}
+                placeholder="Ej: ~80 €"
+                className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-[#F4EFEA]"
+              />
+            </div>
+          </div>
+
+          <div>
+            <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+              🗺️ {isEn ? 'Google Maps link (optional)' : 'Enlace de Google Maps (opcional)'}
+            </label>
+            <input
+              type="text"
+              value={dateMapsUrl}
+              onChange={(e) => setDateMapsUrl(e.target.value)}
+              placeholder="https://maps.google.com/..."
+              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
+            />
+          </div>
+
+          <div>
+            <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+              🔗 {isEn ? 'Extra link (menu, tickets...)' : 'Enlace extra (menú, entradas...)'}
+            </label>
+            <input
+              type="text"
+              value={dateExtraUrl}
+              onChange={(e) => setDateExtraUrl(e.target.value)}
+              placeholder="https://..."
+              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
+            />
+          </div>
+
           <label className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line cursor-pointer">
             <div>
               <p className="text-[13px] font-bold text-ink dark:text-[#F4EFEA]">
@@ -653,14 +850,14 @@ export function PlanesPage() {
           </label>
 
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+            <label className="block text-[12px] font-semibold text-ink-soft mb-1">
               {t.inicio.noteLabel}
             </label>
             <input
               type="text"
               value={dateNote}
               onChange={(e) => setDateNote(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13.5px] text-ink dark:text-[#F4EFEA]"
+              className="w-full h-10 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13.5px] text-ink dark:text-[#F4EFEA]"
             />
           </div>
 
@@ -673,15 +870,15 @@ export function PlanesPage() {
         </form>
       </Modal>
 
-      {/* Modal: Idea Bucket List */}
+      {/* Modal: Idea Bucket List con detalles de lugar/Maps */}
       <Modal
         open={bucketModalOpen}
         onClose={() => setBucketModalOpen(false)}
         title={editingBucket ? t.planes.editIdeaTitle : t.planes.newIdeaTitle}
       >
-        <form onSubmit={handleSaveBucket} className="space-y-4">
+        <form onSubmit={handleSaveBucket} className="space-y-3.5">
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+            <label className="block text-[12px] font-semibold text-ink-soft mb-1">
               {t.planes.ideaLabel}
             </label>
             <input
@@ -694,7 +891,7 @@ export function PlanesPage() {
           </div>
 
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+            <label className="block text-[12px] font-semibold text-ink-soft mb-1">
               {t.planes.tagLabel}
             </label>
             <div className="grid grid-cols-2 gap-1.5">
@@ -719,6 +916,39 @@ export function PlanesPage() {
             </div>
           </div>
 
+          <div className="grid grid-cols-2 gap-2.5">
+            <input
+              type="text"
+              value={bucketLocation}
+              onChange={(e) => setBucketLocation(e.target.value)}
+              placeholder="📍 Lugar (opc.)"
+              className="h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-[#F4EFEA]"
+            />
+            <input
+              type="text"
+              value={bucketBudget}
+              onChange={(e) => setBucketBudget(e.target.value)}
+              placeholder="💰 Presupuesto (opc.)"
+              className="h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-[#F4EFEA]"
+            />
+          </div>
+
+          <input
+            type="text"
+            value={bucketMapsUrl}
+            onChange={(e) => setBucketMapsUrl(e.target.value)}
+            placeholder="🗺️ Google Maps link (opc.)"
+            className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
+          />
+
+          <input
+            type="text"
+            value={bucketExtraUrl}
+            onChange={(e) => setBucketExtraUrl(e.target.value)}
+            placeholder="🔗 Enlace extra (opc.)"
+            className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
+          />
+
           <button
             type="submit"
             className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px]"
@@ -728,7 +958,6 @@ export function PlanesPage() {
         </form>
       </Modal>
 
-      {/* Modal: Guardar recuerdo */}
       <Modal
         open={Boolean(completingItem)}
         onClose={() => setCompletingItem(null)}

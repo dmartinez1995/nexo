@@ -21,6 +21,7 @@ import { useNexo } from '../../context/useNexo';
 import { LOCALE_OPTIONS } from '../../i18n/translations';
 import type { UserId } from '../../types/nexo';
 import { Modal } from '../ui/Modal';
+import { HouseholdSettingsCard } from './HouseholdSettingsCard';
 
 export function SettingsView() {
   const {
@@ -158,6 +159,9 @@ export function SettingsView() {
           })}
         </div>
       </section>
+
+      {/* Familia, bebés y mascotas (Benito!) */}
+      <HouseholdSettingsCard />
 
       {/* Sesión, Admin y código de invitación */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3">

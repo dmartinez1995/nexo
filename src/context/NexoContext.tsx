@@ -17,10 +17,12 @@ import type {
   AuthState,
   BucketCategory,
   BucketItem,
+  CareTask,
   CycleConfig,
   CyclePrivacy,
   CycleSymptomId,
   Expense,
+  HouseholdProfile,
   ImportantDate,
   Locale,
   MatchCategory,
@@ -79,6 +81,10 @@ type Action =
   | { type: 'TOGGLE_CYCLE_PERIOD_DAY'; dateISO: string }
   | { type: 'UPDATE_CYCLE_PRIVACY'; patch: Partial<CyclePrivacy> }
   | { type: 'START_PERIOD_TODAY'; dateISO: string }
+  | { type: 'UPDATE_HOUSEHOLD'; patch: Partial<HouseholdProfile> }
+  | { type: 'TOGGLE_CARE_TASK'; id: string; dateISO: string; userId: UserId }
+  | { type: 'ADD_CARE_TASK'; task: CareTask }
+  | { type: 'DELETE_CARE_TASK'; id: string }
   | { type: 'REPLACE_STATE'; state: NexoState };
 
 function nexoReducer(state: NexoState, action: Action): NexoState {
@@ -443,6 +449,38 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       };
     }
 
+    case 'UPDATE_HOUSEHOLD':
+      return {
+        ...state,
+        household: { ...state.household, ...action.patch },
+      };
+
+    case 'TOGGLE_CARE_TASK':
+      return {
+        ...state,
+        careTasks: state.careTasks.map((task) => {
+          if (task.id !== action.id) return task;
+          const isDoneToday = task.lastDoneDate === action.dateISO;
+          return {
+            ...task,
+            lastDoneDate: isDoneToday ? undefined : action.dateISO,
+            doneBy: isDoneToday ? undefined : action.userId,
+          };
+        }),
+      };
+
+    case 'ADD_CARE_TASK':
+      return {
+        ...state,
+        careTasks: [...state.careTasks, action.task],
+      };
+
+    case 'DELETE_CARE_TASK':
+      return {
+        ...state,
+        careTasks: state.careTasks.filter((task) => task.id !== action.id),
+      };
+
     case 'REPLACE_STATE':
       return action.state;
 
@@ -645,6 +683,14 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       if (!answer.trim()) return;
       dispatch({ type: 'SAVE_QA', userId, questionId, category, answer });
       dispatch({ type: 'MARK_QA_PROMPT_SEEN', userId, dateISO: formatLocalISO(new Date()) });
+      const lower = answer.toLowerCase();
+      if (questionId === 'sc-household-pets') {
+        const hasPets = !lower.startsWith('no') && !lower.startsWith('not');
+        dispatch({ type: 'UPDATE_HOUSEHOLD', patch: { hasPets, configured: true } });
+      } else if (questionId === 'sc-household-kids') {
+        const hasKids = !lower.startsWith('no') && !lower.startsWith('not');
+        dispatch({ type: 'UPDATE_HOUSEHOLD', patch: { hasKids, configured: true } });
+      }
       pushToast(t.common.save, { emoji: '💡', tone: 'success' });
     },
     [pushToast, t.common.save]
@@ -781,7 +827,15 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   );
 
   const addBucketItem = useCallback(
-    (input: { title: string; category: BucketCategory; emoji: string }) => {
+    (input: {
+      title: string;
+      category: BucketCategory;
+      emoji: string;
+      location?: string;
+      mapsUrl?: string;
+      extraUrl?: string;
+      budget?: string;
+    }) => {
       dispatch({
         type: 'ADD_BUCKET',
         item: {
@@ -790,6 +844,10 @@ export function NexoProvider({ children }: { children: ReactNode }) {
           category: input.category,
           emoji: input.emoji,
           completed: false,
+          location: input.location,
+          mapsUrl: input.mapsUrl,
+          extraUrl: input.extraUrl,
+          budget: input.budget,
           createdBy: state.activeUserId,
           createdAt: new Date().toISOString(),
         },
@@ -926,6 +984,80 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     pushToast(t.inicio.startedToday, { emoji: '🌙', tone: 'success' });
   }, [pushToast, t.inicio.startedToday]);
 
+  const updateHousehold = useCallback((patch: Partial<HouseholdProfile>) => {
+    dispatch({ type: 'UPDATE_HOUSEHOLD', patch });
+  }, []);
+
+  const toggleCareTaskToday = useCallback(
+    (id: string) => {
+      const today = formatLocalISO(new Date());
+      const task = state.careTasks.find((c) => c.id === id);
+      dispatch({ type: 'TOGGLE_CARE_TASK', id, dateISO: today, userId: state.activeUserId });
+      if (task && task.lastDoneDate !== today) {
+        pushToast(`${task.emoji} ${task.title}`, { tone: 'success' });
+      }
+    },
+    [pushToast, state.activeUserId, state.careTasks]
+  );
+
+  const addCareTask = useCallback(
+    (input: Omit<CareTask, 'id'>) => {
+      dispatch({ type: 'ADD_CARE_TASK', task: { ...input, id: createId('care') } });
+      pushToast(`${input.title}`, { emoji: input.emoji, tone: 'success' });
+    },
+    [pushToast]
+  );
+
+  const deleteCareTask = useCallback((id: string) => {
+    dispatch({ type: 'DELETE_CARE_TASK', id });
+  }, []);
+
+  const seedStarterItemsForCategory = useCallback(
+    (category: 'bebes' | 'mascotas', label?: string) => {
+      const existingNames = new Set(state.shopping.map((i) => i.name.toLowerCase()));
+      const suffix = label?.trim() ? ` (${label.trim()})` : '';
+      const templates =
+        category === 'bebes'
+          ? [
+              { name: `Pañales${suffix}`, emoji: '👶', note: 'Revisar talla' },
+              { name: 'Toallitas húmedas', emoji: '🧻', note: 'Pack ahorro' },
+              { name: 'Crema para pañal', emoji: '🧴', note: '' },
+              { name: `Leche / Fórmula${suffix}`, emoji: '🍼', note: '' },
+              { name: 'Compotas / Papilla', emoji: '🥄', note: 'Frutas' },
+            ]
+          : [
+              { name: `Comida${suffix || ' mascota'}`, emoji: '🐶', note: 'Saco' },
+              { name: 'Bolsas de caca', emoji: '💩', note: 'Pack rollos' },
+              { name: `Premios${suffix}`, emoji: '🦴', note: '' },
+            ];
+      let added = 0;
+      for (const tpl of templates) {
+        if (existingNames.has(tpl.name.toLowerCase())) continue;
+        dispatch({
+          type: 'ADD_SHOPPING_ITEM',
+          item: {
+            id: createId('shop'),
+            name: tpl.name,
+            emoji: tpl.emoji,
+            category,
+            note: tpl.note,
+            inCart: false,
+            addedBy: state.activeUserId,
+            updatedAt: new Date().toISOString(),
+          },
+        });
+        added++;
+      }
+      if (added > 0) {
+        pushToast(
+          category === 'bebes' ? `+${added} bebé` : `+${added} mascotas`,
+          { emoji: category === 'bebes' ? '👶' : '🐾', tone: 'success' }
+        );
+      }
+    },
+    [pushToast, state.activeUserId, state.shopping]
+  );
+
   const exportBackup = useCallback(() => storage.exportJson(state), [state]);
 
   const importBackup = useCallback(
@@ -996,6 +1128,11 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       toggleCyclePeriodDay,
       updateCyclePrivacy,
       startPeriodToday,
+      updateHousehold,
+      toggleCareTaskToday,
+      addCareTask,
+      deleteCareTask,
+      seedStarterItemsForCategory,
       exportBackup,
       importBackup,
       resetAllData,
@@ -1049,6 +1186,11 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       toggleCyclePeriodDay,
       updateCyclePrivacy,
       startPeriodToday,
+      updateHousehold,
+      toggleCareTaskToday,
+      addCareTask,
+      deleteCareTask,
+      seedStarterItemsForCategory,
       exportBackup,
       importBackup,
       resetAllData,

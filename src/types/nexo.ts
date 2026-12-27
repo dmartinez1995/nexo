@@ -29,6 +29,33 @@ export interface UserFavorites {
   giftIdeas: string[];
 }
 
+export interface HouseholdMember {
+  id: string;
+  name: string;
+  emoji: string;
+  kind?: 'perro' | 'gato' | 'otro' | 'bebe' | 'nino';
+  note?: string;
+}
+
+export interface CareTask {
+  id: string;
+  title: string;
+  emoji: string;
+  targetType: 'pet' | 'kid';
+  targetName: string;
+  timeLabel?: string; // ej. "08:00", "Tarde"
+  lastDoneDate?: string; // YYYY-MM-DD
+  doneBy?: UserId;
+}
+
+export interface HouseholdProfile {
+  configured: boolean;
+  hasPets: boolean;
+  pets: HouseholdMember[];
+  hasKids: boolean;
+  kids: HouseholdMember[];
+}
+
 export type QuestionCategory =
   | 'comida'
   | 'gustos'
@@ -72,6 +99,8 @@ export type ShoppingCategory =
   | 'lacteos'
   | 'despensa'
   | 'carniceria'
+  | 'bebes'
+  | 'mascotas'
   | 'limpieza'
   | 'otros';
 
@@ -174,6 +203,10 @@ export interface ImportantDate {
   type: 'aniversario' | 'cumple' | 'viaje' | 'cita' | 'otro';
   recurringYearly: boolean;
   note?: string;
+  location?: string;
+  mapsUrl?: string;
+  extraUrl?: string;
+  budget?: string;
 }
 
 export type BucketCategory =
@@ -191,6 +224,10 @@ export interface BucketItem {
   completed: boolean;
   completedAt?: string;
   memoryNote?: string;
+  location?: string;
+  mapsUrl?: string;
+  extraUrl?: string;
+  budget?: string;
   createdBy: UserId;
   createdAt: string;
 }
@@ -219,6 +256,8 @@ export interface NexoState {
   version: number;
   activeUserId: UserId;
   auth: AuthState;
+  household: HouseholdProfile;
+  careTasks: CareTask[];
   users: Record<UserId, UserProfile>;
   questionAnswers: Record<UserId, QuestionAnswer[]>;
   moods: Record<UserId, UserMood>;

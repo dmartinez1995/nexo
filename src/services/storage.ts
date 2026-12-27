@@ -87,8 +87,10 @@ export function normalizeState(raw: unknown): NexoState {
   // Si el usuario ya tenía datos v1 guardados, le mantenemos dentro con su demo para no bloquearlo
   const isV1Upgrade = !hasSavedAuth && (Array.isArray(raw.shopping) || Array.isArray(raw.expenses));
 
+  const rawHousehold = isRecord(raw.household) ? raw.household : {};
+
   return {
-    version: 2,
+    version: 4,
     activeUserId,
     auth: {
       ...fallback.auth,
@@ -106,6 +108,29 @@ export function normalizeState(raw: unknown): NexoState {
           ? Math.round(rawAuth.questionFrequencyDays)
           : fallback.auth.questionFrequencyDays,
     },
+    household: {
+      configured:
+        typeof rawHousehold.configured === 'boolean'
+          ? rawHousehold.configured
+          : fallback.household.configured,
+      hasPets:
+        typeof rawHousehold.hasPets === 'boolean'
+          ? rawHousehold.hasPets
+          : fallback.household.hasPets,
+      pets: Array.isArray(rawHousehold.pets)
+        ? (rawHousehold.pets as NexoState['household']['pets'])
+        : fallback.household.pets,
+      hasKids:
+        typeof rawHousehold.hasKids === 'boolean'
+          ? rawHousehold.hasKids
+          : fallback.household.hasKids,
+      kids: Array.isArray(rawHousehold.kids)
+        ? (rawHousehold.kids as NexoState['household']['kids'])
+        : fallback.household.kids,
+    },
+    careTasks: Array.isArray(raw.careTasks)
+      ? (raw.careTasks as NexoState['careTasks'])
+      : fallback.careTasks,
     users: {
       A: mergeUser('A', rawUserA),
       B: mergeUser('B', rawUserB),

@@ -16,6 +16,7 @@ import {
 import { formatCountdownText } from '../i18n/translations';
 import type { CasaSubTab, MainTab, MoodId, UserId } from '../types/nexo';
 import { formatRelativeTimeEs, getCountdownDays } from '../utils/dates';
+import { CareTasksCard } from '../components/inicio/CareTasksCard';
 import { CycleModule } from '../components/inicio/CycleModule';
 import { QuestionFlowModal } from '../components/questions/QuestionFlowModal';
 import { Modal } from '../components/ui/Modal';
@@ -340,6 +341,9 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
               </div>
             </button>
           </section>
+
+          {/* Cuidados diarios (Benito / mascotas / bebés) */}
+          <CareTasksCard />
         </div>
 
         {/* Columna derecha en tablet/horizontal: Módulo completo del Ciclo */}

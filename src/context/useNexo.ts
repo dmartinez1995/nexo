@@ -5,10 +5,12 @@ import type {
   AuthState,
   BucketCategory,
   BucketItem,
+  CareTask,
   CycleConfig,
   CyclePrivacy,
   CycleSymptomId,
   Expense,
+  HouseholdProfile,
   ImportantDate,
   Locale,
   MatchCategory,
@@ -84,7 +86,15 @@ export interface NexoContextValue {
   addImportantDate: (input: Omit<ImportantDate, 'id'>) => void;
   updateImportantDate: (id: string, patch: Partial<Omit<ImportantDate, 'id'>>) => void;
   deleteImportantDate: (id: string) => void;
-  addBucketItem: (input: { title: string; category: BucketCategory; emoji: string }) => void;
+  addBucketItem: (input: {
+    title: string;
+    category: BucketCategory;
+    emoji: string;
+    location?: string;
+    mapsUrl?: string;
+    extraUrl?: string;
+    budget?: string;
+  }) => void;
   updateBucketItem: (id: string, patch: Partial<Omit<BucketItem, 'id'>>) => void;
   deleteBucketItem: (id: string) => void;
   voteMatchIdea: (id: string, vote: 'like' | 'pass') => { matched: boolean; idea?: MatchIdea };
@@ -100,6 +110,11 @@ export interface NexoContextValue {
   toggleCyclePeriodDay: (dateISO: string) => void;
   updateCyclePrivacy: (patch: Partial<CyclePrivacy>) => void;
   startPeriodToday: () => void;
+  updateHousehold: (patch: Partial<HouseholdProfile>) => void;
+  toggleCareTaskToday: (id: string) => void;
+  addCareTask: (input: Omit<CareTask, 'id'>) => void;
+  deleteCareTask: (id: string) => void;
+  seedStarterItemsForCategory: (category: 'bebes' | 'mascotas', label?: string) => void;
   exportBackup: () => string;
   importBackup: (raw: string) => void;
   resetAllData: () => void;

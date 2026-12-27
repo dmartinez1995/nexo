@@ -2,7 +2,8 @@ import { useMemo, useState } from 'react';
 import { Check, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import type { ShoppingCategory, ShoppingItem } from '../../types/nexo';
-import { SHOPPING_EMOJIS, suggestProductMeta } from '../../utils/shoppingMatcher';
+import { ICON_CATALOG, suggestProductMeta } from '../../utils/shoppingMatcher';
+import { IconPicker } from '../ui/IconPicker';
 import { Modal } from '../ui/Modal';
 
 const CATEGORY_EMOJI: Record<ShoppingCategory, string> = {
@@ -10,6 +11,8 @@ const CATEGORY_EMOJI: Record<ShoppingCategory, string> = {
   lacteos: '🧀',
   despensa: '🫙',
   carniceria: '🥩',
+  bebes: '👶',
+  mascotas: '🐾',
   limpieza: '🧼',
   otros: '🧺',
 };
@@ -29,7 +32,6 @@ export function ShoppingView() {
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ShoppingCategory | 'all'>('all');
 
-  // Estado modal de creación rápida con sugerencia inteligente
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newEmoji, setNewEmoji] = useState('🛒');
@@ -39,7 +41,6 @@ export function ShoppingView() {
   const [categoryTouched, setCategoryTouched] = useState(false);
   const [autoMatched, setAutoMatched] = useState(false);
 
-  // Estado modal de edición
   const [editingItem, setEditingItem] = useState<ShoppingItem | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmoji, setEditEmoji] = useState('🛒');
@@ -110,12 +111,8 @@ export function ShoppingView() {
     setNewName(val);
     const suggestion = suggestProductMeta(val);
     setAutoMatched(suggestion.matched);
-    if (!emojiTouched) {
-      setNewEmoji(suggestion.emoji);
-    }
-    if (!categoryTouched && suggestion.matched) {
-      setNewCategory(suggestion.category);
-    }
+    if (!emojiTouched) setNewEmoji(suggestion.emoji);
+    if (!categoryTouched && suggestion.matched) setNewCategory(suggestion.category);
   };
 
   const handleCreateSubmit = (e: React.FormEvent) => {
@@ -169,10 +166,10 @@ export function ShoppingView() {
             toggleShoppingItem(item.id);
           }
         }}
-        className={`relative flex flex-col items-center justify-between text-center rounded-[22px] p-3 min-h-[118px] transition-all active:scale-[0.95] select-none border ${
+        className={`relative flex flex-col items-center justify-between text-center rounded-[22px] p-3 min-h-[118px] transition-all active:scale-[0.93] select-none border animate-nexo-pop ${
           isCart
-            ? 'bg-terracotta-soft dark:bg-terracotta/20 border-terracotta/25 dark:border-terracotta/35 shadow-[0_2px_10px_rgba(217,107,79,0.1)]'
-            : 'bg-white dark:bg-night-surface border-line dark:border-night-line hover:border-sage/50'
+            ? 'bg-gradient-to-b from-terracotta-soft to-[#FADFD6] dark:from-terracotta/25 dark:to-terracotta/15 border-terracotta/30 dark:border-terracotta/40 shadow-[0_3px_12px_rgba(224,104,72,0.14)]'
+            : 'bg-white dark:bg-night-surface border-line dark:border-night-line hover:border-sage/50 hover:shadow-xs'
         }`}
       >
         {isCart ? (
@@ -205,7 +202,7 @@ export function ShoppingView() {
           <Pencil className="w-3 h-3" />
         </button>
 
-        <span className="text-[32px] leading-none mt-3 mb-1.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.06)]">
+        <span className="text-[33px] leading-none mt-3 mb-1.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.06)]">
           {item.emoji}
         </span>
 
@@ -221,7 +218,7 @@ export function ShoppingView() {
             <p
               className={`mt-1 text-[10.5px] font-medium truncate px-1.5 py-0.5 rounded-full inline-block max-w-full ${
                 isCart
-                  ? 'bg-white/65 dark:bg-black/25 text-terracotta dark:text-[#F7B9A6]'
+                  ? 'bg-white/70 dark:bg-black/25 text-terracotta dark:text-[#F7B9A6]'
                   : 'bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-[#B6ACA2]'
               }`}
             >
@@ -235,7 +232,6 @@ export function ShoppingView() {
 
   return (
     <div className="space-y-4">
-      {/* Barra de búsqueda y creación rápida */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-ink-soft dark:text-[#9C9288] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -269,12 +265,11 @@ export function ShoppingView() {
         </button>
       </div>
 
-      {/* Creación rápida con icono inteligente */}
       {trimmedQuery && !exactMatchExists && (
         <button
           type="button"
           onClick={() => openQuickCreate(trimmedQuery)}
-          className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-terracotta-soft dark:bg-terracotta/20 border border-terracotta/30 text-left active:scale-[0.99] transition-transform"
+          className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-terracotta-soft dark:bg-terracotta/20 border border-terracotta/30 text-left active:scale-[0.99] transition-transform animate-nexo-bounce-in"
         >
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-9 h-9 rounded-xl bg-white/80 dark:bg-black/25 flex items-center justify-center text-[20px] shrink-0">
@@ -296,7 +291,6 @@ export function ShoppingView() {
         </button>
       )}
 
-      {/* Filtros por categoría */}
       <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-4 px-4">
         <button
           type="button"
@@ -329,7 +323,6 @@ export function ShoppingView() {
         })}
       </div>
 
-      {/* Sección: Por comprar */}
       <section aria-labelledby="shopping-cart-heading">
         <div className="flex items-center justify-between mb-2.5 px-0.5">
           <h2
@@ -348,7 +341,7 @@ export function ShoppingView() {
 
         {toBuyItems.length === 0 ? (
           <div className="rounded-3xl bg-white/70 dark:bg-night-surface/60 border border-dashed border-line dark:border-night-line p-6 text-center">
-            <p className="text-[28px] leading-none mb-2">✨</p>
+            <p className="text-[28px] leading-none mb-2 animate-nexo-float inline-block">✨</p>
             <p className="text-[13.5px] font-semibold text-ink dark:text-[#F4EFEA]">
               {t.casa.allCheckedTitle}
             </p>
@@ -363,7 +356,6 @@ export function ShoppingView() {
         )}
       </section>
 
-      {/* Sección: En despensa / Habituales */}
       <section aria-labelledby="shopping-pantry-heading" className="pt-1">
         <div className="flex items-center justify-between mb-2.5 px-0.5">
           <h2
@@ -393,7 +385,7 @@ export function ShoppingView() {
         )}
       </section>
 
-      {/* Modal: Nuevo producto con detección inteligente */}
+      {/* Modal: Nuevo producto con IconPicker buscable */}
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
@@ -421,7 +413,7 @@ export function ShoppingView() {
                 autoFocus
                 value={newName}
                 onChange={(e) => handleNewNameChange(e.target.value)}
-                placeholder="Harina PAN, tequeños, mango..."
+                placeholder="Harina PAN, pañales, bolsas de caca..."
                 className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA] focus:outline-none focus:ring-2 focus:ring-terracotta/30"
               />
             </div>
@@ -468,28 +460,17 @@ export function ShoppingView() {
 
           <div>
             <label className="flex items-center justify-between text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              <span>{t.casa.iconLabel} ({SHOPPING_EMOJIS.length})</span>
+              <span>{t.casa.iconLabel} ({ICON_CATALOG.length})</span>
               <span className="text-[10.5px] font-normal">{t.casa.autoIconHint}</span>
             </label>
-            <div className="grid grid-cols-6 gap-1.5 max-h-[180px] overflow-y-auto p-1 rounded-2xl bg-cream-deep/60 dark:bg-night-elevated/40 border border-line/60 dark:border-night-line">
-              {SHOPPING_EMOJIS.map((em) => (
-                <button
-                  key={em}
-                  type="button"
-                  onClick={() => {
-                    setEmojiTouched(true);
-                    setNewEmoji(em);
-                  }}
-                  className={`h-10 rounded-xl text-[20px] flex items-center justify-center border transition-all ${
-                    newEmoji === em
-                      ? 'bg-terracotta-soft dark:bg-terracotta/30 border-terracotta scale-105'
-                      : 'bg-white dark:bg-night-surface border-line/70 dark:border-night-line'
-                  }`}
-                >
-                  {em}
-                </button>
-              ))}
-            </div>
+            <IconPicker
+              value={newEmoji}
+              onChange={(emoji, cat) => {
+                setEmojiTouched(true);
+                setNewEmoji(emoji);
+                if (!categoryTouched && cat) setNewCategory(cat);
+              }}
+            />
           </div>
 
           <button
@@ -502,7 +483,7 @@ export function ShoppingView() {
         </form>
       </Modal>
 
-      {/* Modal: Editar producto */}
+      {/* Modal: Editar producto con IconPicker buscable */}
       <Modal
         open={Boolean(editingItem)}
         onClose={() => setEditingItem(null)}
@@ -566,24 +547,9 @@ export function ShoppingView() {
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              {t.casa.iconLabel} ({SHOPPING_EMOJIS.length})
+              {t.casa.iconLabel} ({ICON_CATALOG.length})
             </label>
-            <div className="grid grid-cols-6 gap-1.5 max-h-[180px] overflow-y-auto p-1 rounded-2xl bg-cream-deep/60 dark:bg-night-elevated/40 border border-line/60 dark:border-night-line">
-              {SHOPPING_EMOJIS.map((em) => (
-                <button
-                  key={em}
-                  type="button"
-                  onClick={() => setEditEmoji(em)}
-                  className={`h-10 rounded-xl text-[20px] flex items-center justify-center border transition-all ${
-                    editEmoji === em
-                      ? 'bg-terracotta-soft dark:bg-terracotta/30 border-terracotta scale-105'
-                      : 'bg-white dark:bg-night-surface border-line/70 dark:border-night-line'
-                  }`}
-                >
-                  {em}
-                </button>
-              ))}
-            </div>
+            <IconPicker value={editEmoji} onChange={(emoji) => setEditEmoji(emoji)} />
           </div>
 
           <div className="flex gap-2.5 pt-1">
