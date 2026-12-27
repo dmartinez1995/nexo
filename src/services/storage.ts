@@ -90,11 +90,23 @@ export function normalizeState(raw: unknown): NexoState {
   const rawHousehold = isRecord(raw.household) ? raw.household : {};
 
   return {
-    version: 4,
+    version: 6,
     activeUserId,
     auth: {
       ...fallback.auth,
-      ...rawAuth,
+      householdId: typeof rawAuth.householdId === 'string' ? rawAuth.householdId : undefined,
+      householdName:
+        typeof rawAuth.householdName === 'string' && rawAuth.householdName.trim()
+          ? rawAuth.householdName
+          : fallback.auth.householdName,
+      inviteCode:
+        typeof rawAuth.inviteCode === 'string' && rawAuth.inviteCode.trim()
+          ? rawAuth.inviteCode
+          : fallback.auth.inviteCode,
+      inviteCodeCreatedAt:
+        typeof rawAuth.inviteCodeCreatedAt === 'string'
+          ? rawAuth.inviteCodeCreatedAt
+          : fallback.auth.inviteCodeCreatedAt,
       isAuthenticated: hasSavedAuth ? Boolean(rawAuth.isAuthenticated) : isV1Upgrade,
       adminUserId: rawAuth.adminUserId === 'B' ? 'B' : 'A',
       accounts: Array.isArray(rawAuth.accounts)
@@ -103,10 +115,7 @@ export function normalizeState(raw: unknown): NexoState {
       lastQuestionPromptByUser: isRecord(rawAuth.lastQuestionPromptByUser)
         ? (rawAuth.lastQuestionPromptByUser as NexoState['auth']['lastQuestionPromptByUser'])
         : fallback.auth.lastQuestionPromptByUser,
-      questionFrequencyDays:
-        typeof rawAuth.questionFrequencyDays === 'number' && rawAuth.questionFrequencyDays >= 1
-          ? Math.round(rawAuth.questionFrequencyDays)
-          : fallback.auth.questionFrequencyDays,
+      gdprAcceptedAt: typeof rawAuth.gdprAcceptedAt === 'string' ? rawAuth.gdprAcceptedAt : undefined,
     },
     household: {
       configured:
@@ -279,3 +288,80 @@ class LocalStorageAdapter implements StorageAdapter {
 }
 
 export const storage: StorageAdapter = new LocalStorageAdapter();
+
+// ---------------------------------------------------------------------------
+// Caché local por hogar para Supabase + asistente de migración de una sola vez
+// ---------------------------------------------------------------------------
+const CLOUD_CACHE_PREFIX = 'nexo_cloud_cache_';
+const MIGRATED_PREFIX = 'nexo_migrated_hh_';
+
+export function loadCloudCache(householdId: string): NexoState | null {
+  try {
+    const raw = window.localStorage.getItem(`${CLOUD_CACHE_PREFIX}${householdId}`);
+    if (!raw) return null;
+    const parsed: unknown = JSON.parse(raw);
+    return normalizeState(parsed);
+  } catch {
+    return null;
+  }
+}
+
+export function saveCloudCache(householdId: string, state: NexoState): void {
+  try {
+    window.localStorage.setItem(`${CLOUD_CACHE_PREFIX}${householdId}`, JSON.stringify(state));
+  } catch {
+    // Silencioso si el almacenamiento está lleno
+  }
+}
+
+export function clearCloudCache(householdId: string): void {
+  try {
+    window.localStorage.removeItem(`${CLOUD_CACHE_PREFIX}${householdId}`);
+  } catch {
+    // Silencioso
+  }
+}
+
+export function hasRawLocalSnapshot(): boolean {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return false;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed)) return false;
+    return (
+      (Array.isArray(parsed.shopping) && parsed.shopping.length > 0) ||
+      (Array.isArray(parsed.expenses) && parsed.expenses.length > 0) ||
+      (Array.isArray(parsed.importantDates) && parsed.importantDates.length > 0) ||
+      (Array.isArray(parsed.bucketList) && parsed.bucketList.length > 0)
+    );
+  } catch {
+    return false;
+  }
+}
+
+export function readRawLocalSnapshot(): NexoState | null {
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (!raw) return null;
+    return normalizeState(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+export function isHouseholdMigrated(householdId: string): boolean {
+  try {
+    return window.localStorage.getItem(`${MIGRATED_PREFIX}${householdId}`) === 'true';
+  } catch {
+    return false;
+  }
+}
+
+export function markHouseholdMigrated(householdId: string): void {
+  try {
+    window.localStorage.setItem(`${MIGRATED_PREFIX}${householdId}`, 'true');
+  } catch {
+    // Silencioso
+  }
+}
+

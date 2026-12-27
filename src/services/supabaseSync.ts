@@ -1,0 +1,1302 @@
+import type {
+  BucketCategory,
+  BucketItem,
+  CareTask,
+  CycleDailyLog,
+  CyclePeriodRecord,
+  CycleSymptomId,
+  Expense,
+  ExpenseCategory,
+  HouseholdMember,
+  ImportantDate,
+  Locale,
+  MatchCategory,
+  MatchIdea,
+  MoodId,
+  NexoState,
+  NotificationPreferences,
+  QuestionAnswer,
+  QuestionCategory,
+  ShoppingCategory,
+  ShoppingItem,
+  SplitType,
+  UserFavorites,
+  UserId,
+} from '../types/nexo';
+import {
+  clearOpsForHousehold,
+  enqueueOp,
+  listOps,
+  removeOp,
+  type SyncOpName,
+} from './offlineQueue';
+import { supabase } from './supabaseClient';
+
+// ---------------------------------------------------------------------------
+// Tipos de filas PostgreSQL (espejo de supabase/migrations/001_nexo_schema.sql)
+// ---------------------------------------------------------------------------
+export interface HouseholdRow {
+  id: string;
+  name: string;
+  invite_code: string;
+  invite_code_created_at: string;
+  default_split_percent_a: number;
+  currency_code: string;
+  currency_symbol: string;
+  currency_position: 'before' | 'after';
+  has_pets: boolean;
+  has_kids: boolean;
+  household_configured: boolean;
+}
+
+export interface HouseholdMemberRow {
+  user_id: string;
+  household_id: string;
+  slot: UserId;
+  is_admin: boolean;
+  locale: Locale;
+  dark_mode: boolean;
+  notifications: Partial<NotificationPreferences> | null;
+  last_question_prompt_date: string | null;
+  gdpr_accepted_at: string | null;
+}
+
+export interface HouseholdProfileRow {
+  household_id: string;
+  slot: UserId;
+  display_name: string;
+  role_label: string;
+  avatar_emoji: string;
+  accent_color: string;
+  email: string | null;
+  onboarding_done: boolean;
+  favorites: Partial<UserFavorites> | null;
+}
+
+export interface DependentRow {
+  household_id: string;
+  client_id: string;
+  group_type: 'pet' | 'kid';
+  name: string;
+  emoji: string;
+  kind: HouseholdMember['kind'] | null;
+  note: string | null;
+}
+
+export interface CareTaskRow {
+  household_id: string;
+  client_id: string;
+  title: string;
+  emoji: string;
+  target_type: 'pet' | 'kid';
+  target_name: string;
+  time_label: string | null;
+  last_done_date: string | null;
+  done_by: UserId | null;
+}
+
+export interface ShoppingItemRow {
+  household_id: string;
+  client_id: string;
+  name: string;
+  emoji: string;
+  category: ShoppingCategory;
+  note: string;
+  in_cart: boolean;
+  added_by: UserId;
+  updated_at: string;
+}
+
+export interface ExpenseRow {
+  household_id: string;
+  client_id: string;
+  title: string;
+  amount: number | string;
+  category: ExpenseCategory;
+  paid_by: UserId;
+  split_type: SplitType;
+  split_percent_a: number;
+  expense_date: string;
+  is_settlement: boolean;
+  note: string | null;
+  created_at: string;
+}
+
+export interface MoodRow {
+  household_id: string;
+  slot: UserId;
+  mood_id: MoodId;
+  note: string;
+  updated_at: string;
+}
+
+export interface QuestionAnswerRow {
+  household_id: string;
+  slot: UserId;
+  question_id: string;
+  category: QuestionCategory;
+  answer: string;
+  updated_at: string;
+}
+
+export interface CycleConfigRow {
+  household_id: string;
+  enabled: boolean;
+  owner_slot: UserId;
+  last_period_start: string;
+  cycle_length: number;
+  period_length: number;
+  share_symptoms: boolean;
+  share_notes: boolean;
+}
+
+export interface CyclePeriodRow {
+  household_id: string;
+  client_id: string;
+  start_date: string;
+  length_days: number | null;
+}
+
+export interface CyclePeriodDayRow {
+  household_id: string;
+  log_date: string;
+  is_period_day: boolean;
+}
+
+export interface CycleDaySymptomsRow {
+  household_id: string;
+  log_date: string;
+  symptoms: CycleSymptomId[] | null;
+}
+
+export interface CycleDayNotesRow {
+  household_id: string;
+  log_date: string;
+  note: string;
+}
+
+export interface ImportantDateRow {
+  household_id: string;
+  client_id: string;
+  title: string;
+  event_date: string;
+  emoji: string;
+  date_type: ImportantDate['type'];
+  recurring_yearly: boolean;
+  note: string | null;
+  location: string | null;
+  maps_url: string | null;
+  extra_url: string | null;
+  budget: string | null;
+}
+
+export interface BucketItemRow {
+  household_id: string;
+  client_id: string;
+  title: string;
+  category: BucketCategory;
+  emoji: string;
+  completed: boolean;
+  completed_at: string | null;
+  memory_note: string | null;
+  location: string | null;
+  maps_url: string | null;
+  extra_url: string | null;
+  budget: string | null;
+  created_by: UserId;
+  created_at: string;
+}
+
+export interface MatchIdeaRow {
+  household_id: string;
+  client_id: string;
+  title: string;
+  description: string;
+  category: MatchCategory;
+  emoji: string;
+  vote_a: 'like' | 'pass' | null;
+  vote_b: 'like' | 'pass' | null;
+  matched_at: string | null;
+  saved_to_bucket: boolean;
+}
+
+export interface CloudBundle {
+  household: HouseholdRow;
+  member: HouseholdMemberRow;
+  profiles: HouseholdProfileRow[];
+  dependents: DependentRow[];
+  careTasks: CareTaskRow[];
+  shoppingItems: ShoppingItemRow[];
+  expenses: ExpenseRow[];
+  moods: MoodRow[];
+  questionAnswers: QuestionAnswerRow[];
+  cycleConfig: CycleConfigRow | null;
+  cyclePeriods: CyclePeriodRow[];
+  cyclePeriodDays: CyclePeriodDayRow[];
+  cycleDaySymptoms: CycleDaySymptomsRow[];
+  cycleDayNotes: CycleDayNotesRow[];
+  importantDates: ImportantDateRow[];
+  bucketItems: BucketItemRow[];
+  matchIdeas: MatchIdeaRow[];
+}
+
+export interface CloudSessionContext {
+  userId: string;
+  email: string | null;
+  householdId: string;
+  slot: UserId;
+  isAdmin: boolean;
+}
+
+const DEFAULT_NOTIFICATIONS: NotificationPreferences = {
+  enabled: false,
+  shoppingAlerts: true,
+  careReminders: true,
+  cycleAlerts: true,
+  questionPrompts: true,
+  planReminders: true,
+  questionFrequencyDays: 3,
+};
+
+function defaultFavorites(): UserFavorites {
+  return {
+    clothingSize: '',
+    shoeSize: '',
+    deliveryOrder: '',
+    allergiesAndPrefs: '',
+    giftIdeas: [],
+  };
+}
+
+function normalizeFavorites(raw: Partial<UserFavorites> | null | undefined): UserFavorites {
+  const base = defaultFavorites();
+  if (!raw) return base;
+  return {
+    clothingSize: typeof raw.clothingSize === 'string' ? raw.clothingSize : '',
+    shoeSize: typeof raw.shoeSize === 'string' ? raw.shoeSize : '',
+    deliveryOrder: typeof raw.deliveryOrder === 'string' ? raw.deliveryOrder : '',
+    allergiesAndPrefs: typeof raw.allergiesAndPrefs === 'string' ? raw.allergiesAndPrefs : '',
+    giftIdeas: Array.isArray(raw.giftIdeas)
+      ? raw.giftIdeas.filter((g): g is string => typeof g === 'string')
+      : [],
+  };
+}
+
+function normalizeNotifications(
+  raw: Partial<NotificationPreferences> | null | undefined
+): NotificationPreferences {
+  if (!raw) return { ...DEFAULT_NOTIFICATIONS };
+  return {
+    enabled: Boolean(raw.enabled),
+    shoppingAlerts: typeof raw.shoppingAlerts === 'boolean' ? raw.shoppingAlerts : true,
+    careReminders: typeof raw.careReminders === 'boolean' ? raw.careReminders : true,
+    cycleAlerts: typeof raw.cycleAlerts === 'boolean' ? raw.cycleAlerts : true,
+    questionPrompts: typeof raw.questionPrompts === 'boolean' ? raw.questionPrompts : true,
+    planReminders: typeof raw.planReminders === 'boolean' ? raw.planReminders : true,
+    questionFrequencyDays:
+      typeof raw.questionFrequencyDays === 'number' && raw.questionFrequencyDays >= 1
+        ? Math.round(raw.questionFrequencyDays)
+        : 3,
+  };
+}
+
+function formatTodayLocal(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Ensamblador puro de filas PostgreSQL -> `NexoState`.
+ * Respeta automáticamente lo que RLS oculta: si `cycleDaySymptoms` o
+ * `cycleDayNotes` llegan vacíos desde Supabase, el estado resultante no
+ * contiene datos privados.
+ */
+export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoState {
+  const { household, member } = bundle;
+  const profileMap = new Map<UserId, HouseholdProfileRow>();
+  for (const p of bundle.profiles) profileMap.set(p.slot, p);
+
+  const buildUser = (slot: UserId) => {
+    const row = profileMap.get(slot);
+    const fallbackName = slot === 'A' ? 'Usuario A' : 'Mi pareja';
+    const name = row?.display_name?.trim() || fallbackName;
+    return {
+      id: slot,
+      name,
+      roleLabel: row?.role_label || (slot === 'A' ? 'Él' : 'Ella'),
+      initial: name.charAt(0).toUpperCase(),
+      avatarEmoji: row?.avatar_emoji || (slot === 'A' ? '🧔🏻' : '👩🏻‍🦱'),
+      accentColor: row?.accent_color || (slot === 'A' ? '#5E8B7E' : '#D96B4F'),
+      email: row?.email ?? undefined,
+      isAdmin: slot === 'A',
+      onboardingDone: row?.onboarding_done ?? false,
+      favorites: normalizeFavorites(row?.favorites),
+    };
+  };
+
+  const pets: HouseholdMember[] = [];
+  const kids: HouseholdMember[] = [];
+  for (const dep of bundle.dependents) {
+    const item: HouseholdMember = {
+      id: dep.client_id,
+      name: dep.name,
+      emoji: dep.emoji,
+      kind: dep.kind ?? undefined,
+      note: dep.note ?? undefined,
+    };
+    if (dep.group_type === 'pet') pets.push(item);
+    else kids.push(item);
+  }
+
+  const careTasks: CareTask[] = bundle.careTasks.map((t) => ({
+    id: t.client_id,
+    title: t.title,
+    emoji: t.emoji,
+    targetType: t.target_type,
+    targetName: t.target_name,
+    timeLabel: t.time_label ?? undefined,
+    lastDoneDate: t.last_done_date ?? undefined,
+    doneBy: t.done_by ?? undefined,
+  }));
+
+  const shopping: ShoppingItem[] = bundle.shoppingItems.map((s) => ({
+    id: s.client_id,
+    name: s.name,
+    emoji: s.emoji,
+    category: s.category,
+    note: s.note ?? '',
+    inCart: s.in_cart,
+    addedBy: s.added_by,
+    updatedAt: s.updated_at,
+  }));
+
+  const expenses: Expense[] = bundle.expenses.map((e) => ({
+    id: e.client_id,
+    title: e.title,
+    amount: Number(e.amount),
+    category: e.category,
+    paidBy: e.paid_by,
+    splitType: e.split_type,
+    splitPercentA: Number(e.split_percent_a),
+    date: e.expense_date,
+    createdAt: e.created_at,
+    isSettlement: e.is_settlement,
+    note: e.note ?? undefined,
+  }));
+
+  const moodNow = new Date().toISOString();
+  const moodMap = new Map<UserId, MoodRow>();
+  for (const m of bundle.moods) moodMap.set(m.slot, m);
+  const buildMood = (slot: UserId) => {
+    const row = moodMap.get(slot);
+    return {
+      moodId: row?.mood_id ?? ('energia' as MoodId),
+      note: row?.note ?? '',
+      updatedAt: row?.updated_at ?? moodNow,
+    };
+  };
+
+  const qaA: QuestionAnswer[] = [];
+  const qaB: QuestionAnswer[] = [];
+  for (const qa of bundle.questionAnswers) {
+    const entry: QuestionAnswer = {
+      questionId: qa.question_id,
+      category: qa.category,
+      answer: qa.answer,
+      updatedAt: qa.updated_at,
+    };
+    if (qa.slot === 'A') qaA.push(entry);
+    else qaB.push(entry);
+  }
+
+  const dailyLogs: Record<string, CycleDailyLog> = {};
+  const ensureLog = (dateISO: string): CycleDailyLog => {
+    if (!dailyLogs[dateISO]) {
+      dailyLogs[dateISO] = { date: dateISO, symptoms: [], note: '', isPeriodDay: false };
+    }
+    return dailyLogs[dateISO];
+  };
+  for (const pd of bundle.cyclePeriodDays) {
+    ensureLog(pd.log_date).isPeriodDay = Boolean(pd.is_period_day);
+  }
+  for (const sy of bundle.cycleDaySymptoms) {
+    ensureLog(sy.log_date).symptoms = Array.isArray(sy.symptoms) ? sy.symptoms : [];
+  }
+  for (const nt of bundle.cycleDayNotes) {
+    ensureLog(nt.log_date).note = nt.note ?? '';
+  }
+
+  const periodHistory: CyclePeriodRecord[] = bundle.cyclePeriods
+    .map((p) => ({
+      id: p.client_id,
+      startDate: p.start_date,
+      lengthDays: p.length_days ?? undefined,
+    }))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate));
+
+  const importantDates: ImportantDate[] = bundle.importantDates.map((d) => ({
+    id: d.client_id,
+    title: d.title,
+    date: d.event_date,
+    emoji: d.emoji,
+    type: d.date_type,
+    recurringYearly: d.recurring_yearly,
+    note: d.note ?? undefined,
+    location: d.location ?? undefined,
+    mapsUrl: d.maps_url ?? undefined,
+    extraUrl: d.extra_url ?? undefined,
+    budget: d.budget ?? undefined,
+  }));
+
+  const bucketList: BucketItem[] = bundle.bucketItems.map((b) => ({
+    id: b.client_id,
+    title: b.title,
+    category: b.category,
+    emoji: b.emoji,
+    completed: b.completed,
+    completedAt: b.completed_at ?? undefined,
+    memoryNote: b.memory_note ?? undefined,
+    location: b.location ?? undefined,
+    mapsUrl: b.maps_url ?? undefined,
+    extraUrl: b.extra_url ?? undefined,
+    budget: b.budget ?? undefined,
+    createdBy: b.created_by,
+    createdAt: b.created_at,
+  }));
+
+  const matchIdeas: MatchIdea[] = bundle.matchIdeas.map((m) => {
+    const votes: MatchIdea['votes'] = {};
+    if (m.vote_a) votes.A = m.vote_a;
+    if (m.vote_b) votes.B = m.vote_b;
+    return {
+      id: m.client_id,
+      title: m.title,
+      description: m.description,
+      category: m.category,
+      emoji: m.emoji,
+      votes,
+      matchedAt: m.matched_at ?? undefined,
+      savedToBucket: m.saved_to_bucket,
+    };
+  });
+
+  const cc = bundle.cycleConfig;
+  const lastQuestionPromptByUser: Partial<Record<UserId, string>> = {};
+  if (member.last_question_prompt_date) {
+    lastQuestionPromptByUser[mySlot] = member.last_question_prompt_date;
+  }
+
+  return {
+    version: 6,
+    activeUserId: mySlot,
+    auth: {
+      isAuthenticated: true,
+      householdId: household.id,
+      householdName: household.name,
+      inviteCode: household.invite_code,
+      inviteCodeCreatedAt: household.invite_code_created_at,
+      adminUserId: 'A',
+      accounts: [],
+      lastQuestionPromptByUser,
+      gdprAcceptedAt: member.gdpr_accepted_at ?? undefined,
+    },
+    household: {
+      configured: household.household_configured,
+      hasPets: household.has_pets,
+      pets,
+      hasKids: household.has_kids,
+      kids,
+    },
+    careTasks,
+    users: {
+      A: buildUser('A'),
+      B: buildUser('B'),
+    },
+    questionAnswers: {
+      A: qaA,
+      B: qaB,
+    },
+    moods: {
+      A: buildMood('A'),
+      B: buildMood('B'),
+    },
+    shopping,
+    expenses,
+    importantDates,
+    bucketList,
+    matchIdeas,
+    settings: {
+      locale: member.locale || 'es-VE',
+      darkMode: Boolean(member.dark_mode),
+      defaultSplitPercentA: Number(household.default_split_percent_a ?? 50),
+      currency: {
+        code: household.currency_code || 'EUR',
+        symbol: household.currency_symbol || '€',
+        position: household.currency_position === 'before' ? 'before' : 'after',
+      },
+      notifications: normalizeNotifications(member.notifications),
+      cycle: {
+        enabled: cc?.enabled ?? true,
+        ownerId: cc?.owner_slot ?? 'B',
+        lastPeriodStart: cc?.last_period_start ?? formatTodayLocal(),
+        cycleLength: Number(cc?.cycle_length ?? 28),
+        periodLength: Number(cc?.period_length ?? 5),
+        privacy: {
+          shareSymptoms: cc?.share_symptoms ?? true,
+          shareNotes: cc?.share_notes ?? false,
+        },
+        dailyLogs,
+        periodHistory,
+      },
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Operaciones de sesión, hogar y RPCs seguras
+// ---------------------------------------------------------------------------
+export async function getCloudSessionContext(): Promise<CloudSessionContext | null> {
+  if (!supabase) return null;
+  const { data: sessionData } = await supabase.auth.getSession();
+  const user = sessionData.session?.user;
+  if (!user) return null;
+
+  const { data: member, error } = await supabase
+    .from('household_members')
+    .select('user_id, household_id, slot, is_admin')
+    .eq('user_id', user.id)
+    .maybeSingle();
+
+  if (error || !member) return null;
+
+  return {
+    userId: user.id,
+    email: user.email ?? null,
+    householdId: member.household_id as string,
+    slot: member.slot as UserId,
+    isAdmin: Boolean(member.is_admin),
+  };
+}
+
+export async function createCloudHousehold(
+  householdName: string,
+  displayName: string,
+  locale: Locale
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: 'Supabase no está configurado.' };
+  const { error } = await supabase.rpc('create_household_with_admin', {
+    p_household_name: householdName.trim() || 'Nuestro Hogar',
+    p_display_name: displayName.trim() || 'Usuario A',
+    p_locale: locale,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+export async function joinCloudHousehold(
+  inviteCode: string,
+  displayName: string,
+  locale: Locale
+): Promise<{ ok: boolean; error?: string }> {
+  if (!supabase) return { ok: false, error: 'Supabase no está configurado.' };
+  const { error } = await supabase.rpc('join_household_by_code', {
+    p_invite_code: inviteCode.trim().toUpperCase(),
+    p_display_name: displayName.trim() || 'Mi pareja',
+    p_locale: locale,
+  });
+  if (error) return { ok: false, error: error.message };
+  return { ok: true };
+}
+
+export async function regenerateCloudInviteCode(): Promise<string | null> {
+  if (!supabase) return null;
+  const { data, error } = await supabase.rpc('regenerate_invite_code');
+  if (error || typeof data !== 'string') return null;
+  return data;
+}
+
+export async function deleteCloudAccountAndData(householdId: string | null): Promise<void> {
+  if (!supabase) return;
+  await supabase.rpc('delete_my_account_and_data');
+  if (householdId) clearOpsForHousehold(householdId);
+  await supabase.auth.signOut().catch(() => undefined);
+}
+
+// ---------------------------------------------------------------------------
+// Descarga completa del hogar (respetando RLS)
+// ---------------------------------------------------------------------------
+export async function fetchCloudState(
+  householdId: string,
+  mySlot: UserId,
+  userId: string
+): Promise<NexoState> {
+  if (!supabase) throw new Error('Supabase no configurado.');
+
+  const [
+    hhRes,
+    memRes,
+    profRes,
+    depRes,
+    careRes,
+    shopRes,
+    expRes,
+    moodRes,
+    qaRes,
+    ccRes,
+    cpRes,
+    cpdRes,
+    cdsRes,
+    cdnRes,
+    dateRes,
+    bktRes,
+    matchRes,
+  ] = await Promise.all([
+    supabase.from('households').select('*').eq('id', householdId).single(),
+    supabase.from('household_members').select('*').eq('user_id', userId).single(),
+    supabase.from('household_profiles').select('*').eq('household_id', householdId),
+    supabase.from('household_dependents').select('*').eq('household_id', householdId),
+    supabase.from('care_tasks').select('*').eq('household_id', householdId),
+    supabase.from('shopping_items').select('*').eq('household_id', householdId).order('updated_at', { ascending: false }),
+    supabase.from('expenses').select('*').eq('household_id', householdId).order('expense_date', { ascending: false }),
+    supabase.from('moods').select('*').eq('household_id', householdId),
+    supabase.from('question_answers').select('*').eq('household_id', householdId),
+    supabase.from('cycle_configs').select('*').eq('household_id', householdId).maybeSingle(),
+    supabase.from('cycle_periods').select('*').eq('household_id', householdId).order('start_date', { ascending: true }),
+    supabase.from('cycle_period_days').select('*').eq('household_id', householdId),
+    supabase.from('cycle_day_symptoms').select('*').eq('household_id', householdId),
+    supabase.from('cycle_day_notes').select('*').eq('household_id', householdId),
+    supabase.from('important_dates').select('*').eq('household_id', householdId).order('event_date', { ascending: true }),
+    supabase.from('bucket_items').select('*').eq('household_id', householdId).order('created_at', { ascending: false }),
+    supabase.from('match_ideas').select('*').eq('household_id', householdId).order('created_at', { ascending: false }),
+  ]);
+
+  if (hhRes.error || !hhRes.data) throw new Error(hhRes.error?.message || 'No se pudo cargar el hogar.');
+  if (memRes.error || !memRes.data) throw new Error(memRes.error?.message || 'No se pudo cargar la membresía.');
+
+  const bundle: CloudBundle = {
+    household: hhRes.data as HouseholdRow,
+    member: memRes.data as HouseholdMemberRow,
+    profiles: (profRes.data ?? []) as HouseholdProfileRow[],
+    dependents: (depRes.data ?? []) as DependentRow[],
+    careTasks: (careRes.data ?? []) as CareTaskRow[],
+    shoppingItems: (shopRes.data ?? []) as ShoppingItemRow[],
+    expenses: (expRes.data ?? []) as ExpenseRow[],
+    moods: (moodRes.data ?? []) as MoodRow[],
+    questionAnswers: (qaRes.data ?? []) as QuestionAnswerRow[],
+    cycleConfig: (ccRes.data ?? null) as CycleConfigRow | null,
+    cyclePeriods: (cpRes.data ?? []) as CyclePeriodRow[],
+    cyclePeriodDays: (cpdRes.data ?? []) as CyclePeriodDayRow[],
+    cycleDaySymptoms: (cdsRes.data ?? []) as CycleDaySymptomsRow[],
+    cycleDayNotes: (cdnRes.data ?? []) as CycleDayNotesRow[],
+    importantDates: (dateRes.data ?? []) as ImportantDateRow[],
+    bucketItems: (bktRes.data ?? []) as BucketItemRow[],
+    matchIdeas: (matchRes.data ?? []) as MatchIdeaRow[],
+  };
+
+  return assembleCloudState(bundle, mySlot);
+}
+
+// ---------------------------------------------------------------------------
+// Escrituras granulares idempotentes + cola offline
+// ---------------------------------------------------------------------------
+function isNetworkError(err: unknown): boolean {
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return true;
+  const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
+  return msg.includes('fetch') || msg.includes('network') || msg.includes('offline') || msg.includes('failed');
+}
+
+export async function executeSyncOp(
+  householdId: string,
+  op: SyncOpName,
+  payload: Record<string, unknown>
+): Promise<void> {
+  if (!supabase) throw new Error('Supabase no configurado.');
+
+  let err: { message: string } | null = null;
+
+  switch (op) {
+    case 'UPDATE_HOUSEHOLD_SETTINGS': {
+      const { error } = await supabase.from('households').update(payload).eq('id', householdId);
+      err = error;
+      break;
+    }
+    case 'UPDATE_HOUSEHOLD_FLAGS': {
+      const { error } = await supabase.from('households').update(payload).eq('id', householdId);
+      err = error;
+      break;
+    }
+    case 'UPSERT_DEPENDENT': {
+      const { error } = await supabase
+        .from('household_dependents')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,client_id' });
+      err = error;
+      break;
+    }
+    case 'DELETE_DEPENDENT': {
+      const { error } = await supabase
+        .from('household_dependents')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('client_id', String(payload.client_id));
+      err = error;
+      break;
+    }
+    case 'UPSERT_CARE_TASK': {
+      const { error } = await supabase
+        .from('care_tasks')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,client_id' });
+      err = error;
+      break;
+    }
+    case 'DELETE_CARE_TASK': {
+      const { error } = await supabase
+        .from('care_tasks')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('client_id', String(payload.client_id));
+      err = error;
+      break;
+    }
+    case 'UPDATE_MEMBER_PREFS': {
+      const { user_id, ...rest } = payload;
+      const { error } = await supabase
+        .from('household_members')
+        .update(rest)
+        .eq('user_id', String(user_id));
+      err = error;
+      break;
+    }
+    case 'UPDATE_PROFILE': {
+      const { slot, ...rest } = payload;
+      const { error } = await supabase
+        .from('household_profiles')
+        .update(rest)
+        .eq('household_id', householdId)
+        .eq('slot', String(slot));
+      err = error;
+      break;
+    }
+    case 'UPSERT_QUESTION_ANSWER': {
+      const { error } = await supabase
+        .from('question_answers')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,slot,question_id' });
+      err = error;
+      break;
+    }
+    case 'UPSERT_MOOD': {
+      const { error } = await supabase
+        .from('moods')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,slot' });
+      err = error;
+      break;
+    }
+    case 'UPSERT_SHOPPING_ITEM': {
+      const { error } = await supabase
+        .from('shopping_items')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,client_id' });
+      err = error;
+      break;
+    }
+    case 'DELETE_SHOPPING_ITEM': {
+      const { error } = await supabase
+        .from('shopping_items')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('client_id', String(payload.client_id));
+      err = error;
+      break;
+    }
+    case 'UPSERT_EXPENSE': {
+      const { error } = await supabase
+        .from('expenses')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,client_id' });
+      err = error;
+      break;
+    }
+    case 'DELETE_EXPENSE': {
+      const { error } = await supabase
+        .from('expenses')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('client_id', String(payload.client_id));
+      err = error;
+      break;
+    }
+    case 'UPSERT_IMPORTANT_DATE': {
+      const { error } = await supabase
+        .from('important_dates')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,client_id' });
+      err = error;
+      break;
+    }
+    case 'DELETE_IMPORTANT_DATE': {
+      const { error } = await supabase
+        .from('important_dates')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('client_id', String(payload.client_id));
+      err = error;
+      break;
+    }
+    case 'UPSERT_BUCKET_ITEM': {
+      const { error } = await supabase
+        .from('bucket_items')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,client_id' });
+      err = error;
+      break;
+    }
+    case 'DELETE_BUCKET_ITEM': {
+      const { error } = await supabase
+        .from('bucket_items')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('client_id', String(payload.client_id));
+      err = error;
+      break;
+    }
+    case 'UPSERT_MATCH_IDEA': {
+      const { error } = await supabase
+        .from('match_ideas')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,client_id' });
+      err = error;
+      break;
+    }
+    case 'UPDATE_CYCLE_CONFIG': {
+      const { error } = await supabase
+        .from('cycle_configs')
+        .update(payload)
+        .eq('household_id', householdId);
+      err = error;
+      break;
+    }
+    case 'UPSERT_CYCLE_PERIOD': {
+      const { error } = await supabase
+        .from('cycle_periods')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,start_date' });
+      err = error;
+      break;
+    }
+    case 'UPSERT_CYCLE_PERIOD_DAY': {
+      const { error } = await supabase
+        .from('cycle_period_days')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,log_date' });
+      err = error;
+      break;
+    }
+    case 'UPSERT_CYCLE_SYMPTOMS': {
+      const { error } = await supabase
+        .from('cycle_day_symptoms')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,log_date' });
+      err = error;
+      break;
+    }
+    case 'UPSERT_CYCLE_NOTE': {
+      const { error } = await supabase
+        .from('cycle_day_notes')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,log_date' });
+      err = error;
+      break;
+    }
+  }
+
+  if (err) {
+    throw new Error(err.message);
+  }
+}
+
+export async function runOrQueueSyncOp(
+  householdId: string,
+  op: SyncOpName,
+  payload: Record<string, unknown>
+): Promise<'synced' | 'queued' | 'error'> {
+  if (!supabase || (typeof navigator !== 'undefined' && !navigator.onLine)) {
+    enqueueOp(householdId, op, payload);
+    return 'queued';
+  }
+  try {
+    await executeSyncOp(householdId, op, payload);
+    return 'synced';
+  } catch (err) {
+    if (isNetworkError(err)) {
+      enqueueOp(householdId, op, payload);
+      return 'queued';
+    }
+    return 'error';
+  }
+}
+
+export async function flushOfflineQueue(
+  householdId: string
+): Promise<{ flushed: number; remaining: number }> {
+  const ops = listOps(householdId);
+  let flushed = 0;
+  for (const item of ops) {
+    if (typeof navigator !== 'undefined' && !navigator.onLine) break;
+    try {
+      await executeSyncOp(householdId, item.op, item.payload);
+      removeOp(item.id);
+      flushed++;
+    } catch (err) {
+      if (isNetworkError(err)) break;
+      // Descartar error permanente (ej. política RLS rechazada) para no atascar la cola
+      removeOp(item.id);
+    }
+  }
+  return { flushed, remaining: listOps(householdId).length };
+}
+
+// ---------------------------------------------------------------------------
+// Suscripción Realtime (postgres_changes)
+// ---------------------------------------------------------------------------
+const REALTIME_TABLES = [
+  'household_profiles',
+  'household_dependents',
+  'care_tasks',
+  'shopping_items',
+  'expenses',
+  'moods',
+  'question_answers',
+  'cycle_configs',
+  'cycle_periods',
+  'cycle_period_days',
+  'cycle_day_symptoms',
+  'cycle_day_notes',
+  'important_dates',
+  'bucket_items',
+  'match_ideas',
+] as const;
+
+export function subscribeHouseholdRealtime(
+  householdId: string,
+  onChange: () => void
+): () => void {
+  if (!supabase) return () => undefined;
+
+  let timer: number | undefined;
+  const schedule = () => {
+    if (timer !== undefined) window.clearTimeout(timer);
+    timer = window.setTimeout(() => {
+      onChange();
+    }, 180);
+  };
+
+  let channel = supabase.channel(`nexo-hh-${householdId}`);
+
+  channel = channel.on(
+    'postgres_changes',
+    { event: '*', schema: 'public', table: 'households', filter: `id=eq.${householdId}` },
+    schedule
+  );
+
+  for (const table of REALTIME_TABLES) {
+    channel = channel.on(
+      'postgres_changes',
+      { event: '*', schema: 'public', table, filter: `household_id=eq.${householdId}` },
+      schedule
+    );
+  }
+
+  channel.subscribe();
+
+  return () => {
+    if (timer !== undefined) window.clearTimeout(timer);
+    supabase?.removeChannel(channel);
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Migración idempotente de una sola vez: localStorage -> Supabase
+// ---------------------------------------------------------------------------
+export async function migrateLocalStateToCloud(
+  householdId: string,
+  localState: NexoState,
+  mySlot: UserId
+): Promise<{ ok: boolean; importedCount: number; error?: string }> {
+  if (!supabase) return { ok: false, importedCount: 0, error: 'Supabase no está configurado.' };
+
+  let count = 0;
+
+  try {
+    // 1. Ajustes del hogar (moneda, reparto, mascotas/bebés)
+    await supabase
+      .from('households')
+      .update({
+        default_split_percent_a: localState.settings.defaultSplitPercentA,
+        currency_code: localState.settings.currency.code,
+        currency_symbol: localState.settings.currency.symbol,
+        currency_position: localState.settings.currency.position,
+        has_pets: localState.household.hasPets,
+        has_kids: localState.household.hasKids,
+        household_configured: localState.household.configured,
+      })
+      .eq('id', householdId);
+
+    // 2. Perfiles (nombres y favoritos)
+    for (const slot of ['A', 'B'] as UserId[]) {
+      const u = localState.users[slot];
+      await supabase
+        .from('household_profiles')
+        .update({
+          display_name: u.name,
+          favorites: u.favorites,
+        })
+        .eq('household_id', householdId)
+        .eq('slot', slot);
+    }
+
+    // 3. Dependientes (mascotas / bebés)
+    const depRows = [
+      ...localState.household.pets.map((p) => ({
+        household_id: householdId,
+        client_id: p.id,
+        group_type: 'pet',
+        name: p.name,
+        emoji: p.emoji,
+        kind: p.kind ?? 'perro',
+        note: p.note ?? null,
+      })),
+      ...localState.household.kids.map((k) => ({
+        household_id: householdId,
+        client_id: k.id,
+        group_type: 'kid',
+        name: k.name,
+        emoji: k.emoji,
+        kind: k.kind ?? 'bebe',
+        note: k.note ?? null,
+      })),
+    ];
+    if (depRows.length > 0) {
+      const { error } = await supabase
+        .from('household_dependents')
+        .upsert(depRows, { onConflict: 'household_id,client_id' });
+      if (error) throw error;
+      count += depRows.length;
+    }
+
+    // 4. Recordatorios diarios de cuidados
+    if (localState.careTasks.length > 0) {
+      const rows = localState.careTasks.map((c) => ({
+        household_id: householdId,
+        client_id: c.id,
+        title: c.title,
+        emoji: c.emoji,
+        target_type: c.targetType,
+        target_name: c.targetName,
+        time_label: c.timeLabel ?? null,
+        last_done_date: c.lastDoneDate ?? null,
+        done_by: c.doneBy ?? null,
+      }));
+      const { error } = await supabase.from('care_tasks').upsert(rows, { onConflict: 'household_id,client_id' });
+      if (error) throw error;
+      count += rows.length;
+    }
+
+    // 5. Compra (Bring!)
+    if (localState.shopping.length > 0) {
+      const rows = localState.shopping.map((s) => ({
+        household_id: householdId,
+        client_id: s.id,
+        name: s.name,
+        emoji: s.emoji,
+        category: s.category,
+        note: s.note,
+        in_cart: s.inCart,
+        added_by: s.addedBy,
+      }));
+      const { error } = await supabase
+        .from('shopping_items')
+        .upsert(rows, { onConflict: 'household_id,client_id' });
+      if (error) throw error;
+      count += rows.length;
+    }
+
+    // 6. Finanzas
+    if (localState.expenses.length > 0) {
+      const rows = localState.expenses.map((e) => ({
+        household_id: householdId,
+        client_id: e.id,
+        title: e.title,
+        amount: e.amount,
+        category: e.category,
+        paid_by: e.paidBy,
+        split_type: e.splitType,
+        split_percent_a: e.splitPercentA,
+        expense_date: e.date,
+        is_settlement: Boolean(e.isSettlement),
+        note: e.note ?? null,
+      }));
+      const { error } = await supabase.from('expenses').upsert(rows, { onConflict: 'household_id,client_id' });
+      if (error) throw error;
+      count += rows.length;
+    }
+
+    // 7. Fechas clave
+    if (localState.importantDates.length > 0) {
+      const rows = localState.importantDates.map((d) => ({
+        household_id: householdId,
+        client_id: d.id,
+        title: d.title,
+        event_date: d.date,
+        emoji: d.emoji,
+        date_type: d.type,
+        recurring_yearly: d.recurringYearly,
+        note: d.note ?? null,
+        location: d.location ?? null,
+        maps_url: d.mapsUrl ?? null,
+        extra_url: d.extraUrl ?? null,
+        budget: d.budget ?? null,
+      }));
+      const { error } = await supabase
+        .from('important_dates')
+        .upsert(rows, { onConflict: 'household_id,client_id' });
+      if (error) throw error;
+      count += rows.length;
+    }
+
+    // 8. Bucket list
+    if (localState.bucketList.length > 0) {
+      const rows = localState.bucketList.map((b) => ({
+        household_id: householdId,
+        client_id: b.id,
+        title: b.title,
+        category: b.category,
+        emoji: b.emoji,
+        completed: b.completed,
+        completed_at: b.completedAt ?? null,
+        memory_note: b.memoryNote ?? null,
+        location: b.location ?? null,
+        maps_url: b.mapsUrl ?? null,
+        extra_url: b.extraUrl ?? null,
+        budget: b.budget ?? null,
+        created_by: b.createdBy,
+      }));
+      const { error } = await supabase
+        .from('bucket_items')
+        .upsert(rows, { onConflict: 'household_id,client_id' });
+      if (error) throw error;
+      count += rows.length;
+    }
+
+    // 9. Match de planes
+    if (localState.matchIdeas.length > 0) {
+      const rows = localState.matchIdeas.map((m) => ({
+        household_id: householdId,
+        client_id: m.id,
+        title: m.title,
+        description: m.description,
+        category: m.category,
+        emoji: m.emoji,
+        vote_a: m.votes.A ?? null,
+        vote_b: m.votes.B ?? null,
+        matched_at: m.matchedAt ?? null,
+        saved_to_bucket: Boolean(m.savedToBucket),
+      }));
+      const { error } = await supabase.from('match_ideas').upsert(rows, { onConflict: 'household_id,client_id' });
+      if (error) throw error;
+      count += rows.length;
+    }
+
+    // 10. Estados de ánimo y respuestas de trivia
+    const moodRows = (['A', 'B'] as UserId[]).map((slot) => ({
+      household_id: householdId,
+      slot,
+      mood_id: localState.moods[slot].moodId,
+      note: localState.moods[slot].note,
+    }));
+    await supabase.from('moods').upsert(moodRows, { onConflict: 'household_id,slot' });
+
+    const qaRows = (['A', 'B'] as UserId[]).flatMap((slot) =>
+      (localState.questionAnswers[slot] ?? []).map((qa) => ({
+        household_id: householdId,
+        slot,
+        question_id: qa.questionId,
+        category: qa.category,
+        answer: qa.answer,
+      }))
+    );
+    if (qaRows.length > 0) {
+      await supabase
+        .from('question_answers')
+        .upsert(qaRows, { onConflict: 'household_id,slot,question_id' });
+      count += qaRows.length;
+    }
+
+    // 11. Ciclo (respetando RLS: solo escribe síntomas/notas/privacidad si es propietaria o slot B aún vacío)
+    const cyc = localState.settings.cycle;
+    const { error: ccErr } = await supabase
+      .from('cycle_configs')
+      .update({
+        enabled: cyc.enabled,
+        owner_slot: cyc.ownerId,
+        last_period_start: cyc.lastPeriodStart,
+        cycle_length: cyc.cycleLength,
+        period_length: cyc.periodLength,
+      })
+      .eq('household_id', householdId);
+    if (!ccErr) {
+      // Intento seguro de privacidad (si RLS/trigger lo rechaza porque la pareja ya es dueña, continúa sin fallar)
+      if (mySlot === cyc.ownerId) {
+        await supabase
+          .from('cycle_configs')
+          .update({
+            share_symptoms: cyc.privacy.shareSymptoms,
+            share_notes: cyc.privacy.shareNotes,
+          })
+          .eq('household_id', householdId);
+      }
+    }
+
+    if (cyc.periodHistory.length > 0) {
+      await supabase
+        .from('cycle_periods')
+        .upsert(
+          cyc.periodHistory.map((p) => ({
+            household_id: householdId,
+            client_id: p.id,
+            start_date: p.startDate,
+            length_days: p.lengthDays ?? null,
+          })),
+          { onConflict: 'household_id,start_date' }
+        );
+    }
+
+    const logEntries = Object.values(cyc.dailyLogs);
+    const periodDayRows = logEntries
+      .filter((l) => l.isPeriodDay)
+      .map((l) => ({ household_id: householdId, log_date: l.date, is_period_day: true }));
+    if (periodDayRows.length > 0) {
+      await supabase
+        .from('cycle_period_days')
+        .upsert(periodDayRows, { onConflict: 'household_id,log_date' });
+    }
+
+    // Síntomas y notas privadas solo si RLS permite escribirlos
+    const symRows = logEntries
+      .filter((l) => l.symptoms.length > 0)
+      .map((l) => ({ household_id: householdId, log_date: l.date, symptoms: l.symptoms }));
+    if (symRows.length > 0) {
+      const { error } = await supabase
+        .from('cycle_day_symptoms')
+        .upsert(symRows, { onConflict: 'household_id,log_date' });
+      if (!error) count += symRows.length;
+    }
+
+    const noteRows = logEntries
+      .filter((l) => l.note.trim().length > 0)
+      .map((l) => ({ household_id: householdId, log_date: l.date, note: l.note.trim() }));
+    if (noteRows.length > 0) {
+      const { error } = await supabase
+        .from('cycle_day_notes')
+        .upsert(noteRows, { onConflict: 'household_id,log_date' });
+      if (!error) count += noteRows.length;
+    }
+
+    return { ok: true, importedCount: count };
+  } catch (err) {
+    return {
+      ok: false,
+      importedCount: count,
+      error: err instanceof Error ? err.message : 'Error al importar datos.',
+    };
+  }
+}

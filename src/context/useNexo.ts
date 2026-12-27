@@ -2,10 +2,11 @@ import { createContext, useContext } from 'react';
 import type { TranslationPack } from '../i18n/translations';
 import type {
   AppSettings,
-  AuthState,
   BucketCategory,
   BucketItem,
   CareTask,
+  CloudBackendMode,
+  CloudSyncStatus,
   CurrencyConfig,
   CycleConfig,
   CyclePrivacy,
@@ -30,6 +31,13 @@ import type {
 export interface AuthResult {
   ok: boolean;
   error?: string;
+  needsEmailConfirmation?: boolean;
+}
+
+export interface MigrationResult {
+  ok: boolean;
+  importedCount: number;
+  error?: string;
 }
 
 export interface NexoContextValue {
@@ -38,6 +46,14 @@ export interface NexoContextValue {
   locale: Locale;
   activeUser: NexoState['users'][UserId];
   partnerUser: NexoState['users'][UserId];
+  backendMode: CloudBackendMode;
+  isSupabaseEnabled: boolean;
+  syncStatus: CloudSyncStatus;
+  pendingSyncCount: number;
+  needsHouseholdSetup: boolean;
+  cloudUserEmail: string | null;
+  hasLocalMigratableData: boolean;
+  isHouseholdMigratedFlag: boolean;
   toasts: ToastMessage[];
   pushToast: (text: string, opts?: { emoji?: string; tone?: ToastMessage['tone'] }) => void;
   dismissToast: (id: string) => void;
@@ -57,14 +73,25 @@ export interface NexoContextValue {
     identifier: string;
     password: string;
   }) => Promise<AuthResult>;
-  loginWithGoogleDemo: (mode: 'login' | 'admin' | 'join', inviteCode?: string) => AuthResult;
-  requestPasswordReset: (email: string) => AuthResult;
+  loginWithGoogle: (
+    mode: 'login' | 'admin' | 'join',
+    opts?: { name?: string; householdName?: string; inviteCode?: string }
+  ) => Promise<AuthResult>;
+  completeCloudHouseholdSetup: (input: {
+    mode: 'admin' | 'join';
+    name: string;
+    householdName?: string;
+    inviteCode?: string;
+  }) => Promise<AuthResult>;
+  requestPasswordReset: (email: string) => Promise<AuthResult>;
   enterDemo: () => void;
-  logout: () => void;
-  deleteAccountAndData: () => void;
+  logout: () => Promise<void>;
+  deleteAccountAndData: () => Promise<void>;
+  migrateLocalDataToCloud: () => Promise<MigrationResult>;
+  syncNow: () => Promise<void>;
   updateCurrency: (currency: CurrencyConfig) => void;
   updateNotificationPrefs: (patch: Partial<NotificationPreferences>) => void;
-  regenerateInviteCode: () => string;
+  regenerateInviteCode: () => Promise<string | null>;
   setOnboardingDone: (userId: UserId) => void;
   saveQuestionAnswer: (
     userId: UserId,
@@ -73,9 +100,6 @@ export interface NexoContextValue {
     answer: string
   ) => void;
   markQuestionPromptSeen: (userId: UserId) => void;
-  updateAuthPreferences: (
-    patch: Partial<Pick<AuthState, 'browserNotificationsEnabled' | 'questionFrequencyDays' | 'householdName'>>
-  ) => void;
   setMood: (userId: UserId, moodId: MoodId, note: string) => void;
   toggleShoppingItem: (id: string) => void;
   addShoppingItem: (input: {

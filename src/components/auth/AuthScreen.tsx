@@ -31,16 +31,22 @@ export function AuthScreen() {
     locale,
     setLocale,
     state,
+    isSupabaseEnabled,
+    needsHouseholdSetup,
+    cloudUserEmail,
     loginWithCredentials,
     registerAdmin,
     joinWithInviteCode,
-    loginWithGoogleDemo,
+    loginWithGoogle,
+    completeCloudHouseholdSetup,
     requestPasswordReset,
+    logout,
     enterDemo,
   } = useNexo();
 
   const isEn = locale === 'en';
   const [mode, setMode] = useState<AuthMode>('login');
+  const [setupMode, setSetupMode] = useState<'admin' | 'join'>('admin');
   const [name, setName] = useState('');
   const [householdName, setHouseholdName] = useState('');
   const [email, setEmail] = useState('');
@@ -48,6 +54,7 @@ export function AuthScreen() {
   const [inviteCode, setInviteCode] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
+  const [infoMsg, setInfoMsg] = useState('');
   const [busy, setBusy] = useState(false);
 
   // Recuperación de contraseña + privacidad RGPD
@@ -60,6 +67,7 @@ export function AuthScreen() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setInfoMsg('');
     setBusy(true);
     try {
       let res;
@@ -72,22 +80,51 @@ export function AuthScreen() {
       }
       if (!res.ok) {
         setError(res.error ?? t.auth.errWrongCreds);
+      } else if (res.needsEmailConfirmation) {
+        setInfoMsg(
+          isEn
+            ? 'Account created! Check your email to confirm your address, then sign in.'
+            : '¡Cuenta creada! Revisa tu correo para confirmar tu cuenta y luego inicia sesión.'
+        );
       }
     } finally {
       setBusy(false);
     }
   };
 
-  const handleGoogle = () => {
+  const handleGoogle = async () => {
     setError('');
-    const res = loginWithGoogleDemo(mode, inviteCode);
-    if (!res.ok) setError(res.error ?? t.auth.errBadCode);
+    setInfoMsg('');
+    setBusy(true);
+    try {
+      const res = await loginWithGoogle(mode, { name, householdName, inviteCode });
+      if (!res.ok) setError(res.error ?? t.auth.errBadCode);
+    } finally {
+      setBusy(false);
+    }
   };
 
-  const handleResetSubmit = (e: React.FormEvent) => {
+  const handleCompleteSetup = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError('');
+    setBusy(true);
+    try {
+      const res = await completeCloudHouseholdSetup({
+        mode: setupMode,
+        name,
+        householdName,
+        inviteCode,
+      });
+      if (!res.ok) setError(res.error ?? t.auth.errBadCode);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResetSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setResetErr('');
-    const res = requestPasswordReset(resetEmail);
+    const res = await requestPasswordReset(resetEmail);
     if (!res.ok) {
       setResetErr(isEn ? 'Enter a valid email address.' : 'Escribe un correo electrónico válido.');
       return;
@@ -95,13 +132,134 @@ export function AuthScreen() {
     setResetSent(true);
   };
 
+  if (needsHouseholdSetup) {
+    return (
+      <div className="min-h-dvh w-full max-w-[460px] sm:max-w-[500px] mx-auto bg-cream dark:bg-night safe-px safe-pt safe-pb py-8 flex flex-col justify-center gap-5 shadow-[0_0_50px_rgba(31,29,27,0.08)]">
+        <div className="text-center space-y-2">
+          <div className="w-14 h-14 mx-auto rounded-[20px] bg-white dark:bg-night-surface border border-line dark:border-night-line shadow-sm flex items-center justify-center">
+            <ShieldCheck className="w-7 h-7 text-sage" />
+          </div>
+          <h1 className="text-[22px] font-extrabold text-ink dark:text-[#F4EFEA]">
+            {isEn ? 'Set up your home' : 'Configura tu hogar'}
+          </h1>
+          <p className="text-[12.5px] text-ink-soft dark:text-[#A89F95]">
+            {cloudUserEmail ? `${cloudUserEmail} · ` : ''}
+            {isEn ? '1 home per account' : '1 hogar por cuenta'}
+          </p>
+        </div>
+
+        <div className="flex p-1 rounded-2xl bg-cream-deep dark:bg-night-elevated border border-line/60 dark:border-night-line/60">
+          <button
+            type="button"
+            onClick={() => {
+              setSetupMode('admin');
+              setError('');
+            }}
+            className={`flex-1 py-2 rounded-xl text-[12.5px] font-bold ${
+              setupMode === 'admin'
+                ? 'bg-white dark:bg-night-surface text-ink dark:text-[#F4EFEA] shadow-xs'
+                : 'text-ink-soft'
+            }`}
+          >
+            {t.auth.createAdminTab}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setSetupMode('join');
+              setError('');
+            }}
+            className={`flex-1 py-2 rounded-xl text-[12.5px] font-bold ${
+              setupMode === 'join'
+                ? 'bg-white dark:bg-night-surface text-ink dark:text-[#F4EFEA] shadow-xs'
+                : 'text-ink-soft'
+            }`}
+          >
+            {t.auth.joinCodeTab}
+          </button>
+        </div>
+
+        <form
+          onSubmit={handleCompleteSetup}
+          className="rounded-[28px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-5 space-y-3 shadow-xs"
+        >
+          {error && (
+            <p className="text-[12.5px] font-medium text-rose bg-rose-soft dark:bg-rose/20 px-3 py-2 rounded-xl">
+              {error}
+            </p>
+          )}
+          <div>
+            <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+              {t.auth.nameLabel}
+            </label>
+            <input
+              type="text"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder={t.auth.namePlaceholder}
+              className="w-full h-11 px-3.5 rounded-2xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
+            />
+          </div>
+          {setupMode === 'admin' ? (
+            <div>
+              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+                {t.auth.householdLabel}
+              </label>
+              <input
+                type="text"
+                value={householdName}
+                onChange={(e) => setHouseholdName(e.target.value)}
+                placeholder={t.auth.householdPlaceholder}
+                className="w-full h-11 px-3.5 rounded-2xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
+              />
+            </div>
+          ) : (
+            <div>
+              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+                {t.auth.inviteCodeLabel}
+              </label>
+              <input
+                type="text"
+                required
+                value={inviteCode}
+                onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                placeholder={t.auth.inviteCodePlaceholder}
+                className="w-full h-11 px-3.5 rounded-2xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[14px] font-mono font-bold tracking-wider uppercase text-ink dark:text-[#F4EFEA]"
+              />
+            </div>
+          )}
+
+          <button
+            type="submit"
+            disabled={busy}
+            className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14.5px] disabled:opacity-60"
+          >
+            {setupMode === 'admin' ? t.auth.createAdminBtn : t.auth.joinBtn}
+          </button>
+          <button
+            type="button"
+            onClick={() => void logout()}
+            className="w-full h-9 text-[12px] font-semibold text-ink-soft hover:text-ink"
+          >
+            {t.nosotros.logoutBtn}
+          </button>
+        </form>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-dvh w-full max-w-[460px] sm:max-w-[500px] mx-auto bg-cream dark:bg-night safe-px safe-pt safe-pb py-6 flex flex-col justify-between shadow-[0_0_50px_rgba(31,29,27,0.08)] dark:shadow-[0_0_60px_rgba(0,0,0,0.45)] overflow-x-hidden">
       {/* Idioma arriba */}
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white dark:bg-night-surface border border-line dark:border-night-line text-[10.5px] font-bold text-ink-soft dark:text-[#B6ACA2]">
-          <Sparkles className="w-3 h-3 text-terracotta" />
-          {t.auth.betaBadge}
+          <Sparkles className={`w-3 h-3 ${isSupabaseEnabled ? 'text-sage' : 'text-terracotta'}`} />
+          {isSupabaseEnabled
+            ? isEn
+              ? 'Supabase · Live sync'
+              : 'Supabase · En vivo'
+            : t.auth.betaBadge}
         </span>
 
         <div className="flex p-0.5 rounded-full bg-cream-deep dark:bg-night-elevated border border-line/70 dark:border-night-line">
@@ -198,13 +356,19 @@ export function AuthScreen() {
               </div>
             )}
 
-            {mode === 'join' && (
+            {mode === 'join' && !isSupabaseEnabled && (
               <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-terracotta-soft dark:bg-terracotta/20 text-terracotta text-[11.5px] font-semibold">
                 <KeyRound className="w-4 h-4 shrink-0" />
                 <span>
                   {t.auth.inviteCodeLabel}: <strong>{state.auth.inviteCode}</strong>
                 </span>
               </div>
+            )}
+
+            {infoMsg && (
+              <p className="text-[12.5px] font-medium text-sage bg-sage-soft dark:bg-sage/20 px-3 py-2 rounded-xl">
+                {infoMsg}
+              </p>
             )}
 
             {error && (

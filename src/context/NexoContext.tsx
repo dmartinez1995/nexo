@@ -3,14 +3,38 @@ import {
   useEffect,
   useMemo,
   useReducer,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { getT } from '../i18n/translations';
-import { storage } from '../services/storage';
+import { countOpsForHousehold, type SyncOpName } from '../services/offlineQueue';
+import {
+  clearCloudCache,
+  hasRawLocalSnapshot,
+  isHouseholdMigrated,
+  loadCloudCache,
+  markHouseholdMigrated,
+  readRawLocalSnapshot,
+  saveCloudCache,
+  storage,
+} from '../services/storage';
+import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
+import {
+  createCloudHousehold,
+  deleteCloudAccountAndData,
+  fetchCloudState,
+  flushOfflineQueue,
+  getCloudSessionContext,
+  joinCloudHousehold,
+  migrateLocalStateToCloud,
+  regenerateCloudInviteCode,
+  runOrQueueSyncOp,
+  subscribeHouseholdRealtime,
+} from '../services/supabaseSync';
 import { generateInviteCode, hashPassword, normalizeEmail, validatePassword } from '../utils/auth';
 import { formatLocalISO } from '../utils/dates';
-import { NexoContext, type AuthResult, type NexoContextValue } from './useNexo';
+import { NexoContext, type AuthResult, type MigrationResult, type NexoContextValue } from './useNexo';
 import type {
   AccountRecord,
   AppSettings,
@@ -18,6 +42,8 @@ import type {
   BucketCategory,
   BucketItem,
   CareTask,
+  CloudBackendMode,
+  CloudSyncStatus,
   CurrencyConfig,
   CycleConfig,
   CyclePrivacy,
@@ -39,8 +65,18 @@ import type {
   UserId,
 } from '../types/nexo';
 
+const OAUTH_INTENT_KEY = 'nexo_pending_oauth_intent';
+
 function createId(prefix: string): string {
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
+interface CloudSessionRef {
+  userId: string;
+  email: string | null;
+  householdId: string;
+  slot: UserId;
+  isAdmin: boolean;
 }
 
 type Action =
@@ -82,7 +118,7 @@ type Action =
   | { type: 'SAVE_CYCLE_NOTE'; dateISO: string; note: string }
   | { type: 'TOGGLE_CYCLE_PERIOD_DAY'; dateISO: string }
   | { type: 'UPDATE_CYCLE_PRIVACY'; patch: Partial<CyclePrivacy> }
-  | { type: 'START_PERIOD_TODAY'; dateISO: string }
+  | { type: 'START_PERIOD_TODAY'; dateISO: string; recordId: string }
   | { type: 'UPDATE_HOUSEHOLD'; patch: Partial<HouseholdProfile> }
   | { type: 'TOGGLE_CARE_TASK'; id: string; dateISO: string; userId: UserId }
   | { type: 'ADD_CARE_TASK'; task: CareTask }
@@ -426,7 +462,7 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       const alreadyLogged = history.some((h) => h.startDate === action.dateISO);
       const nextHistory = alreadyLogged
         ? history
-        : [...history, { id: createId('ph'), startDate: action.dateISO }].sort((a, b) =>
+        : [...history, { id: action.recordId, startDate: action.dateISO }].sort((a, b) =>
             a.startDate.localeCompare(b.startDate)
           );
       const existing = state.settings.cycle.dailyLogs[action.dateISO] ?? {
@@ -494,21 +530,40 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
 export function NexoProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(nexoReducer, undefined, () => storage.load());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const [backendMode, setBackendMode] = useState<CloudBackendMode>('local');
+  const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('local');
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [needsHouseholdSetup, setNeedsHouseholdSetup] = useState(false);
+  const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
+  const [hasLocalMigratableData, setHasLocalMigratableData] = useState(() => hasRawLocalSnapshot());
+  const [isHouseholdMigratedFlag, setIsHouseholdMigratedFlag] = useState(false);
+
+  const stateRef = useRef<NexoState>(state);
+  const cloudRef = useRef<CloudSessionRef | null>(null);
+  const unsubRealtimeRef = useRef<(() => void) | null>(null);
+  const demoActiveRef = useRef(false);
+
+  useEffect(() => {
+    stateRef.current = state;
+  }, [state]);
 
   const locale = state.settings.locale;
   const t = useMemo(() => getT(locale), [locale]);
 
+  // Persistir en localStorage según el modo (nube usa caché separada para no pisar datos migrables)
   useEffect(() => {
-    storage.save(state);
-  }, [state]);
+    const cloud = cloudRef.current;
+    if (backendMode === 'supabase' && cloud) {
+      saveCloudCache(cloud.householdId, state);
+    } else {
+      storage.save(state);
+    }
+  }, [backendMode, state]);
 
   useEffect(() => {
     const root = document.documentElement;
-    if (state.settings.darkMode) {
-      root.classList.add('dark');
-    } else {
-      root.classList.remove('dark');
-    }
+    if (state.settings.darkMode) root.classList.add('dark');
+    else root.classList.remove('dark');
   }, [state.settings.darkMode]);
 
   useEffect(() => {
@@ -531,48 +586,241 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     []
   );
 
+  // Enviar operación a Supabase si estamos conectados (o encolar offline)
+  const syncOp = useCallback((op: SyncOpName, payload: Record<string, unknown>) => {
+    const cloud = cloudRef.current;
+    if (!cloud) return;
+    setSyncStatus(navigator.onLine ? 'syncing' : 'offline');
+    void runOrQueueSyncOp(cloud.householdId, op, payload).then((outcome) => {
+      setPendingSyncCount(countOpsForHousehold(cloud.householdId));
+      if (outcome === 'synced') setSyncStatus('synced');
+      else if (outcome === 'queued') setSyncStatus('offline');
+      else setSyncStatus('error');
+    });
+  }, []);
+
+  const detachRealtime = useCallback(() => {
+    if (unsubRealtimeRef.current) {
+      unsubRealtimeRef.current();
+      unsubRealtimeRef.current = null;
+    }
+  }, []);
+
+  const refreshCloudState = useCallback(async (cloud: CloudSessionRef) => {
+    if (!navigator.onLine) {
+      setSyncStatus('offline');
+      return;
+    }
+    setSyncStatus('syncing');
+    try {
+      await flushOfflineQueue(cloud.householdId);
+      setPendingSyncCount(countOpsForHousehold(cloud.householdId));
+      const fresh = await fetchCloudState(cloud.householdId, cloud.slot, cloud.userId);
+      dispatch({ type: 'REPLACE_STATE', state: fresh });
+      saveCloudCache(cloud.householdId, fresh);
+      setSyncStatus('synced');
+    } catch {
+      setSyncStatus(navigator.onLine ? 'error' : 'offline');
+    }
+  }, []);
+
+  const activateCloudSession = useCallback(
+    async (ctx: CloudSessionRef) => {
+      detachRealtime();
+      demoActiveRef.current = false;
+      cloudRef.current = ctx;
+      setBackendMode('supabase');
+      setNeedsHouseholdSetup(false);
+      setCloudUserEmail(ctx.email);
+      setHasLocalMigratableData(hasRawLocalSnapshot());
+      setIsHouseholdMigratedFlag(isHouseholdMigrated(ctx.householdId));
+      setPendingSyncCount(countOpsForHousehold(ctx.householdId));
+
+      const cached = loadCloudCache(ctx.householdId);
+      if (cached) {
+        dispatch({ type: 'REPLACE_STATE', state: cached });
+      }
+
+      await refreshCloudState(ctx);
+      unsubRealtimeRef.current = subscribeHouseholdRealtime(ctx.householdId, () => {
+        if (cloudRef.current) void refreshCloudState(cloudRef.current);
+      });
+    },
+    [detachRealtime, refreshCloudState]
+  );
+
+  const loadCloudForUser = useCallback(
+    async (userId: string, email: string | null) => {
+      setCloudUserEmail(email);
+      let ctx = await getCloudSessionContext();
+      if (!ctx) {
+        // Revisar si venimos de un flujo Google OAuth con intención guardada
+        const rawIntent = window.sessionStorage.getItem(OAUTH_INTENT_KEY);
+        if (rawIntent) {
+          window.sessionStorage.removeItem(OAUTH_INTENT_KEY);
+          try {
+            const intent = JSON.parse(rawIntent) as {
+              mode?: 'login' | 'admin' | 'join';
+              name?: string;
+              householdName?: string;
+              inviteCode?: string;
+            };
+            const fallbackName = intent.name?.trim() || email?.split('@')[0] || 'Usuario';
+            if (intent.mode === 'join' && intent.inviteCode) {
+              const res = await joinCloudHousehold(intent.inviteCode, fallbackName, stateRef.current.settings.locale);
+              if (res.ok) ctx = await getCloudSessionContext();
+            } else if (intent.mode === 'admin') {
+              const res = await createCloudHousehold(
+                intent.householdName || 'Nuestro Hogar',
+                fallbackName,
+                stateRef.current.settings.locale
+              );
+              if (res.ok) ctx = await getCloudSessionContext();
+            }
+          } catch {
+            // Continuar hacia configuración manual del hogar
+          }
+        }
+      }
+
+      if (ctx) {
+        await activateCloudSession({ ...ctx, userId, email });
+      } else {
+        detachRealtime();
+        cloudRef.current = null;
+        setBackendMode('local');
+        setSyncStatus('local');
+        setNeedsHouseholdSetup(true);
+      }
+    },
+    [activateCloudSession, detachRealtime]
+  );
+
+  // Inicializar listener de Auth de Supabase si está configurado
+  useEffect(() => {
+    if (!isSupabaseConfigured || !supabase) return;
+    let active = true;
+
+    void supabase.auth.getSession().then(({ data }) => {
+      if (!active) return;
+      if (data.session?.user) {
+        void loadCloudForUser(data.session.user.id, data.session.user.email ?? null);
+      }
+    });
+
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+      if (!active) return;
+      if (session?.user && (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED' || event === 'INITIAL_SESSION')) {
+        if (cloudRef.current?.userId === session.user.id && event === 'TOKEN_REFRESHED') return;
+        void loadCloudForUser(session.user.id, session.user.email ?? null);
+      } else if (event === 'SIGNED_OUT') {
+        detachRealtime();
+        cloudRef.current = null;
+        setBackendMode('local');
+        setSyncStatus('local');
+        setNeedsHouseholdSetup(false);
+        setCloudUserEmail(null);
+        setPendingSyncCount(0);
+        if (!demoActiveRef.current) {
+          const local = storage.load();
+          dispatch({ type: 'REPLACE_STATE', state: { ...local, auth: { ...local.auth, isAuthenticated: false } } });
+        }
+      }
+    });
+
+    return () => {
+      active = false;
+      sub.subscription.unsubscribe();
+      detachRealtime();
+    };
+  }, [detachRealtime, loadCloudForUser]);
+
+  // Detectar reconexión / pérdida de cobertura y vaciar cola offline
+  useEffect(() => {
+    const onOnline = () => {
+      if (cloudRef.current) void refreshCloudState(cloudRef.current);
+    };
+    const onOffline = () => {
+      if (cloudRef.current) setSyncStatus('offline');
+    };
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, [refreshCloudState]);
+
+  const syncNow = useCallback(async () => {
+    if (!cloudRef.current) return;
+    await refreshCloudState(cloudRef.current);
+  }, [refreshCloudState]);
+
   const setActiveUser = useCallback(
     (userId: UserId) => {
+      if (cloudRef.current && userId !== cloudRef.current.slot) return;
       dispatch({ type: 'SET_ACTIVE_USER', userId });
-      const user = state.users[userId];
+      const user = stateRef.current.users[userId];
       const role = userId === 'A' ? t.roleA : t.roleB;
       pushToast(`${t.viewRolePrefix}: ${user.name} (${role})`, {
         emoji: user.avatarEmoji,
         tone: 'accent',
       });
     },
-    [pushToast, state.users, t.roleA, t.roleB, t.viewRolePrefix]
+    [pushToast, t.roleA, t.roleB, t.viewRolePrefix]
   );
 
   const toggleActiveUser = useCallback(() => {
-    setActiveUser(state.activeUserId === 'A' ? 'B' : 'A');
-  }, [setActiveUser, state.activeUserId]);
+    if (cloudRef.current) return;
+    setActiveUser(stateRef.current.activeUserId === 'A' ? 'B' : 'A');
+  }, [setActiveUser]);
 
-  const setLocale = useCallback((nextLocale: Locale) => {
-    dispatch({ type: 'UPDATE_SETTINGS', patch: { locale: nextLocale } });
-  }, []);
+  const setLocale = useCallback(
+    (nextLocale: Locale) => {
+      dispatch({ type: 'UPDATE_SETTINGS', patch: { locale: nextLocale } });
+      if (cloudRef.current) {
+        syncOp('UPDATE_MEMBER_PREFS', { user_id: cloudRef.current.userId, locale: nextLocale });
+      }
+    },
+    [syncOp]
+  );
 
+  // -------------------------------------------------------------------------
+  // Auth (Supabase real cuando está configurado, fallback local si no)
+  // -------------------------------------------------------------------------
   const loginWithCredentials = useCallback(
     async (identifier: string, password: string): Promise<AuthResult> => {
       const norm = normalizeEmail(identifier);
       if (!norm.valid) return { ok: false, error: t.auth.errInvalidId };
       if (!validatePassword(password)) return { ok: false, error: t.auth.errShortPass };
 
+      if (isSupabaseConfigured && supabase) {
+        const { data, error } = await supabase.auth.signInWithPassword({
+          email: norm.clean,
+          password,
+        });
+        if (error || !data.user) {
+          return { ok: false, error: error?.message || t.auth.errWrongCreds };
+        }
+        await loadCloudForUser(data.user.id, data.user.email ?? null);
+        return { ok: true };
+      }
+
       const hash = await hashPassword(password);
-      const match = state.auth.accounts.find(
+      const match = stateRef.current.auth.accounts.find(
         (acc) => acc.identifier === norm.clean && acc.passwordHash === hash
       );
       if (!match) return { ok: false, error: t.auth.errWrongCreds };
 
       dispatch({ type: 'SET_ACTIVE_USER', userId: match.userId });
       dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: true } });
-      pushToast(`¡${state.users[match.userId].name}!`, {
-        emoji: state.users[match.userId].avatarEmoji,
+      pushToast(`¡${stateRef.current.users[match.userId].name}!`, {
+        emoji: stateRef.current.users[match.userId].avatarEmoji,
         tone: 'success',
       });
       return { ok: true };
     },
-    [pushToast, state.auth.accounts, state.users, t.auth]
+    [loadCloudForUser, pushToast, t.auth]
   );
 
   const registerAdmin = useCallback(
@@ -586,6 +834,36 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       const norm = normalizeEmail(input.identifier);
       if (!norm.valid) return { ok: false, error: t.auth.errInvalidId };
       if (!validatePassword(input.password)) return { ok: false, error: t.auth.errShortPass };
+
+      if (isSupabaseConfigured && supabase) {
+        const redirectTo = `${window.location.origin}${window.location.pathname}`;
+        const { data, error } = await supabase.auth.signUp({
+          email: norm.clean,
+          password: input.password,
+          options: { emailRedirectTo: redirectTo },
+        });
+        if (error) return { ok: false, error: error.message };
+        if (!data.session) {
+          window.sessionStorage.setItem(
+            OAUTH_INTENT_KEY,
+            JSON.stringify({
+              mode: 'admin',
+              name: input.name.trim(),
+              householdName: input.householdName?.trim() || 'Nuestro Hogar',
+            })
+          );
+          return { ok: true, needsEmailConfirmation: true };
+        }
+        const created = await createCloudHousehold(
+          input.householdName || 'Nuestro Hogar',
+          input.name,
+          stateRef.current.settings.locale
+        );
+        if (!created.ok) return { ok: false, error: created.error };
+        await loadCloudForUser(data.user!.id, data.user!.email ?? null);
+        pushToast(t.auth.adminBadge, { emoji: '🔑', tone: 'success' });
+        return { ok: true };
+      }
 
       const passwordHash = await hashPassword(input.password);
       const inviteCode = generateInviteCode();
@@ -602,7 +880,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       dispatch({
         type: 'SET_AUTH',
         patch: {
-          householdName: input.householdName?.trim() || state.auth.householdName,
+          householdName: input.householdName?.trim() || stateRef.current.auth.householdName,
           inviteCode,
           inviteCodeCreatedAt: new Date().toISOString(),
         },
@@ -616,7 +894,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       pushToast(`${t.auth.adminBadge}: ${inviteCode}`, { emoji: '🔑', tone: 'success' });
       return { ok: true };
     },
-    [pushToast, state.auth.householdName, t.auth]
+    [loadCloudForUser, pushToast, t.auth]
   );
 
   const joinWithInviteCode = useCallback(
@@ -628,12 +906,40 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     }): Promise<AuthResult> => {
       if (!input.name.trim()) return { ok: false, error: t.auth.errNameRequired };
       const cleanCode = input.inviteCode.trim().toUpperCase();
-      if (!cleanCode || cleanCode !== state.auth.inviteCode.toUpperCase()) {
-        return { ok: false, error: t.auth.errBadCode };
-      }
+      if (!cleanCode) return { ok: false, error: t.auth.errBadCode };
       const norm = normalizeEmail(input.identifier);
       if (!norm.valid) return { ok: false, error: t.auth.errInvalidId };
       if (!validatePassword(input.password)) return { ok: false, error: t.auth.errShortPass };
+
+      if (isSupabaseConfigured && supabase) {
+        const redirectTo = `${window.location.origin}${window.location.pathname}`;
+        const { data, error } = await supabase.auth.signUp({
+          email: norm.clean,
+          password: input.password,
+          options: { emailRedirectTo: redirectTo },
+        });
+        if (error) return { ok: false, error: error.message };
+        if (!data.session) {
+          window.sessionStorage.setItem(
+            OAUTH_INTENT_KEY,
+            JSON.stringify({
+              mode: 'join',
+              name: input.name.trim(),
+              inviteCode: cleanCode,
+            })
+          );
+          return { ok: true, needsEmailConfirmation: true };
+        }
+        const joined = await joinCloudHousehold(cleanCode, input.name, stateRef.current.settings.locale);
+        if (!joined.ok) return { ok: false, error: joined.error || t.auth.errBadCode };
+        await loadCloudForUser(data.user!.id, data.user!.email ?? null);
+        pushToast(input.name, { emoji: '💛', tone: 'success' });
+        return { ok: true };
+      }
+
+      if (cleanCode !== stateRef.current.auth.inviteCode.toUpperCase()) {
+        return { ok: false, error: t.auth.errBadCode };
+      }
 
       const passwordHash = await hashPassword(input.password);
       const account: AccountRecord = {
@@ -654,14 +960,40 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       pushToast(input.name, { emoji: '💛', tone: 'success' });
       return { ok: true };
     },
-    [pushToast, state.auth.inviteCode, t.auth]
+    [loadCloudForUser, pushToast, t.auth]
   );
 
-  const loginWithGoogleDemo = useCallback(
-    (mode: 'login' | 'admin' | 'join', inviteCode?: string): AuthResult => {
+  const loginWithGoogle = useCallback(
+    async (
+      mode: 'login' | 'admin' | 'join',
+      opts?: { name?: string; householdName?: string; inviteCode?: string }
+    ): Promise<AuthResult> => {
+      if (isSupabaseConfigured && supabase) {
+        if (mode === 'join' && !opts?.inviteCode?.trim()) {
+          return { ok: false, error: t.auth.errBadCode };
+        }
+        window.sessionStorage.setItem(
+          OAUTH_INTENT_KEY,
+          JSON.stringify({
+            mode,
+            name: opts?.name,
+            householdName: opts?.householdName,
+            inviteCode: opts?.inviteCode?.trim().toUpperCase(),
+          })
+        );
+        const redirectTo = `${window.location.origin}${window.location.pathname}`;
+        const { error } = await supabase.auth.signInWithOAuth({
+          provider: 'google',
+          options: { redirectTo },
+        });
+        if (error) return { ok: false, error: error.message };
+        return { ok: true };
+      }
+
+      // Respaldo demo local
       if (mode === 'join') {
-        const cleanCode = (inviteCode ?? '').trim().toUpperCase();
-        if (!cleanCode || cleanCode !== state.auth.inviteCode.toUpperCase()) {
+        const cleanCode = (opts?.inviteCode ?? '').trim().toUpperCase();
+        if (!cleanCode || cleanCode !== stateRef.current.auth.inviteCode.toUpperCase()) {
           return { ok: false, error: t.auth.errBadCode };
         }
         const account: AccountRecord = {
@@ -676,7 +1008,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         dispatch({
           type: 'UPSERT_ACCOUNT',
           account,
-          userName: state.users.B.name,
+          userName: opts?.name?.trim() || stateRef.current.users.B.name,
           onboardingDone: false,
         });
         pushToast('Google (beta)', { emoji: '💛', tone: 'success' });
@@ -701,7 +1033,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         dispatch({
           type: 'UPSERT_ACCOUNT',
           account,
-          userName: state.users.A.name,
+          userName: opts?.name?.trim() || stateRef.current.users.A.name,
           onboardingDone: false,
         });
         pushToast(`Google Admin · ${code}`, { emoji: '🔑', tone: 'success' });
@@ -712,13 +1044,63 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       pushToast('Google (beta)', { emoji: '✨', tone: 'success' });
       return { ok: true };
     },
-    [pushToast, state.auth.inviteCode, state.users.A.name, state.users.B.name, t.auth.errBadCode]
+    [pushToast, t.auth.errBadCode]
+  );
+
+  const completeCloudHouseholdSetup = useCallback(
+    async (input: {
+      mode: 'admin' | 'join';
+      name: string;
+      householdName?: string;
+      inviteCode?: string;
+    }): Promise<AuthResult> => {
+      if (!input.name.trim()) return { ok: false, error: t.auth.errNameRequired };
+      if (!isSupabaseConfigured || !supabase) return { ok: false, error: 'Supabase no disponible.' };
+
+      const res =
+        input.mode === 'admin'
+          ? await createCloudHousehold(
+              input.householdName || 'Nuestro Hogar',
+              input.name,
+              stateRef.current.settings.locale
+            )
+          : await joinCloudHousehold(
+              input.inviteCode || '',
+              input.name,
+              stateRef.current.settings.locale
+            );
+
+      if (!res.ok) {
+        return {
+          ok: false,
+          error:
+            res.error === 'INVALID_INVITE_CODE'
+              ? t.auth.errBadCode
+              : res.error === 'HOUSEHOLD_FULL'
+              ? 'Este hogar ya tiene dos miembros.'
+              : res.error || t.auth.errBadCode,
+        };
+      }
+
+      const { data } = await supabase.auth.getUser();
+      if (data.user) {
+        await loadCloudForUser(data.user.id, data.user.email ?? null);
+      }
+      return { ok: true };
+    },
+    [loadCloudForUser, t.auth.errBadCode, t.auth.errNameRequired]
   );
 
   const requestPasswordReset = useCallback(
-    (email: string): AuthResult => {
+    async (email: string): Promise<AuthResult> => {
       const norm = normalizeEmail(email);
       if (!norm.valid) return { ok: false, error: t.auth.errInvalidId };
+
+      if (isSupabaseConfigured && supabase) {
+        const redirectTo = `${window.location.origin}${window.location.pathname}`;
+        const { error } = await supabase.auth.resetPasswordForEmail(norm.clean, { redirectTo });
+        if (error) return { ok: false, error: error.message };
+      }
       pushToast(`Enlace preparado para ${norm.clean}`, { emoji: '📬', tone: 'success' });
       return { ok: true };
     },
@@ -726,102 +1108,206 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   );
 
   const enterDemo = useCallback(() => {
+    demoActiveRef.current = true;
+    detachRealtime();
+    cloudRef.current = null;
+    setBackendMode('local');
+    setSyncStatus('local');
+    setNeedsHouseholdSetup(false);
     dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: true } });
     pushToast('Nexo Beta', { emoji: '✨', tone: 'accent' });
-  }, [pushToast]);
+  }, [detachRealtime, pushToast]);
 
-  const deleteAccountAndData = useCallback(() => {
+  const logout = useCallback(async () => {
+    demoActiveRef.current = false;
+    detachRealtime();
+    if (isSupabaseConfigured && supabase && (cloudRef.current || needsHouseholdSetup)) {
+      await supabase.auth.signOut().catch(() => undefined);
+    }
+    cloudRef.current = null;
+    setBackendMode('local');
+    setSyncStatus('local');
+    setNeedsHouseholdSetup(false);
+    setCloudUserEmail(null);
+    dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: false } });
+  }, [detachRealtime, needsHouseholdSetup]);
+
+  const deleteAccountAndData = useCallback(async () => {
+    const cloud = cloudRef.current;
+    detachRealtime();
+    if (cloud && isSupabaseConfigured) {
+      await deleteCloudAccountAndData(cloud.householdId);
+      clearCloudCache(cloud.householdId);
+    }
+    cloudRef.current = null;
+    demoActiveRef.current = false;
+    setBackendMode('local');
+    setSyncStatus('local');
+    setNeedsHouseholdSetup(false);
+    setCloudUserEmail(null);
     const fresh = storage.reset();
     dispatch({ type: 'REPLACE_STATE', state: fresh });
     pushToast('Cuenta y datos eliminados', { emoji: '🗑️', tone: 'neutral' });
-  }, [pushToast]);
+  }, [detachRealtime, pushToast]);
 
-  const updateCurrency = useCallback(
-    (currency: CurrencyConfig) => {
-      dispatch({ type: 'UPDATE_SETTINGS', patch: { currency } });
-      pushToast(`${currency.code} (${currency.symbol})`, { emoji: '💱', tone: 'success' });
-    },
-    [pushToast]
-  );
+  const migrateLocalDataToCloud = useCallback(async (): Promise<MigrationResult> => {
+    const cloud = cloudRef.current;
+    if (!cloud) return { ok: false, importedCount: 0, error: 'Inicia sesión en Supabase primero.' };
+    const localSnapshot = readRawLocalSnapshot();
+    if (!localSnapshot) return { ok: false, importedCount: 0, error: 'No hay datos locales para importar.' };
 
-  const updateNotificationPrefs = useCallback(
-    (patch: Partial<NotificationPreferences>) => {
-      dispatch({
-        type: 'UPDATE_SETTINGS',
-        patch: { notifications: { ...state.settings.notifications, ...patch } },
-      });
-    },
-    [state.settings.notifications]
-  );
+    setSyncStatus('syncing');
+    const res = await migrateLocalStateToCloud(cloud.householdId, localSnapshot, cloud.slot);
+    if (res.ok) {
+      markHouseholdMigrated(cloud.householdId);
+      setIsHouseholdMigratedFlag(true);
+      await refreshCloudState(cloud);
+      pushToast(`Importados ${res.importedCount} registros`, { emoji: '☁️', tone: 'success' });
+    } else {
+      setSyncStatus('error');
+      pushToast(res.error || 'Error', { emoji: '⚠️', tone: 'neutral' });
+    }
+    return res;
+  }, [pushToast, refreshCloudState]);
 
-  const logout = useCallback(() => {
-    dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: false } });
-  }, []);
-
-  const regenerateInviteCode = useCallback(() => {
+  const regenerateInviteCode = useCallback(async (): Promise<string | null> => {
+    if (cloudRef.current && isSupabaseConfigured) {
+      const code = await regenerateCloudInviteCode();
+      if (code) {
+        dispatch({
+          type: 'SET_AUTH',
+          patch: { inviteCode: code, inviteCodeCreatedAt: new Date().toISOString() },
+        });
+        pushToast(code, { emoji: '🔄', tone: 'success' });
+      }
+      return code;
+    }
     const nextCode = generateInviteCode();
     dispatch({
       type: 'SET_AUTH',
       patch: { inviteCode: nextCode, inviteCodeCreatedAt: new Date().toISOString() },
     });
-    pushToast(`${nextCode}`, { emoji: '🔄', tone: 'success' });
+    pushToast(nextCode, { emoji: '🔄', tone: 'success' });
     return nextCode;
   }, [pushToast]);
 
-  const setOnboardingDone = useCallback((userId: UserId) => {
-    dispatch({ type: 'SET_ONBOARDING_DONE', userId });
-  }, []);
+  // -------------------------------------------------------------------------
+  // Mutaciones con actualización optimista + sincronización Supabase
+  // -------------------------------------------------------------------------
+  const updateCurrency = useCallback(
+    (currency: CurrencyConfig) => {
+      dispatch({ type: 'UPDATE_SETTINGS', patch: { currency } });
+      syncOp('UPDATE_HOUSEHOLD_SETTINGS', {
+        currency_code: currency.code,
+        currency_symbol: currency.symbol,
+        currency_position: currency.position,
+      });
+      pushToast(`${currency.code} (${currency.symbol})`, { emoji: '💱', tone: 'success' });
+    },
+    [pushToast, syncOp]
+  );
+
+  const updateNotificationPrefs = useCallback(
+    (patch: Partial<NotificationPreferences>) => {
+      const merged = { ...stateRef.current.settings.notifications, ...patch };
+      dispatch({ type: 'UPDATE_SETTINGS', patch: { notifications: merged } });
+      if (cloudRef.current) {
+        syncOp('UPDATE_MEMBER_PREFS', {
+          user_id: cloudRef.current.userId,
+          notifications: merged,
+        });
+      }
+    },
+    [syncOp]
+  );
+
+  const setOnboardingDone = useCallback(
+    (userId: UserId) => {
+      dispatch({ type: 'SET_ONBOARDING_DONE', userId });
+      syncOp('UPDATE_PROFILE', { slot: userId, onboarding_done: true });
+    },
+    [syncOp]
+  );
 
   const saveQuestionAnswer = useCallback(
     (userId: UserId, questionId: string, category: QuestionCategory, answer: string) => {
       if (!answer.trim()) return;
+      const todayISO = formatLocalISO(new Date());
       dispatch({ type: 'SAVE_QA', userId, questionId, category, answer });
-      dispatch({ type: 'MARK_QA_PROMPT_SEEN', userId, dateISO: formatLocalISO(new Date()) });
+      dispatch({ type: 'MARK_QA_PROMPT_SEEN', userId, dateISO: todayISO });
+      syncOp('UPSERT_QUESTION_ANSWER', {
+        slot: userId,
+        question_id: questionId,
+        category,
+        answer: answer.trim(),
+      });
+      if (cloudRef.current && userId === cloudRef.current.slot) {
+        syncOp('UPDATE_MEMBER_PREFS', {
+          user_id: cloudRef.current.userId,
+          last_question_prompt_date: todayISO,
+        });
+      }
       const lower = answer.toLowerCase();
       if (questionId === 'sc-household-pets') {
         const hasPets = !lower.startsWith('no') && !lower.startsWith('not');
         dispatch({ type: 'UPDATE_HOUSEHOLD', patch: { hasPets, configured: true } });
+        syncOp('UPDATE_HOUSEHOLD_FLAGS', { has_pets: hasPets, household_configured: true });
       } else if (questionId === 'sc-household-kids') {
         const hasKids = !lower.startsWith('no') && !lower.startsWith('not');
         dispatch({ type: 'UPDATE_HOUSEHOLD', patch: { hasKids, configured: true } });
+        syncOp('UPDATE_HOUSEHOLD_FLAGS', { has_kids: hasKids, household_configured: true });
       }
       pushToast(t.common.save, { emoji: '💡', tone: 'success' });
     },
-    [pushToast, t.common.save]
+    [pushToast, syncOp, t.common.save]
   );
 
-  const markQuestionPromptSeen = useCallback((userId: UserId) => {
-    dispatch({ type: 'MARK_QA_PROMPT_SEEN', userId, dateISO: formatLocalISO(new Date()) });
-  }, []);
-
-  const updateAuthPreferences = useCallback(
-    (patch: Partial<Pick<AuthState, 'browserNotificationsEnabled' | 'questionFrequencyDays' | 'householdName'>>) => {
-      dispatch({ type: 'SET_AUTH', patch });
+  const markQuestionPromptSeen = useCallback(
+    (userId: UserId) => {
+      const todayISO = formatLocalISO(new Date());
+      dispatch({ type: 'MARK_QA_PROMPT_SEEN', userId, dateISO: todayISO });
+      if (cloudRef.current && userId === cloudRef.current.slot) {
+        syncOp('UPDATE_MEMBER_PREFS', {
+          user_id: cloudRef.current.userId,
+          last_question_prompt_date: todayISO,
+        });
+      }
     },
-    []
+    [syncOp]
   );
 
   const setMood = useCallback(
     (userId: UserId, moodId: MoodId, note: string) => {
-      dispatch({ type: 'SET_MOOD', userId, moodId, note: note.trim() });
+      const clean = note.trim();
+      dispatch({ type: 'SET_MOOD', userId, moodId, note: clean });
+      syncOp('UPSERT_MOOD', { slot: userId, mood_id: moodId, note: clean });
       pushToast(t.inicio.saveMood, { emoji: '✨', tone: 'success' });
     },
-    [pushToast, t.inicio.saveMood]
+    [pushToast, syncOp, t.inicio.saveMood]
   );
 
   const toggleShoppingItem = useCallback(
     (id: string) => {
-      const target = state.shopping.find((item) => item.id === id);
+      const cur = stateRef.current;
+      const target = cur.shopping.find((item) => item.id === id);
       if (!target) return;
-      dispatch({ type: 'TOGGLE_SHOPPING_ITEM', id, userId: state.activeUserId });
-      const actor = state.users[state.activeUserId].name;
-      if (!target.inCart) {
-        pushToast(`${actor}: ${target.name}`, { emoji: target.emoji, tone: 'accent' });
-      } else {
-        pushToast(`${target.name}`, { emoji: '✓', tone: 'success' });
-      }
+      const nextInCart = !target.inCart;
+      const nextAddedBy = nextInCart ? cur.activeUserId : target.addedBy;
+      dispatch({ type: 'TOGGLE_SHOPPING_ITEM', id, userId: cur.activeUserId });
+      syncOp('UPSERT_SHOPPING_ITEM', {
+        client_id: target.id,
+        name: target.name,
+        emoji: target.emoji,
+        category: target.category,
+        note: target.note,
+        in_cart: nextInCart,
+        added_by: nextAddedBy,
+      });
+      const actor = cur.users[cur.activeUserId].name;
+      if (nextInCart) pushToast(`${actor}: ${target.name}`, { emoji: target.emoji, tone: 'accent' });
+      else pushToast(`${target.name}`, { emoji: '✓', tone: 'success' });
     },
-    [pushToast, state.activeUserId, state.shopping, state.users]
+    [pushToast, syncOp]
   );
 
   const addShoppingItem = useCallback(
@@ -832,6 +1318,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       note?: string;
       inCart?: boolean;
     }) => {
+      const cur = stateRef.current;
       const item: ShoppingItem = {
         id: createId('shop'),
         name: input.name.trim(),
@@ -839,29 +1326,54 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         category: input.category,
         note: (input.note ?? '').trim(),
         inCart: input.inCart ?? true,
-        addedBy: state.activeUserId,
+        addedBy: cur.activeUserId,
         updatedAt: new Date().toISOString(),
       };
       dispatch({ type: 'ADD_SHOPPING_ITEM', item });
-      const actor = state.users[state.activeUserId].name;
-      pushToast(`${actor}: ${item.name}`, { emoji: item.emoji, tone: 'accent' });
+      syncOp('UPSERT_SHOPPING_ITEM', {
+        client_id: item.id,
+        name: item.name,
+        emoji: item.emoji,
+        category: item.category,
+        note: item.note,
+        in_cart: item.inCart,
+        added_by: item.addedBy,
+      });
+      pushToast(`${cur.users[cur.activeUserId].name}: ${item.name}`, {
+        emoji: item.emoji,
+        tone: 'accent',
+      });
     },
-    [pushToast, state.activeUserId, state.users]
+    [pushToast, syncOp]
   );
 
   const updateShoppingItem = useCallback(
     (id: string, patch: Partial<Omit<ShoppingItem, 'id'>>) => {
+      const target = stateRef.current.shopping.find((i) => i.id === id);
       dispatch({ type: 'UPDATE_SHOPPING_ITEM', id, patch });
+      if (target) {
+        const merged = { ...target, ...patch };
+        syncOp('UPSERT_SHOPPING_ITEM', {
+          client_id: id,
+          name: merged.name,
+          emoji: merged.emoji,
+          category: merged.category,
+          note: merged.note,
+          in_cart: merged.inCart,
+          added_by: merged.addedBy,
+        });
+      }
     },
-    []
+    [syncOp]
   );
 
   const deleteShoppingItem = useCallback(
     (id: string) => {
       dispatch({ type: 'DELETE_SHOPPING_ITEM', id });
+      syncOp('DELETE_SHOPPING_ITEM', { client_id: id });
       pushToast(t.common.delete, { tone: 'neutral' });
     },
-    [pushToast, t.common.delete]
+    [pushToast, syncOp, t.common.delete]
   );
 
   const addExpense = useCallback(
@@ -872,52 +1384,113 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         createdAt: new Date().toISOString(),
       };
       dispatch({ type: 'ADD_EXPENSE', expense });
-      pushToast(
-        input.isSettlement ? t.casa.settledTitle : `${input.title}`,
-        { emoji: input.isSettlement ? '🤝' : '💶', tone: 'success' }
-      );
+      syncOp('UPSERT_EXPENSE', {
+        client_id: expense.id,
+        title: expense.title,
+        amount: expense.amount,
+        category: expense.category,
+        paid_by: expense.paidBy,
+        split_type: expense.splitType,
+        split_percent_a: expense.splitPercentA,
+        expense_date: expense.date,
+        is_settlement: Boolean(expense.isSettlement),
+        note: expense.note ?? null,
+      });
+      pushToast(input.isSettlement ? t.casa.settledTitle : `${input.title}`, {
+        emoji: input.isSettlement ? '🤝' : '💶',
+        tone: 'success',
+      });
     },
-    [pushToast, t.casa.settledTitle]
+    [pushToast, syncOp, t.casa.settledTitle]
   );
 
   const updateExpense = useCallback(
     (id: string, patch: Partial<Omit<Expense, 'id'>>) => {
+      const target = stateRef.current.expenses.find((e) => e.id === id);
       dispatch({ type: 'UPDATE_EXPENSE', id, patch });
+      if (target) {
+        const merged = { ...target, ...patch };
+        syncOp('UPSERT_EXPENSE', {
+          client_id: id,
+          title: merged.title,
+          amount: merged.amount,
+          category: merged.category,
+          paid_by: merged.paidBy,
+          split_type: merged.splitType,
+          split_percent_a: merged.splitPercentA,
+          expense_date: merged.date,
+          is_settlement: Boolean(merged.isSettlement),
+          note: merged.note ?? null,
+        });
+      }
       pushToast(t.common.save, { tone: 'success' });
     },
-    [pushToast, t.common.save]
+    [pushToast, syncOp, t.common.save]
   );
 
   const deleteExpense = useCallback(
     (id: string) => {
       dispatch({ type: 'DELETE_EXPENSE', id });
+      syncOp('DELETE_EXPENSE', { client_id: id });
       pushToast(t.common.delete, { tone: 'neutral' });
     },
-    [pushToast, t.common.delete]
+    [pushToast, syncOp, t.common.delete]
   );
 
   const addImportantDate = useCallback(
     (input: Omit<ImportantDate, 'id'>) => {
-      dispatch({ type: 'ADD_DATE', item: { ...input, id: createId('date') } });
+      const item: ImportantDate = { ...input, id: createId('date') };
+      dispatch({ type: 'ADD_DATE', item });
+      syncOp('UPSERT_IMPORTANT_DATE', {
+        client_id: item.id,
+        title: item.title,
+        event_date: item.date,
+        emoji: item.emoji,
+        date_type: item.type,
+        recurring_yearly: item.recurringYearly,
+        note: item.note ?? null,
+        location: item.location ?? null,
+        maps_url: item.mapsUrl ?? null,
+        extra_url: item.extraUrl ?? null,
+        budget: item.budget ?? null,
+      });
       pushToast(input.title, { emoji: input.emoji, tone: 'success' });
     },
-    [pushToast]
+    [pushToast, syncOp]
   );
 
   const updateImportantDate = useCallback(
     (id: string, patch: Partial<Omit<ImportantDate, 'id'>>) => {
+      const target = stateRef.current.importantDates.find((d) => d.id === id);
       dispatch({ type: 'UPDATE_DATE', id, patch });
+      if (target) {
+        const merged = { ...target, ...patch };
+        syncOp('UPSERT_IMPORTANT_DATE', {
+          client_id: id,
+          title: merged.title,
+          event_date: merged.date,
+          emoji: merged.emoji,
+          date_type: merged.type,
+          recurring_yearly: merged.recurringYearly,
+          note: merged.note ?? null,
+          location: merged.location ?? null,
+          maps_url: merged.mapsUrl ?? null,
+          extra_url: merged.extraUrl ?? null,
+          budget: merged.budget ?? null,
+        });
+      }
       pushToast(t.common.save, { tone: 'success' });
     },
-    [pushToast, t.common.save]
+    [pushToast, syncOp, t.common.save]
   );
 
   const deleteImportantDate = useCallback(
     (id: string) => {
       dispatch({ type: 'DELETE_DATE', id });
+      syncOp('DELETE_IMPORTANT_DATE', { client_id: id });
       pushToast(t.common.delete, { tone: 'neutral' });
     },
-    [pushToast, t.common.delete]
+    [pushToast, syncOp, t.common.delete]
   );
 
   const addBucketItem = useCallback(
@@ -930,56 +1503,120 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       extraUrl?: string;
       budget?: string;
     }) => {
-      dispatch({
-        type: 'ADD_BUCKET',
-        item: {
-          id: createId('bkt'),
-          title: input.title.trim(),
-          category: input.category,
-          emoji: input.emoji,
-          completed: false,
-          location: input.location,
-          mapsUrl: input.mapsUrl,
-          extraUrl: input.extraUrl,
-          budget: input.budget,
-          createdBy: state.activeUserId,
-          createdAt: new Date().toISOString(),
-        },
+      const item: BucketItem = {
+        id: createId('bkt'),
+        title: input.title.trim(),
+        category: input.category,
+        emoji: input.emoji,
+        completed: false,
+        location: input.location,
+        mapsUrl: input.mapsUrl,
+        extraUrl: input.extraUrl,
+        budget: input.budget,
+        createdBy: stateRef.current.activeUserId,
+        createdAt: new Date().toISOString(),
+      };
+      dispatch({ type: 'ADD_BUCKET', item });
+      syncOp('UPSERT_BUCKET_ITEM', {
+        client_id: item.id,
+        title: item.title,
+        category: item.category,
+        emoji: item.emoji,
+        completed: item.completed,
+        completed_at: null,
+        memory_note: null,
+        location: item.location ?? null,
+        maps_url: item.mapsUrl ?? null,
+        extra_url: item.extraUrl ?? null,
+        budget: item.budget ?? null,
+        created_by: item.createdBy,
       });
       pushToast(input.title, { emoji: input.emoji, tone: 'success' });
     },
-    [pushToast, state.activeUserId]
+    [pushToast, syncOp]
   );
 
-  const updateBucketItem = useCallback((id: string, patch: Partial<Omit<BucketItem, 'id'>>) => {
-    dispatch({ type: 'UPDATE_BUCKET', id, patch });
-  }, []);
+  const updateBucketItem = useCallback(
+    (id: string, patch: Partial<Omit<BucketItem, 'id'>>) => {
+      const target = stateRef.current.bucketList.find((b) => b.id === id);
+      dispatch({ type: 'UPDATE_BUCKET', id, patch });
+      if (target) {
+        const merged = { ...target, ...patch };
+        syncOp('UPSERT_BUCKET_ITEM', {
+          client_id: id,
+          title: merged.title,
+          category: merged.category,
+          emoji: merged.emoji,
+          completed: merged.completed,
+          completed_at: merged.completedAt ?? null,
+          memory_note: merged.memoryNote ?? null,
+          location: merged.location ?? null,
+          maps_url: merged.mapsUrl ?? null,
+          extra_url: merged.extraUrl ?? null,
+          budget: merged.budget ?? null,
+          created_by: merged.createdBy,
+        });
+      }
+    },
+    [syncOp]
+  );
 
   const deleteBucketItem = useCallback(
     (id: string) => {
       dispatch({ type: 'DELETE_BUCKET', id });
+      syncOp('DELETE_BUCKET_ITEM', { client_id: id });
       pushToast(t.common.delete, { tone: 'neutral' });
     },
-    [pushToast, t.common.delete]
+    [pushToast, syncOp, t.common.delete]
   );
 
   const voteMatchIdea = useCallback(
     (id: string, vote: 'like' | 'pass'): { matched: boolean; idea?: MatchIdea } => {
-      const target = state.matchIdeas.find((i) => i.id === id);
+      const cur = stateRef.current;
+      const target = cur.matchIdeas.find((i) => i.id === id);
       if (!target) return { matched: false };
-      dispatch({ type: 'VOTE_MATCH', id, userId: state.activeUserId, vote });
-      const otherId: UserId = state.activeUserId === 'A' ? 'B' : 'A';
+      dispatch({ type: 'VOTE_MATCH', id, userId: cur.activeUserId, vote });
+      const nextVotes = { ...target.votes, [cur.activeUserId]: vote };
+      const otherId: UserId = cur.activeUserId === 'A' ? 'B' : 'A';
       const matched = vote === 'like' && target.votes[otherId] === 'like';
+      syncOp('UPSERT_MATCH_IDEA', {
+        client_id: target.id,
+        title: target.title,
+        description: target.description,
+        category: target.category,
+        emoji: target.emoji,
+        vote_a: nextVotes.A ?? null,
+        vote_b: nextVotes.B ?? null,
+        matched_at: matched ? target.matchedAt ?? new Date().toISOString() : null,
+        saved_to_bucket: Boolean(target.savedToBucket),
+      });
       return { matched, idea: target };
     },
-    [state.activeUserId, state.matchIdeas]
+    [syncOp]
   );
 
   const resetMatchVote = useCallback(
     (id: string) => {
-      dispatch({ type: 'RESET_MATCH_VOTE', id, userId: state.activeUserId });
+      const cur = stateRef.current;
+      const target = cur.matchIdeas.find((i) => i.id === id);
+      dispatch({ type: 'RESET_MATCH_VOTE', id, userId: cur.activeUserId });
+      if (target) {
+        const nextVotes = { ...target.votes };
+        delete nextVotes[cur.activeUserId];
+        syncOp('UPSERT_MATCH_IDEA', {
+          client_id: target.id,
+          title: target.title,
+          description: target.description,
+          category: target.category,
+          emoji: target.emoji,
+          vote_a: nextVotes.A ?? null,
+          vote_b: nextVotes.B ?? null,
+          matched_at: null,
+          saved_to_bucket: Boolean(target.savedToBucket),
+        });
+      }
     },
-    [state.activeUserId]
+    [syncOp]
   );
 
   const saveMatchToBucket = useCallback(
@@ -991,173 +1628,340 @@ export function NexoProvider({ children }: { children: ReactNode }) {
           : idea.category === 'finde'
           ? 'escapadas'
           : 'en_casa';
-      dispatch({
-        type: 'ADD_BUCKET',
-        item: {
-          id: createId('bkt'),
-          title: idea.title,
-          category: bucketCategory,
-          emoji: idea.emoji,
-          completed: false,
-          createdBy: state.activeUserId,
-          createdAt: new Date().toISOString(),
-        },
-      });
+      const bktItem: BucketItem = {
+        id: createId('bkt'),
+        title: idea.title,
+        category: bucketCategory,
+        emoji: idea.emoji,
+        completed: false,
+        createdBy: stateRef.current.activeUserId,
+        createdAt: new Date().toISOString(),
+      };
+      dispatch({ type: 'ADD_BUCKET', item: bktItem });
       dispatch({ type: 'MARK_MATCH_SAVED', id: idea.id });
+      syncOp('UPSERT_BUCKET_ITEM', {
+        client_id: bktItem.id,
+        title: bktItem.title,
+        category: bktItem.category,
+        emoji: bktItem.emoji,
+        completed: false,
+        created_by: bktItem.createdBy,
+      });
+      syncOp('UPSERT_MATCH_IDEA', {
+        client_id: idea.id,
+        title: idea.title,
+        description: idea.description,
+        category: idea.category,
+        emoji: idea.emoji,
+        vote_a: idea.votes.A ?? null,
+        vote_b: idea.votes.B ?? null,
+        matched_at: idea.matchedAt ?? null,
+        saved_to_bucket: true,
+      });
       pushToast(idea.title, { emoji: '💛', tone: 'success' });
     },
-    [pushToast, state.activeUserId]
+    [pushToast, syncOp]
   );
 
   const addMatchIdea = useCallback(
     (input: { title: string; description: string; category: MatchCategory; emoji: string }) => {
+      const cur = stateRef.current;
       const item: MatchIdea = {
         id: createId('m'),
         title: input.title.trim(),
         description: input.description.trim() || 'Una idea para disfrutar juntos.',
         category: input.category,
         emoji: input.emoji,
-        votes: { [state.activeUserId]: 'like' },
+        votes: { [cur.activeUserId]: 'like' },
       };
       dispatch({ type: 'ADD_MATCH_IDEA', item });
+      syncOp('UPSERT_MATCH_IDEA', {
+        client_id: item.id,
+        title: item.title,
+        description: item.description,
+        category: item.category,
+        emoji: item.emoji,
+        vote_a: item.votes.A ?? null,
+        vote_b: item.votes.B ?? null,
+        matched_at: null,
+        saved_to_bucket: false,
+      });
       pushToast(item.title, { emoji: item.emoji, tone: 'accent' });
     },
-    [pushToast, state.activeUserId]
+    [pushToast, syncOp]
   );
 
-  const updateUserName = useCallback((userId: UserId, name: string) => {
-    dispatch({ type: 'UPDATE_USER_NAME', userId, name });
-  }, []);
+  const updateUserName = useCallback(
+    (userId: UserId, name: string) => {
+      const clean = name.trim();
+      if (!clean) return;
+      dispatch({ type: 'UPDATE_USER_NAME', userId, name: clean });
+      syncOp('UPDATE_PROFILE', { slot: userId, display_name: clean });
+    },
+    [syncOp]
+  );
 
   const updateUserFavorites = useCallback(
     (userId: UserId, patch: Partial<UserFavorites>) => {
+      const merged = { ...stateRef.current.users[userId].favorites, ...patch };
       dispatch({ type: 'UPDATE_USER_FAVORITES', userId, patch });
+      syncOp('UPDATE_PROFILE', { slot: userId, favorites: merged });
       pushToast(t.common.save, { emoji: '💛', tone: 'success' });
     },
-    [pushToast, t.common.save]
+    [pushToast, syncOp, t.common.save]
   );
 
-  const updateSettings = useCallback((patch: Partial<Omit<AppSettings, 'cycle'>>) => {
-    dispatch({ type: 'UPDATE_SETTINGS', patch });
-  }, []);
+  const updateSettings = useCallback(
+    (patch: Partial<Omit<AppSettings, 'cycle'>>) => {
+      dispatch({ type: 'UPDATE_SETTINGS', patch });
+      if (cloudRef.current) {
+        if (typeof patch.darkMode === 'boolean' || patch.locale) {
+          syncOp('UPDATE_MEMBER_PREFS', {
+            user_id: cloudRef.current.userId,
+            ...(typeof patch.darkMode === 'boolean' ? { dark_mode: patch.darkMode } : {}),
+            ...(patch.locale ? { locale: patch.locale } : {}),
+          });
+        }
+        if (typeof patch.defaultSplitPercentA === 'number') {
+          syncOp('UPDATE_HOUSEHOLD_SETTINGS', {
+            default_split_percent_a: patch.defaultSplitPercentA,
+          });
+        }
+      }
+    },
+    [syncOp]
+  );
 
   const updateCycle = useCallback(
     (patch: Partial<CycleConfig>) => {
       dispatch({ type: 'UPDATE_CYCLE', patch });
+      const dbPatch: Record<string, unknown> = {};
+      if (typeof patch.enabled === 'boolean') dbPatch.enabled = patch.enabled;
+      if (patch.ownerId) dbPatch.owner_slot = patch.ownerId;
+      if (patch.lastPeriodStart) dbPatch.last_period_start = patch.lastPeriodStart;
+      if (typeof patch.cycleLength === 'number') dbPatch.cycle_length = patch.cycleLength;
+      if (typeof patch.periodLength === 'number') dbPatch.period_length = patch.periodLength;
+      if (Object.keys(dbPatch).length > 0) syncOp('UPDATE_CYCLE_CONFIG', dbPatch);
       pushToast(t.inicio.cycleTitle, { emoji: '🌙', tone: 'success' });
     },
-    [pushToast, t.inicio.cycleTitle]
+    [pushToast, syncOp, t.inicio.cycleTitle]
   );
 
-  const toggleCycleSymptom = useCallback((dateISO: string, symptomId: CycleSymptomId) => {
-    dispatch({ type: 'TOGGLE_CYCLE_SYMPTOM', dateISO, symptomId });
-  }, []);
+  const toggleCycleSymptom = useCallback(
+    (dateISO: string, symptomId: CycleSymptomId) => {
+      const existing = stateRef.current.settings.cycle.dailyLogs[dateISO] ?? {
+        date: dateISO,
+        symptoms: [],
+        note: '',
+      };
+      const has = existing.symptoms.includes(symptomId);
+      const nextSymptoms = has
+        ? existing.symptoms.filter((s) => s !== symptomId)
+        : [...existing.symptoms, symptomId];
+      dispatch({ type: 'TOGGLE_CYCLE_SYMPTOM', dateISO, symptomId });
+      syncOp('UPSERT_CYCLE_SYMPTOMS', { log_date: dateISO, symptoms: nextSymptoms });
+    },
+    [syncOp]
+  );
 
   const saveCycleDailyNote = useCallback(
     (dateISO: string, note: string) => {
       dispatch({ type: 'SAVE_CYCLE_NOTE', dateISO, note });
+      syncOp('UPSERT_CYCLE_NOTE', { log_date: dateISO, note: note.trim() });
       pushToast(t.common.save, { emoji: '📝', tone: 'success' });
     },
-    [pushToast, t.common.save]
+    [pushToast, syncOp, t.common.save]
   );
 
-  const toggleCyclePeriodDay = useCallback((dateISO: string) => {
-    dispatch({ type: 'TOGGLE_CYCLE_PERIOD_DAY', dateISO });
-  }, []);
+  const toggleCyclePeriodDay = useCallback(
+    (dateISO: string) => {
+      const existing = stateRef.current.settings.cycle.dailyLogs[dateISO];
+      const nextVal = !existing?.isPeriodDay;
+      dispatch({ type: 'TOGGLE_CYCLE_PERIOD_DAY', dateISO });
+      syncOp('UPSERT_CYCLE_PERIOD_DAY', { log_date: dateISO, is_period_day: nextVal });
+    },
+    [syncOp]
+  );
 
   const updateCyclePrivacy = useCallback(
     (patch: Partial<CyclePrivacy>) => {
       dispatch({ type: 'UPDATE_CYCLE_PRIVACY', patch });
+      const dbPatch: Record<string, unknown> = {};
+      if (typeof patch.shareSymptoms === 'boolean') dbPatch.share_symptoms = patch.shareSymptoms;
+      if (typeof patch.shareNotes === 'boolean') dbPatch.share_notes = patch.shareNotes;
+      if (Object.keys(dbPatch).length > 0) syncOp('UPDATE_CYCLE_CONFIG', dbPatch);
       pushToast(t.common.save, { emoji: '🔒', tone: 'neutral' });
     },
-    [pushToast, t.common.save]
+    [pushToast, syncOp, t.common.save]
   );
 
   const startPeriodToday = useCallback(() => {
-    dispatch({ type: 'START_PERIOD_TODAY', dateISO: formatLocalISO(new Date()) });
+    const todayISO = formatLocalISO(new Date());
+    const recordId = createId('ph');
+    dispatch({ type: 'START_PERIOD_TODAY', dateISO: todayISO, recordId });
+    syncOp('UPDATE_CYCLE_CONFIG', { last_period_start: todayISO });
+    syncOp('UPSERT_CYCLE_PERIOD', { client_id: recordId, start_date: todayISO });
+    syncOp('UPSERT_CYCLE_PERIOD_DAY', { log_date: todayISO, is_period_day: true });
     pushToast(t.inicio.startedToday, { emoji: '🌙', tone: 'success' });
-  }, [pushToast, t.inicio.startedToday]);
+  }, [pushToast, syncOp, t.inicio.startedToday]);
 
-  const updateHousehold = useCallback((patch: Partial<HouseholdProfile>) => {
-    dispatch({ type: 'UPDATE_HOUSEHOLD', patch });
-  }, []);
+  const updateHousehold = useCallback(
+    (patch: Partial<HouseholdProfile>) => {
+      const prev = stateRef.current.household;
+      dispatch({ type: 'UPDATE_HOUSEHOLD', patch });
+      const flags: Record<string, unknown> = {};
+      if (typeof patch.hasPets === 'boolean') flags.has_pets = patch.hasPets;
+      if (typeof patch.hasKids === 'boolean') flags.has_kids = patch.hasKids;
+      if (typeof patch.configured === 'boolean') flags.household_configured = patch.configured;
+      if (Object.keys(flags).length > 0) syncOp('UPDATE_HOUSEHOLD_FLAGS', flags);
+
+      if (patch.pets) {
+        const nextIds = new Set(patch.pets.map((p) => p.id));
+        for (const p of prev.pets) {
+          if (!nextIds.has(p.id)) syncOp('DELETE_DEPENDENT', { client_id: p.id });
+        }
+        for (const p of patch.pets) {
+          syncOp('UPSERT_DEPENDENT', {
+            client_id: p.id,
+            group_type: 'pet',
+            name: p.name,
+            emoji: p.emoji,
+            kind: p.kind ?? 'perro',
+            note: p.note ?? null,
+          });
+        }
+      }
+      if (patch.kids) {
+        const nextIds = new Set(patch.kids.map((k) => k.id));
+        for (const k of prev.kids) {
+          if (!nextIds.has(k.id)) syncOp('DELETE_DEPENDENT', { client_id: k.id });
+        }
+        for (const k of patch.kids) {
+          syncOp('UPSERT_DEPENDENT', {
+            client_id: k.id,
+            group_type: 'kid',
+            name: k.name,
+            emoji: k.emoji,
+            kind: k.kind ?? 'bebe',
+            note: k.note ?? null,
+          });
+        }
+      }
+    },
+    [syncOp]
+  );
 
   const toggleCareTaskToday = useCallback(
     (id: string) => {
       const today = formatLocalISO(new Date());
-      const task = state.careTasks.find((c) => c.id === id);
-      dispatch({ type: 'TOGGLE_CARE_TASK', id, dateISO: today, userId: state.activeUserId });
-      if (task && task.lastDoneDate !== today) {
-        pushToast(`${task.emoji} ${task.title}`, { tone: 'success' });
-      }
+      const cur = stateRef.current;
+      const task = cur.careTasks.find((c) => c.id === id);
+      if (!task) return;
+      const isDoneToday = task.lastDoneDate === today;
+      dispatch({ type: 'TOGGLE_CARE_TASK', id, dateISO: today, userId: cur.activeUserId });
+      syncOp('UPSERT_CARE_TASK', {
+        client_id: task.id,
+        title: task.title,
+        emoji: task.emoji,
+        target_type: task.targetType,
+        target_name: task.targetName,
+        time_label: task.timeLabel ?? null,
+        last_done_date: isDoneToday ? null : today,
+        done_by: isDoneToday ? null : cur.activeUserId,
+      });
+      if (!isDoneToday) pushToast(`${task.emoji} ${task.title}`, { tone: 'success' });
     },
-    [pushToast, state.activeUserId, state.careTasks]
+    [pushToast, syncOp]
   );
 
   const addCareTask = useCallback(
     (input: Omit<CareTask, 'id'>) => {
-      dispatch({ type: 'ADD_CARE_TASK', task: { ...input, id: createId('care') } });
+      const task: CareTask = { ...input, id: createId('care') };
+      dispatch({ type: 'ADD_CARE_TASK', task });
+      syncOp('UPSERT_CARE_TASK', {
+        client_id: task.id,
+        title: task.title,
+        emoji: task.emoji,
+        target_type: task.targetType,
+        target_name: task.targetName,
+        time_label: task.timeLabel ?? null,
+        last_done_date: task.lastDoneDate ?? null,
+        done_by: task.doneBy ?? null,
+      });
       pushToast(`${input.title}`, { emoji: input.emoji, tone: 'success' });
     },
-    [pushToast]
+    [pushToast, syncOp]
   );
 
-  const deleteCareTask = useCallback((id: string) => {
-    dispatch({ type: 'DELETE_CARE_TASK', id });
-  }, []);
+  const deleteCareTask = useCallback(
+    (id: string) => {
+      dispatch({ type: 'DELETE_CARE_TASK', id });
+      syncOp('DELETE_CARE_TASK', { client_id: id });
+    },
+    [syncOp]
+  );
 
   const seedStarterItemsForCategory = useCallback(
     (category: 'bebes' | 'mascotas', label?: string) => {
-      const existingNames = new Set(state.shopping.map((i) => i.name.toLowerCase()));
+      const cur = stateRef.current;
+      const existingNames = new Set(cur.shopping.map((i) => i.name.toLowerCase()));
       const suffix = label?.trim() ? ` (${label.trim()})` : '';
       const templates =
         category === 'bebes'
           ? [
-              { name: `Pañales${suffix}`, emoji: '👶', note: 'Revisar talla' },
-              { name: 'Toallitas húmedas', emoji: '🧻', note: 'Pack ahorro' },
+              { name: `Pañales${suffix}`, emoji: 'svg:panales', note: 'Revisar talla' },
+              { name: 'Toallitas húmedas', emoji: 'svg:toallitas', note: 'Pack ahorro' },
               { name: 'Crema para pañal', emoji: '🧴', note: '' },
-              { name: `Leche / Fórmula${suffix}`, emoji: '🍼', note: '' },
+              { name: `Leche / Fórmula${suffix}`, emoji: 'svg:formula-bebe', note: '' },
               { name: 'Compotas / Papilla', emoji: '🥄', note: 'Frutas' },
             ]
           : [
-              { name: `Comida${suffix || ' mascota'}`, emoji: '🐶', note: 'Saco' },
-              { name: 'Bolsas de caca', emoji: '💩', note: 'Pack rollos' },
+              { name: `Comida${suffix || ' mascota'}`, emoji: 'svg:perrarina', note: 'Saco' },
+              { name: 'Bolsas de caca', emoji: 'svg:bolsas-caca', note: 'Pack rollos' },
               { name: `Premios${suffix}`, emoji: '🦴', note: '' },
             ];
       let added = 0;
       for (const tpl of templates) {
         if (existingNames.has(tpl.name.toLowerCase())) continue;
-        dispatch({
-          type: 'ADD_SHOPPING_ITEM',
-          item: {
-            id: createId('shop'),
-            name: tpl.name,
-            emoji: tpl.emoji,
-            category,
-            note: tpl.note,
-            inCart: false,
-            addedBy: state.activeUserId,
-            updatedAt: new Date().toISOString(),
-          },
+        const item: ShoppingItem = {
+          id: createId('shop'),
+          name: tpl.name,
+          emoji: tpl.emoji,
+          category,
+          note: tpl.note,
+          inCart: false,
+          addedBy: cur.activeUserId,
+          updatedAt: new Date().toISOString(),
+        };
+        dispatch({ type: 'ADD_SHOPPING_ITEM', item });
+        syncOp('UPSERT_SHOPPING_ITEM', {
+          client_id: item.id,
+          name: item.name,
+          emoji: item.emoji,
+          category: item.category,
+          note: item.note,
+          in_cart: false,
+          added_by: item.addedBy,
         });
         added++;
       }
       if (added > 0) {
-        pushToast(
-          category === 'bebes' ? `+${added} bebé` : `+${added} mascotas`,
-          { emoji: category === 'bebes' ? '👶' : '🐾', tone: 'success' }
-        );
+        pushToast(category === 'bebes' ? `+${added} bebé` : `+${added} mascotas`, {
+          emoji: category === 'bebes' ? '👶' : '🐾',
+          tone: 'success',
+        });
       }
     },
-    [pushToast, state.activeUserId, state.shopping]
+    [pushToast, syncOp]
   );
 
-  const exportBackup = useCallback(() => storage.exportJson(state), [state]);
+  const exportBackup = useCallback(() => storage.exportJson(stateRef.current), []);
 
   const importBackup = useCallback(
     (raw: string) => {
       const next = storage.importJson(raw);
       dispatch({ type: 'REPLACE_STATE', state: next });
+      setHasLocalMigratableData(true);
       pushToast('OK', { emoji: '📦', tone: 'success' });
     },
     [pushToast]
@@ -1179,6 +1983,14 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       locale,
       activeUser,
       partnerUser,
+      backendMode,
+      isSupabaseEnabled: isSupabaseConfigured,
+      syncStatus,
+      pendingSyncCount,
+      needsHouseholdSetup,
+      cloudUserEmail,
+      hasLocalMigratableData,
+      isHouseholdMigratedFlag,
       toasts,
       pushToast,
       dismissToast,
@@ -1188,18 +2000,20 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       loginWithCredentials,
       registerAdmin,
       joinWithInviteCode,
-      enterDemo,
-      loginWithGoogleDemo,
+      loginWithGoogle,
+      completeCloudHouseholdSetup,
       requestPasswordReset,
+      enterDemo,
+      logout,
       deleteAccountAndData,
+      migrateLocalDataToCloud,
+      syncNow,
       updateCurrency,
       updateNotificationPrefs,
-      logout,
       regenerateInviteCode,
       setOnboardingDone,
       saveQuestionAnswer,
       markQuestionPromptSeen,
-      updateAuthPreferences,
       setMood,
       toggleShoppingItem,
       addShoppingItem,
@@ -1242,6 +2056,13 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       locale,
       activeUser,
       partnerUser,
+      backendMode,
+      syncStatus,
+      pendingSyncCount,
+      needsHouseholdSetup,
+      cloudUserEmail,
+      hasLocalMigratableData,
+      isHouseholdMigratedFlag,
       toasts,
       pushToast,
       dismissToast,
@@ -1251,18 +2072,20 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       loginWithCredentials,
       registerAdmin,
       joinWithInviteCode,
-      enterDemo,
-      loginWithGoogleDemo,
+      loginWithGoogle,
+      completeCloudHouseholdSetup,
       requestPasswordReset,
+      enterDemo,
+      logout,
       deleteAccountAndData,
+      migrateLocalDataToCloud,
+      syncNow,
       updateCurrency,
       updateNotificationPrefs,
-      logout,
       regenerateInviteCode,
       setOnboardingDone,
       saveQuestionAnswer,
       markQuestionPromptSeen,
-      updateAuthPreferences,
       setMood,
       toggleShoppingItem,
       addShoppingItem,

@@ -27,7 +27,7 @@ export function createInitialState(): NexoState {
   const lastPeriodStart = addDays(now, -18);
 
   return {
-    version: 4,
+    version: 6,
     activeUserId: 'A',
     auth: {
       isAuthenticated: false,
@@ -37,8 +37,6 @@ export function createInitialState(): NexoState {
       adminUserId: 'A',
       accounts: [],
       lastQuestionPromptByUser: {},
-      browserNotificationsEnabled: false,
-      questionFrequencyDays: 3,
     },
     household: {
       configured: true,

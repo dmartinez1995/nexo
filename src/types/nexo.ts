@@ -15,7 +15,6 @@ export interface UserProfile {
   avatarEmoji: string;
   accentColor: string;
   email?: string;
-  phone?: string;
   isAdmin?: boolean;
   onboardingDone?: boolean;
   favorites: UserFavorites;
@@ -83,17 +82,18 @@ export interface AccountRecord {
 
 export interface AuthState {
   isAuthenticated: boolean;
+  householdId?: string;
   householdName: string;
   inviteCode: string;
   inviteCodeCreatedAt: string;
-  inviteExpiresDays?: number;
   adminUserId: UserId;
   accounts: AccountRecord[];
   lastQuestionPromptByUser: Partial<Record<UserId, string>>; // YYYY-MM-DD
-  browserNotificationsEnabled: boolean;
-  questionFrequencyDays: number;
   gdprAcceptedAt?: string;
 }
+
+export type CloudBackendMode = 'local' | 'supabase';
+export type CloudSyncStatus = 'local' | 'connecting' | 'synced' | 'syncing' | 'offline' | 'error';
 
 export type ShoppingCategory =
   | 'fruta_verdura'
