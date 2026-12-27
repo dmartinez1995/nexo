@@ -12,6 +12,8 @@ import type {
   CyclePrivacy,
   CycleSymptomId,
   Expense,
+  FinancePreferences,
+  HouseholdContribution,
   HouseholdProfile,
   ImportantDate,
   Locale,
@@ -21,8 +23,10 @@ import type {
   NexoState,
   NotificationPreferences,
   QuestionCategory,
+  RecurringExpense,
   ShoppingCategory,
   ShoppingItem,
+  ShoppingUrgency,
   ToastMessage,
   UserFavorites,
   UserId,
@@ -63,7 +67,15 @@ export interface NexoContextValue {
   hasLocalMigratableData: boolean;
   isHouseholdMigratedFlag: boolean;
   toasts: ToastMessage[];
-  pushToast: (text: string, opts?: { emoji?: string; tone?: ToastMessage['tone'] }) => void;
+  pushToast: (
+    text: string,
+    opts?: {
+      emoji?: string;
+      tone?: ToastMessage['tone'];
+      actionLabel?: string;
+      onAction?: () => void;
+    }
+  ) => void;
   dismissToast: (id: string) => void;
   setActiveUser: (userId: UserId) => void;
   toggleActiveUser: () => void;
@@ -111,6 +123,8 @@ export interface NexoContextValue {
   markQuestionPromptSeen: (userId: UserId) => void;
   setMood: (userId: UserId, moodIds: MoodId[], note: string) => void;
   seedDefaultShoppingCatalog: () => Promise<void>;
+  addCustomStore: (name: string) => void;
+  removeCustomStore: (name: string) => void;
   toggleShoppingItem: (id: string) => void;
   addShoppingItem: (input: {
     id?: string;
@@ -119,12 +133,23 @@ export interface NexoContextValue {
     category: ShoppingCategory;
     note?: string;
     inCart?: boolean;
+    store?: string;
+    urgency?: ShoppingUrgency;
+    isBulkRestock?: boolean;
   }) => void;
   updateShoppingItem: (id: string, patch: Partial<Omit<ShoppingItem, 'id'>>) => void;
   deleteShoppingItem: (id: string) => void;
+  updateFinancePrefs: (patch: Partial<FinancePreferences>) => void;
   addExpense: (input: Omit<Expense, 'id' | 'createdAt'>) => void;
+  addExpensesBatch: (items: Omit<Expense, 'id' | 'createdAt'>[]) => void;
   updateExpense: (id: string, patch: Partial<Omit<Expense, 'id'>>) => void;
   deleteExpense: (id: string) => void;
+  addRecurringExpense: (input: Omit<RecurringExpense, 'id'>) => void;
+  updateRecurringExpense: (id: string, patch: Partial<Omit<RecurringExpense, 'id'>>) => void;
+  deleteRecurringExpense: (id: string) => void;
+  confirmRecurringExpense: (id: string) => void;
+  addContribution: (input: Omit<HouseholdContribution, 'id' | 'createdAt'>) => void;
+  deleteContribution: (id: string) => void;
   addImportantDate: (input: Omit<ImportantDate, 'id'>) => void;
   updateImportantDate: (id: string, patch: Partial<Omit<ImportantDate, 'id'>>) => void;
   deleteImportantDate: (id: string) => void;
@@ -136,9 +161,16 @@ export interface NexoContextValue {
     mapsUrl?: string;
     extraUrl?: string;
     budget?: string;
+    placeName?: string;
+    placeZone?: string;
+    placeCategory?: string;
+    placeNote?: string;
   }) => void;
   updateBucketItem: (id: string, patch: Partial<Omit<BucketItem, 'id'>>) => void;
   deleteBucketItem: (id: string) => void;
+  restoreBucketItem: (item: BucketItem) => void;
+  duplicateBucketItem: (id: string) => BucketItem | null;
+  reorderBucketItems: (orderedIds: string[]) => void;
   voteMatchIdea: (id: string, vote: 'like' | 'pass') => { matched: boolean; idea?: MatchIdea };
   resetMatchVote: (id: string) => void;
   saveMatchToBucket: (idea: MatchIdea) => void;

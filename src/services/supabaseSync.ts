@@ -7,6 +7,8 @@ import type {
   CycleSymptomId,
   Expense,
   ExpenseCategory,
+  FinancePreferences,
+  HouseholdContribution,
   HouseholdMember,
   ImportantDate,
   Locale,
@@ -17,8 +19,11 @@ import type {
   NotificationPreferences,
   QuestionAnswer,
   QuestionCategory,
+  RecurrenceFrequency,
+  RecurringExpense,
   ShoppingCategory,
   ShoppingItem,
+  ShoppingUrgency,
   SplitType,
   UserFavorites,
   UserId,
@@ -33,7 +38,7 @@ import {
 import { supabase } from './supabaseClient';
 
 // ---------------------------------------------------------------------------
-// Tipos de filas PostgreSQL (espejo de supabase/migrations/001_nexo_schema.sql)
+// Tipos de filas PostgreSQL (espejo de supabase/migrations/001..004)
 // ---------------------------------------------------------------------------
 export interface HouseholdRow {
   id: string;
@@ -47,6 +52,8 @@ export interface HouseholdRow {
   has_pets: boolean;
   has_kids: boolean;
   household_configured: boolean;
+  custom_stores?: string[] | null;
+  finance_prefs?: Partial<FinancePreferences> | null;
 }
 
 export interface HouseholdMemberRow {
@@ -105,6 +112,13 @@ export interface ShoppingItemRow {
   in_cart: boolean;
   added_by: UserId;
   updated_at: string;
+  store?: string | null;
+  urgency?: ShoppingUrgency | null;
+  is_bulk_restock?: boolean | null;
+  buy_count?: number | null;
+  last_bought_at?: string | null;
+  avg_interval_days?: number | string | null;
+  buy_history?: string[] | null;
 }
 
 export interface ExpenseRow {
@@ -118,6 +132,37 @@ export interface ExpenseRow {
   split_percent_a: number;
   expense_date: string;
   is_settlement: boolean;
+  note: string | null;
+  created_at: string;
+  merchant?: string | null;
+  is_costco?: boolean | null;
+  prorate_months?: number | null;
+}
+
+export interface RecurringExpenseRow {
+  household_id: string;
+  client_id: string;
+  title: string;
+  amount: number | string;
+  category: ExpenseCategory;
+  paid_by: UserId;
+  split_type: SplitType;
+  split_percent_a: number;
+  frequency: RecurrenceFrequency;
+  next_due_date: string;
+  active: boolean;
+  is_costco: boolean;
+  prorate_months: number;
+  note: string | null;
+  last_confirmed_at: string | null;
+}
+
+export interface ContributionRow {
+  household_id: string;
+  client_id: string;
+  user_slot: UserId;
+  amount: number | string;
+  contribution_date: string;
   note: string | null;
   created_at: string;
 }
@@ -205,6 +250,11 @@ export interface BucketItemRow {
   maps_url: string | null;
   extra_url: string | null;
   budget: string | null;
+  sort_order?: number | null;
+  place_name?: string | null;
+  place_zone?: string | null;
+  place_category?: string | null;
+  place_note?: string | null;
   created_by: UserId;
   created_at: string;
 }
@@ -230,6 +280,8 @@ export interface CloudBundle {
   careTasks: CareTaskRow[];
   shoppingItems: ShoppingItemRow[];
   expenses: ExpenseRow[];
+  recurringExpenses: RecurringExpenseRow[];
+  contributions: ContributionRow[];
   moods: MoodRow[];
   questionAnswers: QuestionAnswerRow[];
   cycleConfig: CycleConfigRow | null;
@@ -370,6 +422,13 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     inCart: s.in_cart,
     addedBy: s.added_by,
     updatedAt: s.updated_at,
+    store: s.store ?? undefined,
+    urgency: s.urgency === 'alta' ? 'alta' : 'normal',
+    isBulkRestock: Boolean(s.is_bulk_restock),
+    buyCount: typeof s.buy_count === 'number' ? s.buy_count : 0,
+    lastBoughtAt: s.last_bought_at ?? undefined,
+    avgIntervalDays: s.avg_interval_days != null ? Number(s.avg_interval_days) : undefined,
+    buyHistory: Array.isArray(s.buy_history) ? s.buy_history : undefined,
   }));
 
   const expenses: Expense[] = bundle.expenses.map((e) => ({
@@ -384,6 +443,35 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     createdAt: e.created_at,
     isSettlement: e.is_settlement,
     note: e.note ?? undefined,
+    merchant: e.merchant ?? undefined,
+    isCostco: Boolean(e.is_costco),
+    prorateMonths: typeof e.prorate_months === 'number' ? e.prorate_months : 1,
+  }));
+
+  const recurringExpenses: RecurringExpense[] = bundle.recurringExpenses.map((r) => ({
+    id: r.client_id,
+    title: r.title,
+    amount: Number(r.amount),
+    category: r.category,
+    paidBy: r.paid_by,
+    splitType: r.split_type,
+    splitPercentA: Number(r.split_percent_a),
+    frequency: r.frequency,
+    nextDueDate: r.next_due_date,
+    active: Boolean(r.active),
+    isCostco: Boolean(r.is_costco),
+    prorateMonths: typeof r.prorate_months === 'number' ? r.prorate_months : 1,
+    note: r.note ?? undefined,
+    lastConfirmedAt: r.last_confirmed_at ?? undefined,
+  }));
+
+  const contributions: HouseholdContribution[] = bundle.contributions.map((c) => ({
+    id: c.client_id,
+    userId: c.user_slot,
+    amount: Number(c.amount),
+    date: c.contribution_date,
+    note: c.note ?? undefined,
+    createdAt: c.created_at,
   }));
 
   const moodNow = new Date().toISOString();
@@ -472,6 +560,11 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     mapsUrl: b.maps_url ?? undefined,
     extraUrl: b.extra_url ?? undefined,
     budget: b.budget ?? undefined,
+    sortOrder: typeof b.sort_order === 'number' ? b.sort_order : 0,
+    placeName: b.place_name ?? undefined,
+    placeZone: b.place_zone ?? undefined,
+    placeCategory: b.place_category ?? undefined,
+    placeNote: b.place_note ?? undefined,
     createdBy: b.created_by,
     createdAt: b.created_at,
   }));
@@ -498,8 +591,22 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     lastQuestionPromptByUser[mySlot] = member.last_question_prompt_date;
   }
 
+  const rawFin = household.finance_prefs;
+  const finance: FinancePreferences = {
+    discreetMode: Boolean(rawFin?.discreetMode),
+    prorateCostco: Boolean(rawFin?.prorateCostco),
+    categoryBudgets: {
+      supermercado: 450,
+      alquiler: 950,
+      suministros: 150,
+      ocio: 200,
+      otros: 120,
+      ...(rawFin?.categoryBudgets ?? {}),
+    },
+  };
+
   return {
-    version: 6,
+    version: 7,
     activeUserId: mySlot,
     auth: {
       isAuthenticated: true,
@@ -534,6 +641,8 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     },
     shopping,
     expenses,
+    recurringExpenses,
+    contributions,
     importantDates,
     bucketList,
     matchIdeas,
@@ -541,6 +650,8 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
       locale: member.locale || 'es-VE',
       darkMode: Boolean(member.dark_mode),
       defaultSplitPercentA: Number(household.default_split_percent_a ?? 50),
+      customStores: Array.isArray(household.custom_stores) ? household.custom_stores : [],
+      finance,
       currency: {
         code: household.currency_code || 'EUR',
         symbol: household.currency_symbol || '€',
@@ -677,6 +788,8 @@ export async function fetchCloudState(
     careRes,
     shopRes,
     expRes,
+    recRes,
+    ctrRes,
     moodRes,
     qaRes,
     ccRes,
@@ -695,6 +808,8 @@ export async function fetchCloudState(
     supabase.from('care_tasks').select('*').eq('household_id', householdId),
     supabase.from('shopping_items').select('*').eq('household_id', householdId).order('updated_at', { ascending: false }),
     supabase.from('expenses').select('*').eq('household_id', householdId).order('expense_date', { ascending: false }),
+    supabase.from('recurring_expenses').select('*').eq('household_id', householdId).order('next_due_date', { ascending: true }),
+    supabase.from('household_contributions').select('*').eq('household_id', householdId).order('contribution_date', { ascending: false }),
     supabase.from('moods').select('*').eq('household_id', householdId),
     supabase.from('question_answers').select('*').eq('household_id', householdId),
     supabase.from('cycle_configs').select('*').eq('household_id', householdId).maybeSingle(),
@@ -703,7 +818,7 @@ export async function fetchCloudState(
     supabase.from('cycle_day_symptoms').select('*').eq('household_id', householdId),
     supabase.from('cycle_day_notes').select('*').eq('household_id', householdId),
     supabase.from('important_dates').select('*').eq('household_id', householdId).order('event_date', { ascending: true }),
-    supabase.from('bucket_items').select('*').eq('household_id', householdId).order('created_at', { ascending: false }),
+    supabase.from('bucket_items').select('*').eq('household_id', householdId).order('sort_order', { ascending: true }),
     supabase.from('match_ideas').select('*').eq('household_id', householdId).order('created_at', { ascending: false }),
   ]);
 
@@ -718,6 +833,8 @@ export async function fetchCloudState(
     careTasks: (careRes.data ?? []) as CareTaskRow[],
     shoppingItems: (shopRes.data ?? []) as ShoppingItemRow[],
     expenses: (expRes.data ?? []) as ExpenseRow[],
+    recurringExpenses: (recRes.data ?? []) as RecurringExpenseRow[],
+    contributions: (ctrRes.data ?? []) as ContributionRow[],
     moods: (moodRes.data ?? []) as MoodRow[],
     questionAnswers: (qaRes.data ?? []) as QuestionAnswerRow[],
     cycleConfig: (ccRes.data ?? null) as CycleConfigRow | null,
@@ -859,6 +976,38 @@ export async function executeSyncOp(
       err = error;
       break;
     }
+    case 'UPSERT_RECURRING_EXPENSE': {
+      const { error } = await supabase
+        .from('recurring_expenses')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,client_id' });
+      err = error;
+      break;
+    }
+    case 'DELETE_RECURRING_EXPENSE': {
+      const { error } = await supabase
+        .from('recurring_expenses')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('client_id', String(payload.client_id));
+      err = error;
+      break;
+    }
+    case 'UPSERT_CONTRIBUTION': {
+      const { error } = await supabase
+        .from('household_contributions')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,client_id' });
+      err = error;
+      break;
+    }
+    case 'DELETE_CONTRIBUTION': {
+      const { error } = await supabase
+        .from('household_contributions')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('client_id', String(payload.client_id));
+      err = error;
+      break;
+    }
     case 'UPSERT_IMPORTANT_DATE': {
       const { error } = await supabase
         .from('important_dates')
@@ -991,6 +1140,8 @@ const REALTIME_TABLES = [
   'care_tasks',
   'shopping_items',
   'expenses',
+  'recurring_expenses',
+  'household_contributions',
   'moods',
   'question_answers',
   'cycle_configs',
@@ -1054,7 +1205,7 @@ export async function migrateLocalStateToCloud(
   let count = 0;
 
   try {
-    // 1. Ajustes del hogar (moneda, reparto, mascotas/bebés)
+    // 1. Ajustes del hogar (moneda, reparto, mascotas/bebés, comercios y finanzas)
     await supabase
       .from('households')
       .update({
@@ -1065,6 +1216,8 @@ export async function migrateLocalStateToCloud(
         has_pets: localState.household.hasPets,
         has_kids: localState.household.hasKids,
         household_configured: localState.household.configured,
+        custom_stores: localState.settings.customStores ?? [],
+        finance_prefs: localState.settings.finance,
       })
       .eq('id', householdId);
 
@@ -1139,6 +1292,13 @@ export async function migrateLocalStateToCloud(
         note: s.note,
         in_cart: s.inCart,
         added_by: s.addedBy,
+        store: s.store ?? null,
+        urgency: s.urgency ?? 'normal',
+        is_bulk_restock: Boolean(s.isBulkRestock),
+        buy_count: s.buyCount ?? 0,
+        last_bought_at: s.lastBoughtAt ?? null,
+        avg_interval_days: s.avgIntervalDays ?? null,
+        buy_history: s.buyHistory ?? [],
       }));
       const { error } = await supabase
         .from('shopping_items')
@@ -1161,8 +1321,53 @@ export async function migrateLocalStateToCloud(
         expense_date: e.date,
         is_settlement: Boolean(e.isSettlement),
         note: e.note ?? null,
+        merchant: e.merchant ?? null,
+        is_costco: Boolean(e.isCostco),
+        prorate_months: Math.max(1, Math.min(12, Math.round(e.prorateMonths ?? 1))),
       }));
       const { error } = await supabase.from('expenses').upsert(rows, { onConflict: 'household_id,client_id' });
+      if (error) throw error;
+      count += rows.length;
+    }
+
+    // 6b. Recurrentes y aportaciones
+    if (localState.recurringExpenses.length > 0) {
+      const rows = localState.recurringExpenses.map((r) => ({
+        household_id: householdId,
+        client_id: r.id,
+        title: r.title,
+        amount: r.amount,
+        category: r.category,
+        paid_by: r.paidBy,
+        split_type: r.splitType,
+        split_percent_a: r.splitPercentA,
+        frequency: r.frequency,
+        next_due_date: r.nextDueDate,
+        active: r.active,
+        is_costco: Boolean(r.isCostco),
+        prorate_months: Math.max(1, Math.min(12, Math.round(r.prorateMonths ?? 1))),
+        note: r.note ?? null,
+        last_confirmed_at: r.lastConfirmedAt ?? null,
+      }));
+      const { error } = await supabase
+        .from('recurring_expenses')
+        .upsert(rows, { onConflict: 'household_id,client_id' });
+      if (error) throw error;
+      count += rows.length;
+    }
+
+    if (localState.contributions.length > 0) {
+      const rows = localState.contributions.map((c) => ({
+        household_id: householdId,
+        client_id: c.id,
+        user_slot: c.userId,
+        amount: c.amount,
+        contribution_date: c.date,
+        note: c.note ?? null,
+      }));
+      const { error } = await supabase
+        .from('household_contributions')
+        .upsert(rows, { onConflict: 'household_id,client_id' });
       if (error) throw error;
       count += rows.length;
     }
@@ -1201,10 +1406,15 @@ export async function migrateLocalStateToCloud(
         completed: b.completed,
         completed_at: b.completedAt ?? null,
         memory_note: b.memoryNote ?? null,
-        location: b.location ?? null,
+        location: b.location ?? b.placeName ?? null,
         maps_url: b.mapsUrl ?? null,
         extra_url: b.extraUrl ?? null,
         budget: b.budget ?? null,
+        sort_order: b.sortOrder ?? 0,
+        place_name: b.placeName ?? null,
+        place_zone: b.placeZone ?? null,
+        place_category: b.placeCategory ?? null,
+        place_note: b.placeNote ?? null,
         created_by: b.createdBy,
       }));
       const { error } = await supabase

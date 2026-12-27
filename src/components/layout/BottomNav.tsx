@@ -26,7 +26,7 @@ export function BottomNav({ activeTab, onChange, cartCount }: BottomNavProps) {
   return (
     <nav
       aria-label="Navegación principal"
-      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] sm:max-w-[700px] lg:max-w-[880px] z-30 safe-pb safe-px bg-white/95 dark:bg-night-surface/95 backdrop-blur-md border-t border-line dark:border-night-line"
+      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] sm:max-w-[700px] lg:max-w-[880px] z-30 safe-pb safe-px nexo-glass-bar border-t"
     >
       <div className="grid grid-cols-4 px-2 pt-2">
         {NAV_ITEMS.map(({ id, Icon }) => {

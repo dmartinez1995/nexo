@@ -15,10 +15,10 @@ export function ToastHost() {
       {toasts.map((toast) => {
         const toneClass =
           toast.tone === 'success'
-            ? 'bg-sage text-white border-sage'
+            ? 'bg-sage/92 text-white border-sage/60 backdrop-blur-md'
             : toast.tone === 'accent'
-            ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink border-transparent'
-            : 'bg-white dark:bg-night-elevated text-ink dark:text-[#F4EFEA] border-line dark:border-night-line';
+            ? 'bg-ink/90 dark:bg-[#F4EFEA]/92 text-white dark:text-ink border-transparent backdrop-blur-md'
+            : 'nexo-glass-modal text-ink dark:text-night-ink';
 
         return (
           <div
@@ -32,6 +32,22 @@ export function ToastHost() {
                 <span className="text-[15px] leading-none shrink-0">{toast.emoji}</span>
               ))}
             <span className="flex-1 leading-snug">{toast.text}</span>
+            {toast.actionLabel && toast.onAction && (
+              <button
+                type="button"
+                onClick={() => {
+                  toast.onAction?.();
+                  dismissToast(toast.id);
+                }}
+                className={`px-2.5 py-1 rounded-xl text-[11.5px] font-extrabold shrink-0 nexo-tactile ${
+                  toast.tone === 'success' || toast.tone === 'accent'
+                    ? 'bg-white/22 hover:bg-white/30 text-current'
+                    : 'bg-terracotta-soft dark:bg-terracotta/25 text-terracotta dark:text-terracotta-light'
+                }`}
+              >
+                {toast.actionLabel}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => dismissToast(toast.id)}

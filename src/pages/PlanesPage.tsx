@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
 import {
+  ArrowDown,
+  ArrowUp,
   CalendarPlus,
   Check,
+  Copy,
   Download,
   ExternalLink,
   Link2,
@@ -24,11 +27,23 @@ import type {
 import { buildGoogleCalendarUrl, downloadICSFile } from '../utils/calendar';
 import { checkDateCycleOverlap, predictNextCycles } from '../utils/cycle';
 import { formatFullDateEs, formatLocalISO, getCountdownDays } from '../utils/dates';
+import { buildPlaceShareText, cleanMapsUrl, copyToClipboard } from '../utils/maps';
 import { getShortName } from '../utils/names';
 import { ConfettiBurst } from '../components/ui/ConfettiBurst';
 import { FilterPillBar } from '../components/ui/FilterPillBar';
 import { Modal } from '../components/ui/Modal';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
+
+const PLACE_CATEGORY_CHIPS = [
+  'Restaurante',
+  'Cafetería',
+  'Bar / Copas',
+  'Mirador',
+  'Naturaleza',
+  'Museo / Cultura',
+  'Tienda / Mercado',
+  'Plan en casa',
+];
 
 const DATE_TYPES: Record<ImportantDate['type'], { label: string; emoji: string }> = {
   aniversario: { label: 'Aniversario', emoji: '💛' },
@@ -52,13 +67,7 @@ const BUCKET_KEYS = Object.keys(BUCKET_EMOJIS) as BucketCategory[];
 const DATE_TYPE_KEYS = Object.keys(DATE_TYPES) as ImportantDate['type'][];
 
 function resolveMapsUrl(location?: string, mapsUrl?: string): string | null {
-  const cleanUrl = mapsUrl?.trim();
-  if (cleanUrl && /^https?:\/\//i.test(cleanUrl)) return cleanUrl;
-  const cleanLoc = location?.trim();
-  if (cleanLoc) {
-    return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(cleanLoc)}`;
-  }
-  return null;
+  return cleanMapsUrl(mapsUrl, location);
 }
 
 function resolveSafeUrl(raw?: string): string | null {
@@ -79,6 +88,8 @@ export function PlanesPage() {
     addBucketItem,
     updateBucketItem,
     deleteBucketItem,
+    duplicateBucketItem,
+    reorderBucketItems,
     pushToast,
   } = useNexo();
 
@@ -109,7 +120,10 @@ export function PlanesPage() {
   const [bucketTitle, setBucketTitle] = useState('');
   const [bucketCategory, setBucketCategory] = useState<BucketCategory>('restaurantes');
   const [bucketEmoji, setBucketEmoji] = useState('🍜');
-  const [bucketLocation, setBucketLocation] = useState('');
+  const [bucketPlaceName, setBucketPlaceName] = useState('');
+  const [bucketPlaceZone, setBucketPlaceZone] = useState('');
+  const [bucketPlaceCategory, setBucketPlaceCategory] = useState('');
+  const [bucketPlaceNote, setBucketPlaceNote] = useState('');
   const [bucketMapsUrl, setBucketMapsUrl] = useState('');
   const [bucketExtraUrl, setBucketExtraUrl] = useState('');
   const [bucketBudget, setBucketBudget] = useState('');
@@ -139,12 +153,19 @@ export function PlanesPage() {
   }, [cyclePredictions, state.importantDates, state.settings.cycle]);
 
   const filteredBucket = useMemo(() => {
-    return state.bucketList.filter((item) => {
-      if (bucketStatus === 'pending' && item.completed) return false;
-      if (bucketStatus === 'completed' && !item.completed) return false;
-      if (bucketFilter !== 'all' && item.category !== bucketFilter) return false;
-      return true;
-    });
+    return state.bucketList
+      .filter((item) => {
+        if (bucketStatus === 'pending' && item.completed) return false;
+        if (bucketStatus === 'completed' && !item.completed) return false;
+        if (bucketFilter !== 'all' && item.category !== bucketFilter) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const oa = a.sortOrder ?? 0;
+        const ob = b.sortOrder ?? 0;
+        if (oa !== ob) return oa - ob;
+        return b.createdAt.localeCompare(a.createdAt);
+      });
   }, [bucketFilter, bucketStatus, state.bucketList]);
 
   const pendingBucketCount = state.bucketList.filter((b) => !b.completed).length;
@@ -215,7 +236,10 @@ export function PlanesPage() {
     setBucketTitle('');
     setBucketCategory('restaurantes');
     setBucketEmoji(BUCKET_EMOJIS.restaurantes);
-    setBucketLocation('');
+    setBucketPlaceName('');
+    setBucketPlaceZone('');
+    setBucketPlaceCategory('');
+    setBucketPlaceNote('');
     setBucketMapsUrl('');
     setBucketExtraUrl('');
     setBucketBudget('');
@@ -227,7 +251,10 @@ export function PlanesPage() {
     setBucketTitle(item.title);
     setBucketCategory(item.category);
     setBucketEmoji(item.emoji);
-    setBucketLocation(item.location ?? '');
+    setBucketPlaceName(item.placeName ?? item.location ?? '');
+    setBucketPlaceZone(item.placeZone ?? '');
+    setBucketPlaceCategory(item.placeCategory ?? '');
+    setBucketPlaceNote(item.placeNote ?? '');
     setBucketMapsUrl(item.mapsUrl ?? '');
     setBucketExtraUrl(item.extraUrl ?? '');
     setBucketBudget(item.budget ?? '');
@@ -237,9 +264,16 @@ export function PlanesPage() {
   const handleSaveBucket = (e: React.FormEvent) => {
     e.preventDefault();
     if (!bucketTitle.trim()) return;
+    const cleanedMaps = bucketMapsUrl.trim()
+      ? cleanMapsUrl(bucketMapsUrl.trim()) ?? bucketMapsUrl.trim()
+      : undefined;
     const extras = {
-      location: bucketLocation.trim() || undefined,
-      mapsUrl: bucketMapsUrl.trim() || undefined,
+      location: bucketPlaceName.trim() || undefined,
+      placeName: bucketPlaceName.trim() || undefined,
+      placeZone: bucketPlaceZone.trim() || undefined,
+      placeCategory: bucketPlaceCategory.trim() || undefined,
+      placeNote: bucketPlaceNote.trim() || undefined,
+      mapsUrl: cleanedMaps,
       extraUrl: bucketExtraUrl.trim() || undefined,
       budget: bucketBudget.trim() || undefined,
     };
@@ -260,6 +294,58 @@ export function PlanesPage() {
       });
     }
     setBucketModalOpen(false);
+  };
+
+  const handleQuickToggleDone = (item: BucketItem) => {
+    const wasCompleted = item.completed;
+    const prevDate = item.completedAt;
+    if (wasCompleted) {
+      updateBucketItem(item.id, { completed: false });
+      pushToast(isEn ? 'Moved back to pending' : 'Vuelto a pendientes', {
+        emoji: '↩️',
+        tone: 'neutral',
+        actionLabel: isEn ? 'Undo' : 'Deshacer',
+        onAction: () => updateBucketItem(item.id, { completed: true, completedAt: prevDate }),
+      });
+    } else {
+      const today = formatLocalISO(new Date());
+      updateBucketItem(item.id, { completed: true, completedAt: today });
+      triggerCelebration();
+      pushToast(isEn ? 'Marked as done!' : '¡Plan completado!', {
+        emoji: '🎉',
+        tone: 'success',
+        actionLabel: isEn ? 'Undo' : 'Deshacer',
+        onAction: () => updateBucketItem(item.id, { completed: false }),
+      });
+    }
+  };
+
+  const handleMoveBucket = (itemId: string, dir: -1 | 1) => {
+    const idx = filteredBucket.findIndex((b) => b.id === itemId);
+    const swapIdx = idx + dir;
+    if (idx < 0 || swapIdx < 0 || swapIdx >= filteredBucket.length) return;
+    const nextFiltered = filteredBucket.map((b) => b.id);
+    [nextFiltered[idx], nextFiltered[swapIdx]] = [nextFiltered[swapIdx], nextFiltered[idx]];
+    const visibleSet = new Set(nextFiltered);
+    const others = state.bucketList
+      .filter((b) => !visibleSet.has(b.id))
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+      .map((b) => b.id);
+    reorderBucketItems([...nextFiltered, ...others]);
+  };
+
+  const handleCopyPlace = async (item: BucketItem) => {
+    const ok = await copyToClipboard(buildPlaceShareText(item));
+    pushToast(
+      ok
+        ? isEn
+          ? 'Place copied!'
+          : 'Datos del lugar copiados'
+        : isEn
+        ? 'Could not copy'
+        : 'No se pudo copiar',
+      { emoji: ok ? '📋' : 'ℹ️', tone: ok ? 'success' : 'neutral' }
+    );
   };
 
   const openCompleteModal = (item: BucketItem) => {
@@ -529,114 +615,229 @@ export function PlanesPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {filteredBucket.map((item) => {
+              {filteredBucket.map((item, idx) => {
                 const author = state.users[item.createdBy];
-                const mapsHref = resolveMapsUrl(item.location, item.mapsUrl);
+                const placeLabel = item.placeName?.trim() || item.location?.trim();
+                const mapsHref = cleanMapsUrl(item.mapsUrl, placeLabel, item.placeZone);
                 const extraHref = resolveSafeUrl(item.extraUrl);
+                const hasPlaceDetails = Boolean(
+                  placeLabel || item.placeZone || item.placeCategory || item.placeNote || mapsHref
+                );
+
                 return (
                   <div
                     key={item.id}
-                    className="rounded-2xl bg-white dark:bg-night-surface border border-line/85 dark:border-night-line hover:border-terracotta/35 p-3.5 flex items-start gap-3 transition-colors animate-nexo-pop"
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        item.completed
-                          ? updateBucketItem(item.id, { completed: false })
-                          : openCompleteModal(item)
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => openEditBucket(item)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        openEditBucket(item);
                       }
-                      aria-label={item.completed ? 'Undo' : 'Complete'}
-                      className={`mt-0.5 w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 transition-all active:scale-90 ${
-                        item.completed
-                          ? 'bg-sage border-sage text-white'
-                          : 'border-line dark:border-night-line text-transparent hover:border-sage'
-                      }`}
-                    >
-                      {item.completed ? <RotateCcw className="w-3.5 h-3.5" /> : <Check className="w-4 h-4" />}
-                    </button>
+                    }}
+                    className="rounded-[22px] bg-white/92 dark:bg-night-surface/92 border border-line/85 dark:border-night-line hover:border-terracotta/45 p-3.5 space-y-2.5 transition-all cursor-pointer animate-nexo-pop"
+                  >
+                    <div className="flex items-start gap-3">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleQuickToggleDone(item);
+                        }}
+                        aria-label={item.completed ? 'Deshacer completado' : 'Marcar como hecho'}
+                        className={`mt-0.5 w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 nexo-tactile ${
+                          item.completed
+                            ? 'bg-sage border-sage text-white'
+                            : 'border-line dark:border-night-line text-transparent hover:border-sage'
+                        }`}
+                      >
+                        {item.completed ? <RotateCcw className="w-3.5 h-3.5" /> : <Check className="w-4 h-4" />}
+                      </button>
 
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-start gap-1.5">
-                        <span className="text-[16px] leading-snug shrink-0">{item.emoji}</span>
-                        <p
-                          className={`text-[13.5px] font-bold leading-snug ${
-                            item.completed
-                              ? 'text-ink-soft dark:text-night-muted line-through'
-                              : 'text-ink dark:text-night-ink'
-                          }`}
-                        >
-                          {item.title}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-night-muted">
-                          {t.bucketCategories[item.category]}
-                        </span>
-                        <span className="text-[10.5px] text-ink-soft dark:text-night-muted">
-                          {t.planes.byPrefix} {getShortName(author.name)}
-                        </span>
-                        {item.budget && (
-                          <span className="text-[10.5px] font-semibold text-[#9E6B18] dark:text-[#F2C97D]">
-                            · {item.budget}
-                          </span>
-                        )}
-                        {item.completedAt && item.completed && (
-                          <span className="text-[10.5px] font-semibold text-sage dark:text-[#9FD0C1]">
-                            · {formatFullDateEs(item.completedAt)}
-                          </span>
-                        )}
-                      </div>
-
-                      {(mapsHref || extraHref) && (
-                        <div className="flex flex-wrap gap-1.5 mt-2">
-                          {mapsHref && (
-                            <a
-                              href={mapsHref}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-sky-soft dark:bg-sky/20 text-sky text-[10.5px] font-bold"
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-start gap-1.5 min-w-0">
+                            <span className="text-[16px] leading-snug shrink-0">{item.emoji}</span>
+                            <p
+                              className={`text-[13.5px] font-bold leading-snug ${
+                                item.completed
+                                  ? 'text-ink-soft dark:text-night-muted line-through'
+                                  : 'text-ink dark:text-night-ink'
+                              }`}
                             >
-                              <MapPin className="w-3 h-3" /> {item.location || 'Maps'}
-                            </a>
+                              {item.title}
+                            </p>
+                          </div>
+                          <span className="text-[10px] font-semibold text-ink-soft/75 dark:text-night-muted shrink-0">
+                            {isEn ? 'Edit' : 'Editar'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
+                          <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-night-muted">
+                            {t.bucketCategories[item.category]}
+                          </span>
+                          <span className="text-[10.5px] text-ink-soft dark:text-night-muted">
+                            {t.planes.byPrefix} {getShortName(author.name)}
+                          </span>
+                          {item.budget && (
+                            <span className="text-[10.5px] font-semibold text-amber dark:text-amber-light">
+                              · {item.budget}
+                            </span>
                           )}
-                          {extraHref && (
+                          {item.completedAt && item.completed && (
+                            <span className="text-[10.5px] font-semibold text-sage dark:text-sage-light">
+                              · {formatFullDateEs(item.completedAt)}
+                            </span>
+                          )}
+                        </div>
+
+                        {/* Bloque estructurado de lugar / Google Maps */}
+                        {hasPlaceDetails && (
+                          <div className="mt-2 rounded-xl bg-cream/85 dark:bg-night-elevated/75 border border-line/65 dark:border-night-line px-2.5 py-2 space-y-1">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="min-w-0">
+                                {placeLabel && (
+                                  <p className="text-[11.5px] font-bold text-ink dark:text-night-ink truncate flex items-center gap-1">
+                                    <MapPin className="w-3 h-3 text-sky dark:text-sky-light shrink-0" />
+                                    <span className="truncate">{placeLabel}</span>
+                                  </p>
+                                )}
+                                {(item.placeZone || item.placeCategory) && (
+                                  <p className="text-[10.5px] text-ink-soft dark:text-night-muted truncate">
+                                    {[item.placeCategory, item.placeZone].filter(Boolean).join(' · ')}
+                                  </p>
+                                )}
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {mapsHref && (
+                                  <a
+                                    href={mapsHref}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    onClick={(e) => e.stopPropagation()}
+                                    className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-soft dark:bg-sky/20 text-sky dark:text-sky-light text-[10px] font-bold nexo-tactile"
+                                  >
+                                    <ExternalLink className="w-2.5 h-2.5" /> Maps
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void handleCopyPlace(item);
+                                  }}
+                                  aria-label={isEn ? 'Copy place details' : 'Copiar lugar'}
+                                  className="inline-flex items-center gap-1 px-2 py-1 rounded-lg nexo-glass-chip border text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink text-[10px] font-bold nexo-tactile"
+                                >
+                                  <Copy className="w-2.5 h-2.5" /> {isEn ? 'Copy' : 'Copiar'}
+                                </button>
+                              </div>
+                            </div>
+                            {item.placeNote && (
+                              <p className="text-[10.5px] text-ink-soft dark:text-night-muted leading-snug">
+                                {item.placeNote}
+                              </p>
+                            )}
+                          </div>
+                        )}
+
+                        {extraHref && (
+                          <div className="mt-1.5">
                             <a
                               href={extraHref}
                               target="_blank"
                               rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] text-[10.5px] font-bold"
+                              onClick={(e) => e.stopPropagation()}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-cream-deep dark:bg-night-elevated text-ink dark:text-night-ink text-[10.5px] font-bold"
                             >
-                              <Link2 className="w-3 h-3" /> Link
+                              <Link2 className="w-3 h-3" /> {isEn ? 'Extra link' : 'Enlace extra'}
                             </a>
-                          )}
-                        </div>
-                      )}
+                          </div>
+                        )}
 
-                      {item.completed && item.memoryNote && (
-                        <p className="mt-2 text-[12px] italic text-ink/85 dark:text-[#DDD3C9] bg-sage-soft/60 dark:bg-sage/15 rounded-xl px-3 py-2 leading-relaxed">
-                          “{item.memoryNote}”
-                        </p>
-                      )}
+                        {item.completed && item.memoryNote && (
+                          <p className="mt-2 text-[12px] italic text-ink/85 dark:text-[#DDD3C9] bg-sage-soft/60 dark:bg-sage/15 rounded-xl px-3 py-2 leading-relaxed">
+                            “{item.memoryNote}”
+                          </p>
+                        )}
+                      </div>
                     </div>
 
-                    <div className="flex flex-col gap-1 shrink-0">
-                      <button
-                        type="button"
-                        onClick={() => openEditBucket(item)}
-                        aria-label={t.common.edit}
-                        className="p-1.5 rounded-lg text-ink-soft hover:text-ink dark:hover:text-white"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => deleteBucketItem(item.id)}
-                        aria-label={t.common.delete}
-                        className="p-1.5 rounded-lg text-ink-soft hover:text-rose"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    {/* Barra de acciones rápidas translúcida */}
+                    <div
+                      className="flex items-center justify-between gap-1.5 pt-2 border-t border-line/50 dark:border-night-line/60 flex-wrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => handleQuickToggleDone(item)}
+                          className={`h-7 px-2.5 rounded-lg text-[10.5px] font-bold inline-flex items-center gap-1 nexo-tactile ${
+                            item.completed
+                              ? 'nexo-glass-chip border text-ink-soft dark:text-night-muted'
+                              : 'bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light'
+                          }`}
+                        >
+                          {item.completed ? (
+                            <>
+                              <RotateCcw className="w-3 h-3" /> {isEn ? 'Undo' : 'Deshacer'}
+                            </>
+                          ) : (
+                            <>
+                              <Check className="w-3 h-3" /> {isEn ? 'Done' : 'Hecho'}
+                            </>
+                          )}
+                        </button>
+                        {!item.completed && (
+                          <button
+                            type="button"
+                            onClick={() => openCompleteModal(item)}
+                            className="h-7 px-2 rounded-lg nexo-glass-chip border text-[10.5px] font-semibold text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink nexo-tactile"
+                          >
+                            {isEn ? 'Memory' : '+ Recuerdo'}
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() => handleMoveBucket(item.id, -1)}
+                          aria-label={isEn ? 'Move up' : 'Subir'}
+                          className="w-7 h-7 rounded-lg nexo-glass-chip border flex items-center justify-center text-ink-soft dark:text-night-muted disabled:opacity-35 nexo-tactile"
+                        >
+                          <ArrowUp className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === filteredBucket.length - 1}
+                          onClick={() => handleMoveBucket(item.id, 1)}
+                          aria-label={isEn ? 'Move down' : 'Bajar'}
+                          className="w-7 h-7 rounded-lg nexo-glass-chip border flex items-center justify-center text-ink-soft dark:text-night-muted disabled:opacity-35 nexo-tactile"
+                        >
+                          <ArrowDown className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => duplicateBucketItem(item.id)}
+                          aria-label={isEn ? 'Duplicate plan' : 'Duplicar plan'}
+                          title={isEn ? 'Duplicate' : 'Duplicar'}
+                          className="w-7 h-7 rounded-lg nexo-glass-chip border flex items-center justify-center text-ink-soft dark:text-night-muted hover:text-terracotta dark:hover:text-terracotta-light nexo-tactile"
+                        >
+                          <Copy className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteBucketItem(item.id)}
+                          aria-label={t.common.delete}
+                          className="w-7 h-7 rounded-lg nexo-glass-chip border flex items-center justify-center text-ink-soft dark:text-night-muted hover:text-rose dark:hover:text-rose-light nexo-tactile"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -894,42 +1095,116 @@ export function PlanesPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
+          {/* Bloque estructurado de Lugar y Google Maps */}
+          <div className="rounded-2xl bg-cream-soft/80 dark:bg-night-elevated/70 border border-line/80 dark:border-white/10 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[11.5px] font-bold uppercase tracking-wide text-ink-soft dark:text-night-muted flex items-center gap-1.5">
+                <MapPin className="w-3.5 h-3.5 text-terracotta dark:text-terracotta-light" />
+                {isEn ? 'Place & Google Maps' : 'Lugar y Google Maps'}
+              </p>
+              {bucketMapsUrl.trim() && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cleaned = cleanMapsUrl(bucketMapsUrl.trim(), bucketPlaceName.trim() || undefined);
+                    if (cleaned) {
+                      setBucketMapsUrl(cleaned);
+                      pushToast(
+                        isEn ? 'Link cleaned' : 'Enlace limpiado',
+                        { emoji: '🧹', tone: 'success' }
+                      );
+                    }
+                  }}
+                  className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sage-soft dark:bg-sage/25 text-sage dark:text-sage-light nexo-tactile"
+                >
+                  {isEn ? 'Clean link' : 'Limpiar enlace'}
+                </button>
+              )}
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <input
+                type="text"
+                value={bucketPlaceName}
+                onChange={(e) => setBucketPlaceName(e.target.value)}
+                placeholder={isEn ? 'Place name (e.g. La Mar)' : 'Nombre del lugar (ej: La Mar)'}
+                className="h-10 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink"
+              />
+              <input
+                type="text"
+                value={bucketPlaceZone}
+                onChange={(e) => setBucketPlaceZone(e.target.value)}
+                placeholder={isEn ? 'Area / address' : 'Zona o dirección'}
+                className="h-10 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <input
+                type="text"
+                value={bucketPlaceCategory}
+                onChange={(e) => setBucketPlaceCategory(e.target.value)}
+                placeholder={isEn ? 'Type (e.g. Cafe, Viewpoint)' : 'Categoría del lugar (ej: Cafetería, Mirador)'}
+                className="w-full h-9 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] text-ink dark:text-night-ink"
+              />
+              <div className="flex flex-wrap gap-1.5">
+                {PLACE_CATEGORY_CHIPS.map((chip) => {
+                  const active = bucketPlaceCategory.toLowerCase() === chip.toLowerCase();
+                  return (
+                    <button
+                      key={chip}
+                      type="button"
+                      onClick={() => setBucketPlaceCategory(active ? '' : chip)}
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border nexo-tactile ${
+                        active
+                          ? 'bg-terracotta text-white border-terracotta'
+                          : 'nexo-glass-chip text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink'
+                      }`}
+                    >
+                      {chip}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <input
               type="text"
-              value={bucketLocation}
-              onChange={(e) => setBucketLocation(e.target.value)}
-              placeholder="📍 Lugar (opc.)"
-              className="h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-[#F4EFEA]"
+              value={bucketMapsUrl}
+              onChange={(e) => setBucketMapsUrl(e.target.value)}
+              placeholder={isEn ? 'Google Maps URL (strips tracking)' : 'Enlace de Google Maps (se limpia solo)'}
+              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] text-ink dark:text-night-ink"
             />
+
+            <textarea
+              rows={2}
+              value={bucketPlaceNote}
+              onChange={(e) => setBucketPlaceNote(e.target.value)}
+              placeholder={isEn ? 'Practical note: hours, parking, what to order...' : 'Nota práctica: horarios, qué pedir, parking...'}
+              className="w-full p-2.5 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] text-ink dark:text-night-ink resize-none"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
             <input
               type="text"
               value={bucketBudget}
               onChange={(e) => setBucketBudget(e.target.value)}
-              placeholder="💰 Presupuesto (opc.)"
-              className="h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-[#F4EFEA]"
+              placeholder={isEn ? '💰 Budget (opt.)' : '💰 Presupuesto (opc.)'}
+              className="h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink"
+            />
+            <input
+              type="text"
+              value={bucketExtraUrl}
+              onChange={(e) => setBucketExtraUrl(e.target.value)}
+              placeholder={isEn ? '🔗 Extra link (opt.)' : '🔗 Enlace extra (menú, web...)'}
+              className="h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-night-ink"
             />
           </div>
 
-          <input
-            type="text"
-            value={bucketMapsUrl}
-            onChange={(e) => setBucketMapsUrl(e.target.value)}
-            placeholder="🗺️ Google Maps link (opc.)"
-            className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
-          />
-
-          <input
-            type="text"
-            value={bucketExtraUrl}
-            onChange={(e) => setBucketExtraUrl(e.target.value)}
-            placeholder="🔗 Enlace extra (opc.)"
-            className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
-          />
-
           <button
             type="submit"
-            className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px]"
+            className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px] nexo-tactile"
           >
             {editingBucket ? t.common.save : t.planes.addToBucketBtn}
           </button>

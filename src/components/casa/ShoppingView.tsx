@@ -1,9 +1,24 @@
 import { useMemo, useState } from 'react';
-import { Check, ChevronRight, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
+import {
+  Check,
+  ChevronDown,
+  ChevronRight,
+  Package,
+  Pencil,
+  Plus,
+  Search,
+  Sparkles,
+  Store,
+  Trash2,
+  X,
+  Zap,
+} from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import { DEFAULT_SHOPPING_CATALOG } from '../../data/defaultCatalog';
-import type { ShoppingCategory, ShoppingItem } from '../../types/nexo';
+import { getAllStores, isCostcoStore, resolveStoreMeta } from '../../data/stores';
+import type { ShoppingCategory, ShoppingItem, ShoppingUrgency } from '../../types/nexo';
 import { suggestProductMeta } from '../../utils/shoppingMatcher';
+import { computeShoppingSuggestions } from '../../utils/shoppingSuggestions';
 import { FilterPillBar } from '../ui/FilterPillBar';
 import { IconPicker } from '../ui/IconPicker';
 import { Modal } from '../ui/Modal';
@@ -22,7 +37,6 @@ const CATEGORY_EMOJI: Record<ShoppingCategory, string> = {
 };
 
 const ALL_CATEGORIES = Object.keys(CATEGORY_EMOJI) as ShoppingCategory[];
-const PREVIEW_PER_CATEGORY = 9;
 
 interface DisplayShoppingItem extends ShoppingItem {
   persisted: boolean;
@@ -39,6 +53,7 @@ export function ShoppingView() {
     t,
     locale,
     state,
+    addCustomStore,
     toggleShoppingItem,
     addShoppingItem,
     updateShoppingItem,
@@ -48,25 +63,45 @@ export function ShoppingView() {
 
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ShoppingCategory | 'all'>('all');
-  const [expandAllCatalog, setExpandAllCatalog] = useState(false);
+  const [selectedStore, setSelectedStore] = useState<string>('all');
+  const [onlyUrgent, setOnlyUrgent] = useState(false);
+  const [onlyBulk, setOnlyBulk] = useState(false);
+  // Categorías colapsadas por defecto al abrir Mercado
+  const [expandedCategories, setExpandedCategories] = useState<Record<string, boolean>>({});
+  const [customStoreOpen, setCustomStoreOpen] = useState(false);
+  const [customStoreInput, setCustomStoreInput] = useState('');
 
+  // Modal crear
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newEmoji, setNewEmoji] = useState('🛒');
   const [newCategory, setNewCategory] = useState<ShoppingCategory>('despensa');
   const [newNote, setNewNote] = useState('');
+  const [newStore, setNewStore] = useState('');
+  const [newUrgency, setNewUrgency] = useState<ShoppingUrgency>('normal');
+  const [newBulk, setNewBulk] = useState(false);
   const [emojiTouched, setEmojiTouched] = useState(false);
   const [categoryTouched, setCategoryTouched] = useState(false);
   const [autoMatched, setAutoMatched] = useState(false);
 
+  // Modal editar
   const [editingItem, setEditingItem] = useState<DisplayShoppingItem | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmoji, setEditEmoji] = useState('🛒');
   const [editCategory, setEditCategory] = useState<ShoppingCategory>('despensa');
   const [editNote, setEditNote] = useState('');
+  const [editStore, setEditStore] = useState('');
+  const [editUrgency, setEditUrgency] = useState<ShoppingUrgency>('normal');
+  const [editBulk, setEditBulk] = useState(false);
 
   const trimmedQuery = query.trim();
   const normalizedQuery = stripAccents(trimmedQuery);
+  const customStores = useMemo(
+    () => state.settings.customStores ?? [],
+    [state.settings.customStores]
+  );
+  const allStores = useMemo(() => getAllStores(customStores), [customStores]);
+  const [mountNow] = useState(() => new Date());
 
   const catalogMaps = useMemo(() => {
     const byId = new Map<string, string[]>();
@@ -88,12 +123,7 @@ export function ShoppingView() {
       existingNames.add(normName);
       const isCatalog = catalogMaps.byId.has(item.id) || catalogMaps.byName.has(normName);
       const tags = catalogMaps.byId.get(item.id) ?? catalogMaps.byName.get(normName) ?? [];
-      return {
-        ...item,
-        persisted: true,
-        isCatalog,
-        tags,
-      };
+      return { ...item, persisted: true, isCatalog, tags };
     });
 
     const catalogOnly: DisplayShoppingItem[] = [];
@@ -118,27 +148,46 @@ export function ShoppingView() {
     return [...persistedList, ...catalogOnly];
   }, [catalogMaps, state.activeUserId, state.shopping]);
 
-  const quickSuggestion = useMemo(
-    () => (trimmedQuery ? suggestProductMeta(trimmedQuery) : null),
-    [trimmedQuery]
+  // Heurística local determinista (sin llamadas LLM)
+  const suggestions = useMemo(
+    () => computeShoppingSuggestions(state.shopping, mountNow, 8),
+    [mountNow, state.shopping]
   );
 
-  const filteredItems = useMemo(() => {
-    return mergedItems.filter((item) => {
-      if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
-      if (!normalizedQuery) return true;
-      if (stripAccents(item.name).includes(normalizedQuery)) return true;
-      if (stripAccents(item.note).includes(normalizedQuery)) return true;
-      if (stripAccents(t.shoppingCategories[item.category]).includes(normalizedQuery)) return true;
-      return item.tags.some((tag) => stripAccents(tag).includes(normalizedQuery));
-    });
-  }, [mergedItems, normalizedQuery, selectedCategory, t.shoppingCategories]);
+  const quickSuggestion = trimmedQuery ? suggestProductMeta(trimmedQuery) : null;
+
+  const matchesActiveFilters = (item: DisplayShoppingItem) => {
+    if (selectedCategory !== 'all' && item.category !== selectedCategory) return false;
+    if (selectedStore !== 'all') {
+      const itemStore = item.store ? stripAccents(item.store) : '';
+      if (itemStore !== stripAccents(selectedStore)) return false;
+    }
+    if (onlyUrgent && item.urgency !== 'alta') return false;
+    if (onlyBulk && !item.isBulkRestock && !isCostcoStore(item.store)) return false;
+    if (!normalizedQuery) return true;
+    if (stripAccents(item.name).includes(normalizedQuery)) return true;
+    if (stripAccents(item.note).includes(normalizedQuery)) return true;
+    if (item.store && stripAccents(item.store).includes(normalizedQuery)) return true;
+    if (stripAccents(t.shoppingCategories[item.category]).includes(normalizedQuery)) return true;
+    return item.tags.some((tag) => stripAccents(tag).includes(normalizedQuery));
+  };
+
+  const filteredItems = useMemo(
+    () => mergedItems.filter(matchesActiveFilters),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [mergedItems, normalizedQuery, onlyBulk, onlyUrgent, selectedCategory, selectedStore, t.shoppingCategories]
+  );
 
   const toBuyItems = useMemo(
     () =>
       filteredItems
         .filter((i) => i.inCart)
-        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)),
+        .sort((a, b) => {
+          const ua = a.urgency === 'alta' ? 1 : 0;
+          const ub = b.urgency === 'alta' ? 1 : 0;
+          if (ua !== ub) return ub - ua;
+          return b.updatedAt.localeCompare(a.updatedAt);
+        }),
     [filteredItems]
   );
 
@@ -150,12 +199,30 @@ export function ShoppingView() {
     [filteredItems]
   );
 
-  const groupedPantry = useMemo(() => {
-    return ALL_CATEGORIES.map((cat) => ({
-      cat,
-      items: pantryItems.filter((i) => i.category === cat),
-    })).filter((g) => g.items.length > 0);
-  }, [pantryItems]);
+  // Agrupado por categoría con contador de pendientes (`inCart`)
+  const groupedAll = useMemo(() => {
+    return ALL_CATEGORIES.map((cat) => {
+      const pendingCount = filteredItems.filter((i) => i.category === cat && i.inCart).length;
+      const items = pantryItems.filter((i) => i.category === cat);
+      return { cat, items, pendingCount };
+    }).filter((g) => g.items.length > 0 || g.pendingCount > 0);
+  }, [filteredItems, pantryItems]);
+
+  const anyExpanded = groupedAll.some((g) => expandedCategories[g.cat]);
+
+  const toggleCategoryOpen = (cat: ShoppingCategory) => {
+    setExpandedCategories((prev) => ({ ...prev, [cat]: !prev[cat] }));
+  };
+
+  const handleToggleExpandAll = () => {
+    if (anyExpanded) {
+      setExpandedCategories({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const g of groupedAll) next[g.cat] = true;
+      setExpandedCategories(next);
+    }
+  };
 
   const exactMatchExists = useMemo(() => {
     if (!normalizedQuery) return true;
@@ -173,6 +240,10 @@ export function ShoppingView() {
         ? 'despensa'
         : selectedCategory
     );
+    const defaultStore = selectedStore !== 'all' ? selectedStore : '';
+    setNewStore(defaultStore);
+    setNewUrgency(onlyUrgent ? 'alta' : 'normal');
+    setNewBulk(onlyBulk || isCostcoStore(defaultStore));
     setEmojiTouched(false);
     setCategoryTouched(false);
     setAutoMatched(suggestion.matched);
@@ -197,6 +268,9 @@ export function ShoppingView() {
       category: newCategory,
       note: newNote,
       inCart: true,
+      store: newStore || undefined,
+      urgency: newUrgency,
+      isBulkRestock: newBulk,
     });
     setCreateOpen(false);
     setQuery('');
@@ -213,6 +287,8 @@ export function ShoppingView() {
         category: item.category,
         note: item.note,
         inCart: true,
+        store: selectedStore !== 'all' ? selectedStore : undefined,
+        isBulkRestock: onlyBulk || (selectedStore !== 'all' && isCostcoStore(selectedStore)),
       });
     }
   };
@@ -224,6 +300,9 @@ export function ShoppingView() {
     setEditEmoji(item.emoji);
     setEditCategory(item.category);
     setEditNote(item.note);
+    setEditStore(item.store ?? '');
+    setEditUrgency(item.urgency ?? 'normal');
+    setEditBulk(Boolean(item.isBulkRestock));
   };
 
   const handleEditSubmit = (e: React.FormEvent) => {
@@ -235,6 +314,9 @@ export function ShoppingView() {
         emoji: editEmoji,
         category: editCategory,
         note: editNote.trim(),
+        store: editStore || undefined,
+        urgency: editUrgency,
+        isBulkRestock: editBulk,
       });
     } else {
       addShoppingItem({
@@ -244,14 +326,36 @@ export function ShoppingView() {
         category: editCategory,
         note: editNote.trim(),
         inCart: false,
+        store: editStore || undefined,
+        urgency: editUrgency,
+        isBulkRestock: editBulk,
       });
     }
     setEditingItem(null);
   };
 
+  const handleSaveCustomStore = (e: React.FormEvent) => {
+    e.preventDefault();
+    const clean = customStoreInput.trim();
+    if (!clean) return;
+    addCustomStore(clean);
+    setSelectedStore(clean);
+    setCustomStoreInput('');
+    setCustomStoreOpen(false);
+  };
+
+  const hasNarrowFilter =
+    selectedCategory !== 'all' ||
+    selectedStore !== 'all' ||
+    onlyUrgent ||
+    onlyBulk ||
+    Boolean(normalizedQuery);
+
   const renderTile = (item: DisplayShoppingItem, variant: 'cart' | 'pantry') => {
     const owner = state.users[item.addedBy];
     const isCart = variant === 'cart';
+    const storeMeta = resolveStoreMeta(item.store, customStores);
+    const isUrgent = item.urgency === 'alta';
 
     return (
       <div
@@ -265,28 +369,40 @@ export function ShoppingView() {
             handleTileTap(item);
           }
         }}
-        className={`relative flex flex-col items-center justify-between text-center rounded-[22px] p-2.5 sm:p-3 min-h-[116px] transition-all hover:-translate-y-0.5 active:scale-[0.94] select-none border animate-nexo-pop ${
+        className={`relative flex flex-col items-center justify-between text-center rounded-[22px] p-2.5 sm:p-3 min-h-[124px] nexo-tactile hover:-translate-y-0.5 select-none border animate-nexo-pop ${
           isCart
-            ? 'bg-gradient-to-b from-terracotta-soft to-[#FADFD6] dark:from-terracotta/25 dark:to-terracotta/15 border-terracotta/35 dark:border-terracotta/45 shadow-[0_3px_12px_rgba(181,68,41,0.12)]'
-            : 'bg-white dark:bg-night-surface border-line/85 dark:border-night-line hover:border-terracotta/45 hover:shadow-xs'
+            ? isUrgent
+              ? 'bg-gradient-to-b from-amber-soft/90 to-[#F9DFD4] dark:from-amber/22 dark:to-terracotta/18 border-terracotta/55 shadow-[0_4px_14px_rgba(181,68,41,0.16)]'
+              : 'bg-gradient-to-b from-terracotta-soft to-[#FADFD6] dark:from-terracotta/25 dark:to-terracotta/15 border-terracotta/35 dark:border-terracotta/45 shadow-[0_3px_12px_rgba(181,68,41,0.12)]'
+            : 'bg-white/90 dark:bg-night-surface/90 border-line/85 dark:border-night-line hover:border-terracotta/45 hover:shadow-xs'
         }`}
       >
-        {isCart ? (
-          <span
-            title={owner.name}
-            className="absolute top-2 left-2 w-5 h-5 rounded-full text-[10px] font-bold text-white flex items-center justify-center shadow-xs"
-            style={{ backgroundColor: owner.accentColor }}
-          >
-            {owner.initial}
-          </span>
-        ) : (
-          <span
-            aria-hidden="true"
-            className="absolute top-2 left-2 w-5 h-5 rounded-full bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light flex items-center justify-center"
-          >
-            <Check className="w-3 h-3" strokeWidth={2.5} />
-          </span>
-        )}
+        <div className="absolute top-2 left-2 flex items-center gap-1">
+          {isCart ? (
+            <span
+              title={owner.name}
+              className="w-5 h-5 rounded-full text-[10px] font-bold text-white flex items-center justify-center shadow-xs"
+              style={{ backgroundColor: owner.accentColor }}
+            >
+              {owner.initial}
+            </span>
+          ) : (
+            <span
+              aria-hidden="true"
+              className="w-5 h-5 rounded-full bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light flex items-center justify-center"
+            >
+              <Check className="w-3 h-3" strokeWidth={2.5} />
+            </span>
+          )}
+          {isUrgent && (
+            <span
+              title={isEn ? 'Urgent' : 'Urgente'}
+              className="w-4 h-4 rounded-full bg-amber text-white flex items-center justify-center text-[9px]"
+            >
+              <Zap className="w-2.5 h-2.5 fill-current" />
+            </span>
+          )}
+        </div>
 
         <button
           type="button"
@@ -301,13 +417,13 @@ export function ShoppingView() {
           <Pencil className="w-3 h-3" />
         </button>
 
-        <div className="mt-3 mb-1.5 flex items-center justify-center">
-          <ProductGlyph value={item.emoji} size={42} />
+        <div className="mt-4 mb-1.5 flex items-center justify-center">
+          <ProductGlyph value={item.emoji} size={40} />
         </div>
 
-        <div className="w-full">
+        <div className="w-full space-y-1">
           <p
-            className={`text-[12.5px] font-bold leading-snug line-clamp-2 ${
+            className={`text-[12px] font-bold leading-snug line-clamp-2 ${
               isCart ? 'text-[#5A2619] dark:text-[#FCE7DF]' : 'text-ink dark:text-night-ink'
             }`}
           >
@@ -315,7 +431,7 @@ export function ShoppingView() {
           </p>
           {item.note && (
             <p
-              className={`mt-1 text-[10.5px] font-medium truncate px-1.5 py-0.5 rounded-full inline-block max-w-full ${
+              className={`text-[10px] font-medium truncate px-1.5 py-0.5 rounded-full inline-block max-w-full ${
                 isCart
                   ? 'bg-white/75 dark:bg-black/30 text-terracotta dark:text-terracotta-light'
                   : 'bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-night-muted'
@@ -324,6 +440,23 @@ export function ShoppingView() {
               {item.note}
             </p>
           )}
+          {(storeMeta || item.isBulkRestock) && (
+            <div className="flex items-center justify-center gap-1 flex-wrap pt-0.5">
+              {storeMeta && (
+                <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-white/75 dark:bg-black/30 text-ink-soft dark:text-night-muted truncate max-w-[82px]">
+                  {storeMeta.name}
+                </span>
+              )}
+              {item.isBulkRestock && (
+                <span
+                  title={isEn ? 'Bulk / restock' : 'Formato grande / reposición'}
+                  className="text-[9px] font-bold px-1 py-0.5 rounded-full bg-indigo-50 text-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200"
+                >
+                  📦
+                </span>
+              )}
+            </div>
+          )}
         </div>
       </div>
     );
@@ -331,6 +464,7 @@ export function ShoppingView() {
 
   return (
     <div className="space-y-4">
+      {/* Buscador + Alta */}
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-ink-soft dark:text-night-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -341,10 +475,10 @@ export function ShoppingView() {
             onChange={(e) => setQuery(e.target.value)}
             placeholder={
               isEn
-                ? 'Search groceries, pharmacy, home...'
-                : 'Buscar mercado, farmacia, hogar...'
+                ? 'Search groceries, store, pharmacy...'
+                : 'Buscar producto, comercio, farmacia...'
             }
-            className="w-full h-11 pl-10 pr-9 rounded-2xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[13.5px] text-ink dark:text-night-ink placeholder:text-ink-soft/75 dark:placeholder:text-night-muted/75 focus:outline-none focus:ring-2 focus:ring-terracotta/30 focus:border-terracotta/50"
+            className="w-full h-11 pl-10 pr-9 rounded-2xl nexo-glass-chip border text-[13.5px] text-ink dark:text-night-ink placeholder:text-ink-soft/75 dark:placeholder:text-night-muted/75 focus:outline-none focus:ring-2 focus:ring-terracotta/30"
           />
           {query && (
             <button
@@ -362,17 +496,18 @@ export function ShoppingView() {
           type="button"
           onClick={() => openQuickCreate(trimmedQuery)}
           aria-label={t.casa.newProductTitle}
-          className="h-11 w-11 rounded-2xl bg-terracotta text-white flex items-center justify-center shadow-sm hover:brightness-95 active:scale-95 transition-all shrink-0"
+          className="h-11 w-11 rounded-2xl bg-terracotta text-white flex items-center justify-center shadow-sm hover:brightness-95 nexo-tactile shrink-0"
         >
           <Plus className="w-5 h-5" strokeWidth={2.4} />
         </button>
       </div>
 
+      {/* Creación rápida inteligente */}
       {trimmedQuery && !exactMatchExists && (
         <button
           type="button"
           onClick={() => openQuickCreate(trimmedQuery)}
-          className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-terracotta-soft dark:bg-terracotta/20 border border-terracotta/30 text-left active:scale-[0.99] transition-transform animate-nexo-bounce-in"
+          className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-terracotta-soft dark:bg-terracotta/20 border border-terracotta/30 text-left nexo-tactile animate-nexo-bounce-in"
         >
           <div className="flex items-center gap-3 min-w-0">
             <span className="w-10 h-10 rounded-xl bg-white/85 dark:bg-black/25 flex items-center justify-center shrink-0">
@@ -394,6 +529,129 @@ export function ShoppingView() {
         </button>
       )}
 
+      {/* Filtro de comercios (cadenas España + Costco + personalizados) */}
+      <div className="space-y-2">
+        <div className="flex items-center gap-2">
+          <FilterPillBar<string>
+            className="flex-1 min-w-0"
+            ariaLabel={isEn ? 'Store filter' : 'Filtrar por comercio'}
+            value={selectedStore}
+            onChange={setSelectedStore}
+            options={[
+              { id: 'all', label: isEn ? 'All stores' : 'Todos los comercios', emoji: '🏪' },
+              ...allStores.map((s) => ({
+                id: s.name,
+                label: s.name,
+                emoji: s.emoji,
+              })),
+            ]}
+          />
+          <button
+            id="shopping-add-store-btn"
+            type="button"
+            onClick={() => setCustomStoreOpen(true)}
+            title={isEn ? 'Add custom store' : 'Añadir comercio'}
+            aria-label={isEn ? 'Add custom store' : 'Añadir comercio'}
+            className="h-9 px-2.5 rounded-full nexo-glass-chip border text-[11px] font-bold text-terracotta dark:text-terracotta-light inline-flex items-center gap-1 shrink-0 nexo-tactile"
+          >
+            <Store className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isEn ? 'Store' : 'Comercio'}</span>
+            <Plus className="w-3 h-3" />
+          </button>
+        </div>
+
+        {/* Chips rápidos: Urgentes & Formato grande (Costco) */}
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <button
+            id="shopping-filter-urgent"
+            type="button"
+            onClick={() => setOnlyUrgent((v) => !v)}
+            className={`h-8 px-3 rounded-full text-[11.5px] font-bold border inline-flex items-center gap-1 nexo-tactile ${
+              onlyUrgent
+                ? 'bg-amber text-white border-amber shadow-xs'
+                : 'nexo-glass-chip text-ink-soft dark:text-night-muted hover:border-amber/50'
+            }`}
+          >
+            <Zap className="w-3 h-3" />
+            {isEn ? 'Urgent' : 'Urgentes'}
+          </button>
+          <button
+            id="shopping-filter-bulk"
+            type="button"
+            onClick={() => setOnlyBulk((v) => !v)}
+            className={`h-8 px-3 rounded-full text-[11.5px] font-bold border inline-flex items-center gap-1 nexo-tactile ${
+              onlyBulk
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-xs'
+                : 'nexo-glass-chip text-ink-soft dark:text-night-muted hover:border-indigo-400/50'
+            }`}
+          >
+            <Package className="w-3 h-3" />
+            {isEn ? 'Bulk / Costco' : 'Formato grande / Costco'}
+          </button>
+          {(selectedStore !== 'all' || onlyUrgent || onlyBulk) && (
+            <button
+              type="button"
+              onClick={() => {
+                setSelectedStore('all');
+                setOnlyUrgent(false);
+                setOnlyBulk(false);
+              }}
+              className="h-8 px-2.5 rounded-full text-[11px] font-semibold text-terracotta dark:text-terracotta-light hover:underline"
+            >
+              {isEn ? 'Clear filters' : 'Limpiar filtros'}
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Sugeridas / Recientes (heurística local determinista) */}
+      {!normalizedQuery && suggestions.length > 0 && (
+        <section
+          aria-labelledby="shopping-suggestions-heading"
+          className="rounded-[24px] bg-white/80 dark:bg-night-surface/80 backdrop-blur-md border border-line/80 dark:border-night-line p-3.5 space-y-2.5"
+        >
+          <div className="flex items-center justify-between gap-2 px-0.5">
+            <h2
+              id="shopping-suggestions-heading"
+              className="text-[12.5px] font-bold text-ink dark:text-night-ink flex items-center gap-1.5"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber dark:text-amber-light" />
+              {isEn ? 'Suggested & recent' : 'Sugeridas y recientes'}
+            </h2>
+            <span className="text-[10.5px] font-medium text-ink-soft dark:text-night-muted">
+              {isEn ? '1-tap add' : 'Toca para añadir'}
+            </span>
+          </div>
+          <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
+            {suggestions.map(({ item, reason, label }) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => toggleShoppingItem(item.id)}
+                className="shrink-0 flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-2xl nexo-glass-chip border hover:border-terracotta/50 nexo-tactile"
+              >
+                <ProductGlyph value={item.emoji} size={24} />
+                <span className="text-left leading-tight">
+                  <span className="block text-[11.5px] font-bold text-ink dark:text-night-ink whitespace-nowrap">
+                    {item.name}
+                  </span>
+                  <span
+                    className={`block text-[9.5px] font-bold whitespace-nowrap ${
+                      reason === 'due'
+                        ? 'text-terracotta dark:text-terracotta-light'
+                        : 'text-sage dark:text-sage-light'
+                    }`}
+                  >
+                    {label}
+                  </span>
+                </span>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* Categorías pill bar */}
       <FilterPillBar<ShoppingCategory | 'all'>
         ariaLabel={t.casa.categoryLabel}
         value={selectedCategory}
@@ -408,18 +666,19 @@ export function ShoppingView() {
         ]}
       />
 
+      {/* Por comprar */}
       <section aria-labelledby="shopping-cart-heading">
         <div className="flex items-center justify-between mb-2.5 px-0.5">
           <h2
             id="shopping-cart-heading"
-            className="text-[14px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2"
+            className="text-[14px] font-bold text-ink dark:text-night-ink flex items-center gap-2"
           >
             {t.casa.toBuy}
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-terracotta-soft dark:bg-terracotta/25 text-terracotta">
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-terracotta-soft dark:bg-terracotta/25 text-terracotta dark:text-terracotta-light tabular-nums">
               {toBuyItems.length}
             </span>
           </h2>
-          <span className="text-[11px] font-medium text-ink-soft dark:text-[#9C9288]">
+          <span className="text-[11px] font-medium text-ink-soft dark:text-night-muted">
             {t.casa.tapToCheck}
           </span>
         </div>
@@ -427,10 +686,10 @@ export function ShoppingView() {
         {toBuyItems.length === 0 ? (
           <div className="rounded-3xl bg-white/70 dark:bg-night-surface/60 border border-dashed border-line dark:border-night-line p-6 text-center">
             <p className="text-[28px] leading-none mb-2 animate-nexo-float inline-block">✨</p>
-            <p className="text-[13.5px] font-semibold text-ink dark:text-[#F4EFEA]">
+            <p className="text-[13.5px] font-semibold text-ink dark:text-night-ink">
               {t.casa.allCheckedTitle}
             </p>
-            <p className="text-[12px] text-ink-soft dark:text-[#9C9288] mt-1">
+            <p className="text-[12px] text-ink-soft dark:text-night-muted mt-1">
               {t.casa.allCheckedSub}
             </p>
           </div>
@@ -441,81 +700,101 @@ export function ShoppingView() {
         )}
       </section>
 
-      <section aria-labelledby="shopping-pantry-heading" className="pt-1 space-y-3">
-        <div className="flex items-center justify-between gap-2 px-0.5">
+      {/* Catálogo y despensa: COLAPSADO por defecto con contador de pendientes y expandir/contraer todo */}
+      <section aria-labelledby="shopping-pantry-heading" className="pt-1 space-y-2.5">
+        <div className="flex items-center justify-between gap-2 px-0.5 flex-wrap">
           <h2
             id="shopping-pantry-heading"
-            className="text-[14px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2 min-w-0"
+            className="text-[14px] font-bold text-ink dark:text-night-ink flex items-center gap-2 min-w-0"
           >
             <span className="truncate">
               {isEn ? 'Catalog & pantry' : 'Catálogo y despensa'}
             </span>
-            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sage-soft dark:bg-sage/20 text-sage shrink-0 tabular-nums">
+            <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light shrink-0 tabular-nums">
               {pantryItems.length}
             </span>
           </h2>
-          <span className="text-[11px] font-medium text-ink-soft dark:text-[#9C9288] shrink-0">
-            {t.casa.tapToAdd}
-          </span>
-        </div>
 
-        {pantryItems.length === 0 ? (
-          <div className="rounded-3xl bg-white/60 dark:bg-night-surface/50 border border-dashed border-line dark:border-night-line p-5 text-center">
-            <p className="text-[12.5px] text-ink-soft dark:text-[#9C9288]">
-              {t.casa.noPantryFilter}
-            </p>
-          </div>
-        ) : selectedCategory === 'all' && !normalizedQuery ? (
-          <div className="space-y-4">
-            {groupedPantry.map(({ cat, items }) => {
-              const visibleItems = expandAllCatalog ? items : items.slice(0, PREVIEW_PER_CATEGORY);
-              const hiddenCount = items.length - visibleItems.length;
-              return (
-                <div key={cat} className="space-y-2">
-                  <div className="flex items-center justify-between px-0.5">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedCategory(cat)}
-                      className="text-[13px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-1.5"
-                    >
-                      <span>{CATEGORY_EMOJI[cat]}</span>
-                      <span>{t.shoppingCategories[cat]}</span>
-                      <span className="text-[11px] font-semibold text-ink-soft dark:text-[#9C9288] tabular-nums">
-                        ({items.length})
-                      </span>
-                    </button>
-                    {hiddenCount > 0 && (
-                      <button
-                        type="button"
-                        onClick={() => setSelectedCategory(cat)}
-                        className="inline-flex items-center gap-0.5 text-[11.5px] font-bold text-terracotta"
-                      >
-                        <span>{isEn ? 'See all' : 'Ver todos'}</span>
-                        <ChevronRight className="w-3.5 h-3.5" />
-                      </button>
-                    )}
-                  </div>
-                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
-                    {visibleItems.map((item) => renderTile(item, 'pantry'))}
-                  </div>
-                </div>
-              );
-            })}
-
+          {!hasNarrowFilter && groupedAll.length > 0 && (
             <button
               id="toggle-expand-catalog-btn"
               type="button"
-              onClick={() => setExpandAllCatalog((prev) => !prev)}
-              className="w-full h-11 rounded-2xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] font-bold text-ink dark:text-[#F4EFEA] active:scale-[0.99] transition-transform"
+              onClick={handleToggleExpandAll}
+              className="h-8 px-3 rounded-full nexo-glass-chip border text-[11.5px] font-bold text-terracotta dark:text-terracotta-light inline-flex items-center gap-1 nexo-tactile"
             >
-              {expandAllCatalog
-                ? isEn
-                  ? 'Show compact view'
-                  : 'Ver vista compacta'
-                : isEn
-                ? `Show full catalog (${pantryItems.length})`
-                : `Ver catálogo completo (${pantryItems.length})`}
+              {anyExpanded ? (
+                <>
+                  <ChevronDown className="w-3.5 h-3.5" />
+                  {isEn ? 'Collapse all' : 'Contraer todo'}
+                </>
+              ) : (
+                <>
+                  <ChevronRight className="w-3.5 h-3.5" />
+                  {isEn ? 'Expand all' : 'Expandir todo'}
+                </>
+              )}
             </button>
+          )}
+        </div>
+
+        {pantryItems.length === 0 && !hasNarrowFilter ? (
+          <div className="rounded-3xl bg-white/60 dark:bg-night-surface/50 border border-dashed border-line dark:border-night-line p-5 text-center">
+            <p className="text-[12.5px] text-ink-soft dark:text-night-muted">
+              {t.casa.noPantryFilter}
+            </p>
+          </div>
+        ) : !hasNarrowFilter ? (
+          <div className="space-y-2">
+            {groupedAll.map(({ cat, items, pendingCount }) => {
+              const isOpen = Boolean(expandedCategories[cat]);
+              return (
+                <div
+                  key={cat}
+                  className="rounded-[22px] bg-white/85 dark:bg-night-surface/85 border border-line/85 dark:border-night-line overflow-hidden"
+                >
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    onClick={() => toggleCategoryOpen(cat)}
+                    className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-cream/60 dark:hover:bg-night-elevated/60 transition-colors"
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className="text-[18px] leading-none shrink-0">{CATEGORY_EMOJI[cat]}</span>
+                      <span className="text-[13.5px] font-bold text-ink dark:text-night-ink truncate">
+                        {t.shoppingCategories[cat]}
+                      </span>
+                      {pendingCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full bg-terracotta-soft dark:bg-terracotta/25 text-terracotta dark:text-terracotta-light text-[10.5px] font-bold tabular-nums shrink-0">
+                          {pendingCount} {isEn ? 'pending' : 'pend.'}
+                        </span>
+                      )}
+                    </span>
+                    <span className="flex items-center gap-2 shrink-0">
+                      <span className="text-[11px] font-semibold text-ink-soft dark:text-night-muted tabular-nums">
+                        {items.length}
+                      </span>
+                      {isOpen ? (
+                        <ChevronDown className="w-4 h-4 text-ink-soft dark:text-night-muted" />
+                      ) : (
+                        <ChevronRight className="w-4 h-4 text-ink-soft dark:text-night-muted" />
+                      )}
+                    </span>
+                  </button>
+
+                  {isOpen && items.length > 0 && (
+                    <div className="px-3 pb-3 pt-1 border-t border-line/50 dark:border-night-line/60 grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
+                      {items.map((item) => renderTile(item, 'pantry'))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        ) : pantryItems.length === 0 ? (
+          <div className="rounded-3xl bg-white/60 dark:bg-night-surface/50 border border-dashed border-line dark:border-night-line p-5 text-center">
+            <p className="text-[12.5px] text-ink-soft dark:text-night-muted">
+              {t.casa.noPantryFilter}
+            </p>
           </div>
         ) : (
           <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2.5">
@@ -524,7 +803,37 @@ export function ShoppingView() {
         )}
       </section>
 
-      {/* Modal: Nuevo producto con IconPicker buscable */}
+      {/* Modal: Comercio personalizado */}
+      <Modal
+        open={customStoreOpen}
+        onClose={() => setCustomStoreOpen(false)}
+        title={isEn ? 'Add custom store' : 'Añadir comercio'}
+        subtitle={
+          isEn
+            ? 'Neighborhood bakery, butcher, specialty market...'
+            : 'Panadería, carnicería, tienda latina o mercado del barrio'
+        }
+      >
+        <form onSubmit={handleSaveCustomStore} className="space-y-4">
+          <input
+            type="text"
+            required
+            autoFocus
+            value={customStoreInput}
+            onChange={(e) => setCustomStoreInput(e.target.value)}
+            placeholder={isEn ? 'Store name...' : 'Ej: Mercado Maravillas, Tienda latina...'}
+            className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-night-ink"
+          />
+          <button
+            type="submit"
+            className="w-full h-11 rounded-2xl bg-terracotta text-white font-bold text-[14px] nexo-tactile"
+          >
+            {isEn ? 'Save store' : 'Guardar comercio'}
+          </button>
+        </form>
+      </Modal>
+
+      {/* Modal: Nuevo producto */}
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
@@ -537,10 +846,10 @@ export function ShoppingView() {
               <ProductGlyph value={newEmoji} size={42} />
             </div>
             <div className="flex-1 min-w-0">
-              <label className="flex items-center justify-between text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1">
+              <label className="flex items-center justify-between text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1">
                 <span>{t.casa.nameLabel}</span>
                 {autoMatched && (
-                  <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-sage dark:text-[#9FD0C1]">
+                  <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-sage dark:text-sage-light">
                     <Sparkles className="w-3 h-3" /> {t.casa.autoIconBadge}
                   </span>
                 )}
@@ -552,27 +861,77 @@ export function ShoppingView() {
                 autoFocus
                 value={newName}
                 onChange={(e) => handleNewNameChange(e.target.value)}
-                placeholder="Harina PAN, pañales, bolsas de caca..."
-                className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA] focus:outline-none focus:ring-2 focus:ring-terracotta/30"
+                placeholder="Harina PAN, pañales, papel higiénico..."
+                className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-night-ink"
               />
             </div>
           </div>
 
-          <div>
-            <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              {t.casa.noteQtyLabel}
-            </label>
-            <input
-              type="text"
-              value={newNote}
-              onChange={(e) => setNewNote(e.target.value)}
-              placeholder={t.casa.noteQtyPlaceholder}
-              className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA] focus:outline-none focus:ring-2 focus:ring-terracotta/30"
-            />
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1">
+                {t.casa.noteQtyLabel}
+              </label>
+              <input
+                type="text"
+                value={newNote}
+                onChange={(e) => setNewNote(e.target.value)}
+                placeholder={t.casa.noteQtyPlaceholder}
+                className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink"
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1">
+                🏪 {isEn ? 'Store' : 'Comercio'}
+              </label>
+              <select
+                value={newStore}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setNewStore(val);
+                  if (isCostcoStore(val)) setNewBulk(true);
+                }}
+                className="w-full h-10 px-2.5 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-night-ink"
+              >
+                <option value="">{isEn ? 'Any store' : 'Cualquiera'}</option>
+                {allStores.map((s) => (
+                  <option key={s.name} value={s.name}>
+                    {s.emoji} {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setNewUrgency((u) => (u === 'alta' ? 'normal' : 'alta'))}
+              className={`h-10 px-3 rounded-xl border text-[12px] font-bold flex items-center justify-center gap-1.5 nexo-tactile ${
+                newUrgency === 'alta'
+                  ? 'bg-amber text-white border-amber'
+                  : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              {isEn ? 'Urgent' : 'Urgente'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setNewBulk((v) => !v)}
+              className={`h-10 px-3 rounded-xl border text-[12px] font-bold flex items-center justify-center gap-1.5 nexo-tactile ${
+                newBulk
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5" />
+              {isEn ? 'Bulk / Costco' : 'Formato grande'}
+            </button>
           </div>
 
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
+            <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1.5">
               {t.casa.categoryLabel}
             </label>
             <div className="grid grid-cols-2 gap-1.5">
@@ -584,10 +943,10 @@ export function ShoppingView() {
                     setCategoryTouched(true);
                     setNewCategory(cat);
                   }}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-[12.5px] font-medium transition-colors ${
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-[12.5px] font-medium nexo-tactile ${
                     newCategory === cat
-                      ? 'bg-terracotta-soft dark:bg-terracotta/25 border-terracotta text-terracotta'
-                      : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink dark:text-[#E7E0D8]'
+                      ? 'bg-terracotta-soft dark:bg-terracotta/25 border-terracotta text-terracotta dark:text-terracotta-light'
+                      : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink dark:text-night-ink'
                   }`}
                 >
                   <span>{CATEGORY_EMOJI[cat]}</span>
@@ -598,7 +957,7 @@ export function ShoppingView() {
           </div>
 
           <div>
-            <label className="flex items-center justify-between text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
+            <label className="flex items-center justify-between text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1.5">
               <span>{t.casa.iconLabel}</span>
               <span className="text-[10.5px] font-normal">{t.casa.autoIconHint}</span>
             </label>
@@ -615,14 +974,14 @@ export function ShoppingView() {
           <button
             id="shopping-create-submit"
             type="submit"
-            className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px] shadow-sm active:scale-[0.99] transition-transform"
+            className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px] shadow-sm nexo-tactile"
           >
             {t.casa.addToListBtn}
           </button>
         </form>
       </Modal>
 
-      {/* Modal: Editar producto con IconPicker buscable */}
+      {/* Modal: Editar producto */}
       <Modal
         open={Boolean(editingItem)}
         onClose={() => setEditingItem(null)}
@@ -635,7 +994,7 @@ export function ShoppingView() {
               <ProductGlyph value={editEmoji} size={42} />
             </div>
             <div className="flex-1 min-w-0">
-              <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1">
+              <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1">
                 {t.casa.nameLabel}
               </label>
               <input
@@ -643,26 +1002,76 @@ export function ShoppingView() {
                 required
                 value={editName}
                 onChange={(e) => setEditName(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
+                className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-night-ink"
               />
             </div>
           </div>
 
-          <div>
-            <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              {t.casa.noteQtyLabel}
-            </label>
-            <input
-              type="text"
-              value={editNote}
-              onChange={(e) => setEditNote(e.target.value)}
-              placeholder={t.casa.noteQtyPlaceholder}
-              className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
-            />
+          <div className="grid grid-cols-2 gap-2.5">
+            <div>
+              <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1">
+                {t.casa.noteQtyLabel}
+              </label>
+              <input
+                type="text"
+                value={editNote}
+                onChange={(e) => setEditNote(e.target.value)}
+                placeholder={t.casa.noteQtyPlaceholder}
+                className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink"
+              />
+            </div>
+            <div>
+              <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1">
+                🏪 {isEn ? 'Store' : 'Comercio'}
+              </label>
+              <select
+                value={editStore}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEditStore(val);
+                  if (isCostcoStore(val)) setEditBulk(true);
+                }}
+                className="w-full h-10 px-2.5 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-night-ink"
+              >
+                <option value="">{isEn ? 'Any store' : 'Cualquiera'}</option>
+                {allStores.map((s) => (
+                  <option key={s.name} value={s.name}>
+                    {s.emoji} {s.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              onClick={() => setEditUrgency((u) => (u === 'alta' ? 'normal' : 'alta'))}
+              className={`h-10 px-3 rounded-xl border text-[12px] font-bold flex items-center justify-center gap-1.5 nexo-tactile ${
+                editUrgency === 'alta'
+                  ? 'bg-amber text-white border-amber'
+                  : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+              }`}
+            >
+              <Zap className="w-3.5 h-3.5" />
+              {isEn ? 'Urgent' : 'Urgente'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditBulk((v) => !v)}
+              className={`h-10 px-3 rounded-xl border text-[12px] font-bold flex items-center justify-center gap-1.5 nexo-tactile ${
+                editBulk
+                  ? 'bg-indigo-600 text-white border-indigo-600'
+                  : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+              }`}
+            >
+              <Package className="w-3.5 h-3.5" />
+              {isEn ? 'Bulk / Costco' : 'Formato grande'}
+            </button>
           </div>
 
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
+            <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1.5">
               {t.casa.categoryLabel}
             </label>
             <div className="grid grid-cols-2 gap-1.5">
@@ -671,10 +1080,10 @@ export function ShoppingView() {
                   key={cat}
                   type="button"
                   onClick={() => setEditCategory(cat)}
-                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-[12.5px] font-medium transition-colors ${
+                  className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-[12.5px] font-medium nexo-tactile ${
                     editCategory === cat
-                      ? 'bg-terracotta-soft dark:bg-terracotta/25 border-terracotta text-terracotta'
-                      : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink dark:text-[#E7E0D8]'
+                      ? 'bg-terracotta-soft dark:bg-terracotta/25 border-terracotta text-terracotta dark:text-terracotta-light'
+                      : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink dark:text-night-ink'
                   }`}
                 >
                   <span>{CATEGORY_EMOJI[cat]}</span>
@@ -685,7 +1094,7 @@ export function ShoppingView() {
           </div>
 
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
+            <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1.5">
               {t.casa.iconLabel}
             </label>
             <IconPicker value={editEmoji} onChange={(emoji) => setEditEmoji(emoji)} />
@@ -699,7 +1108,7 @@ export function ShoppingView() {
                   deleteShoppingItem(editingItem.id);
                   setEditingItem(null);
                 }}
-                className="h-12 px-4 rounded-2xl bg-rose-soft dark:bg-rose/20 text-rose font-semibold text-[13.5px] flex items-center gap-1.5 shrink-0"
+                className="h-12 px-4 rounded-2xl bg-rose-soft dark:bg-rose/20 text-rose dark:text-rose-light font-semibold text-[13.5px] flex items-center gap-1.5 shrink-0 nexo-tactile"
               >
                 <Trash2 className="w-4 h-4" />
                 {t.common.delete}
@@ -707,7 +1116,7 @@ export function ShoppingView() {
             )}
             <button
               type="submit"
-              className="flex-1 h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px] shadow-sm active:scale-[0.99] transition-transform"
+              className="flex-1 h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px] shadow-sm nexo-tactile"
             >
               {t.casa.saveChangesBtn}
             </button>

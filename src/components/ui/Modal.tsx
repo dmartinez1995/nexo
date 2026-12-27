@@ -23,23 +23,27 @@ export function Modal({ open, onClose, title, subtitle, children }: ModalProps) 
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/45 backdrop-blur-[2px]"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 backdrop-blur-[4px] sm:p-4"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label={title}
     >
       <div
-        className="w-full max-w-[460px] sm:max-w-[500px] max-h-[90dvh] overflow-y-auto no-scrollbar bg-cream dark:bg-night-surface rounded-t-[28px] sm:rounded-[28px] border-t sm:border border-line dark:border-night-line shadow-2xl animate-nexo-slide-up safe-pb"
+        className="w-full max-w-[460px] sm:max-w-[520px] max-h-[92dvh] overflow-y-auto overscroll-contain no-scrollbar nexo-glass-modal rounded-t-[30px] sm:rounded-[30px] border-t sm:border animate-nexo-slide-up safe-pb"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 pt-4 pb-3 bg-cream/95 dark:bg-night-surface/95 backdrop-blur-sm border-b border-line/60 dark:border-night-line/60">
+        {/* Indicador táctil de hoja móvil */}
+        <div aria-hidden="true" className="sm:hidden pt-2.5 flex justify-center">
+          <span className="w-10 h-1 rounded-full bg-ink/20 dark:bg-white/25" />
+        </div>
+        <div className="sticky top-0 z-10 flex items-center justify-between gap-3 px-5 pt-3 sm:pt-4 pb-3 bg-[#FAF8F5]/85 dark:bg-[#1B1815]/85 backdrop-blur-md border-b border-line/60 dark:border-night-line/70">
           <div className="min-w-0">
-            <h2 className="text-[17px] font-bold text-ink dark:text-[#F4EFEA] leading-tight truncate">
+            <h2 className="text-[17px] font-bold text-ink dark:text-night-ink leading-tight truncate">
               {title}
             </h2>
             {subtitle && (
-              <p className="text-[12px] text-ink-soft dark:text-[#A89F95] mt-0.5 truncate">
+              <p className="text-[12px] text-ink-soft dark:text-night-muted mt-0.5 truncate">
                 {subtitle}
               </p>
             )}
@@ -48,7 +52,7 @@ export function Modal({ open, onClose, title, subtitle, children }: ModalProps) 
             type="button"
             onClick={onClose}
             aria-label="Cerrar"
-            className="w-8 h-8 rounded-full bg-cream-deep dark:bg-night-elevated flex items-center justify-center text-ink-soft dark:text-[#B6ACA2] hover:text-ink dark:hover:text-white transition-colors shrink-0"
+            className="w-8 h-8 rounded-full nexo-glass-chip border flex items-center justify-center text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink nexo-tactile shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

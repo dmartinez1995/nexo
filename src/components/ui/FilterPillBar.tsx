@@ -44,10 +44,10 @@ export function FilterPillBar<T extends string>({
               role="tab"
               aria-selected={active}
               onClick={() => onChange(opt.id)}
-              className={`shrink-0 h-9 px-3 rounded-full text-[12px] font-semibold border flex items-center gap-1.5 transition-all active:scale-95 whitespace-nowrap ${
+              className={`shrink-0 h-9 px-3 rounded-full text-[12px] font-semibold border flex items-center gap-1.5 nexo-tactile whitespace-nowrap ${
                 active
                   ? 'bg-ink dark:bg-night-ink text-white dark:text-night border-transparent shadow-xs'
-                  : 'bg-white dark:bg-night-surface text-ink-soft dark:text-night-muted border-line dark:border-night-line hover:border-terracotta/50 hover:text-ink dark:hover:text-night-ink'
+                  : 'nexo-glass-chip text-ink-soft dark:text-night-muted hover:border-terracotta/50 hover:text-ink dark:hover:text-night-ink'
               }`}
             >
               {opt.emoji && <span className="text-[13px] leading-none">{opt.emoji}</span>}

@@ -129,7 +129,7 @@ export function normalizeState(raw: unknown): NexoState {
   const rawHousehold = isRecord(raw.household) ? raw.household : {};
 
   return {
-    version: 6,
+    version: 7,
     activeUserId,
     auth: {
       ...fallback.auth,
@@ -193,6 +193,12 @@ export function normalizeState(raw: unknown): NexoState {
     },
     shopping: Array.isArray(raw.shopping) ? (raw.shopping as NexoState['shopping']) : fallback.shopping,
     expenses: Array.isArray(raw.expenses) ? (raw.expenses as NexoState['expenses']) : fallback.expenses,
+    recurringExpenses: Array.isArray(raw.recurringExpenses)
+      ? (raw.recurringExpenses as NexoState['recurringExpenses'])
+      : fallback.recurringExpenses,
+    contributions: Array.isArray(raw.contributions)
+      ? (raw.contributions as NexoState['contributions'])
+      : fallback.contributions,
     importantDates: Array.isArray(raw.importantDates)
       ? (raw.importantDates as NexoState['importantDates'])
       : fallback.importantDates,
@@ -206,6 +212,21 @@ export function normalizeState(raw: unknown): NexoState {
       locale: normalizeLocale(rawSettings.locale, fallback.settings.locale),
       darkMode: Boolean(rawSettings.darkMode),
       defaultSplitPercentA: defaultSplit,
+      customStores: Array.isArray(rawSettings.customStores)
+        ? rawSettings.customStores.filter((s): s is string => typeof s === 'string' && s.trim().length > 0)
+        : fallback.settings.customStores,
+      finance: isRecord(rawSettings.finance)
+        ? {
+            discreetMode: Boolean(rawSettings.finance.discreetMode),
+            prorateCostco: Boolean(rawSettings.finance.prorateCostco),
+            categoryBudgets: isRecord(rawSettings.finance.categoryBudgets)
+              ? {
+                  ...fallback.settings.finance.categoryBudgets,
+                  ...(rawSettings.finance.categoryBudgets as NexoState['settings']['finance']['categoryBudgets']),
+                }
+              : fallback.settings.finance.categoryBudgets,
+          }
+        : fallback.settings.finance,
       currency: isRecord(rawSettings.currency)
         ? {
             code:

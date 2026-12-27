@@ -52,7 +52,7 @@ export function Header({ activeTab }: HeaderProps) {
       : 'text-sage dark:text-sage-light';
 
   return (
-    <header className="sticky top-0 z-30 safe-pt bg-cream/92 dark:bg-night/92 backdrop-blur-md border-b border-line/80 dark:border-night-line">
+    <header className="sticky top-0 z-30 safe-pt nexo-glass-bar border-b">
       <div className="safe-px h-14 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
           <div className="w-9 h-9 rounded-xl bg-[#FAF8F5] dark:bg-[#141210] border border-line dark:border-night-line flex items-center justify-center shrink-0 shadow-[0_1px_4px_rgba(29,27,24,0.06)]">

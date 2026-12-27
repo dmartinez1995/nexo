@@ -1,4 +1,20 @@
-import type { CurrencyConfig, Expense, ExpenseCategory, SplitType, UserId } from '../types/nexo';
+import type {
+  CurrencyConfig,
+  Expense,
+  ExpenseCategory,
+  HouseholdContribution,
+  RecurrenceFrequency,
+  SplitType,
+  UserId,
+} from '../types/nexo';
+
+export const DEFAULT_CATEGORY_BUDGETS: Record<ExpenseCategory, number> = {
+  supermercado: 450,
+  alquiler: 950,
+  suministros: 150,
+  ocio: 200,
+  otros: 120,
+};
 
 export const EXPENSE_CATEGORY_META: Record<
   ExpenseCategory,
@@ -7,32 +23,32 @@ export const EXPENSE_CATEGORY_META: Record<
   supermercado: {
     label: 'Supermercado',
     emoji: '🛒',
-    colorClass: 'bg-sage-soft text-sage dark:bg-sage/20 dark:text-[#9FD0C1]',
+    colorClass: 'bg-sage-soft text-sage dark:bg-sage/20 dark:text-sage-light',
   },
   alquiler: {
     label: 'Alquiler',
     emoji: '🏠',
-    colorClass: 'bg-amber-soft text-[#9E6B18] dark:bg-amber/20 dark:text-[#F2C97D]',
+    colorClass: 'bg-amber-soft text-amber dark:bg-amber/20 dark:text-amber-light',
   },
   suministros: {
     label: 'Suministros',
     emoji: '💡',
-    colorClass: 'bg-cream-deep text-[#57534E] dark:bg-night-elevated dark:text-[#D5CCC2]',
+    colorClass: 'bg-cream-deep text-ink-soft dark:bg-night-elevated dark:text-night-muted',
   },
   ocio: {
     label: 'Ocio',
     emoji: '🍷',
-    colorClass: 'bg-rose-soft text-rose dark:bg-rose/20 dark:text-[#F0A6B3]',
+    colorClass: 'bg-rose-soft text-rose dark:bg-rose/20 dark:text-rose-light',
   },
   otros: {
     label: 'Otros',
     emoji: '📦',
-    colorClass: 'bg-terracotta-soft text-terracotta dark:bg-terracotta/20 dark:text-[#F5B09B]',
+    colorClass: 'bg-terracotta-soft text-terracotta dark:bg-terracotta/20 dark:text-terracotta-light',
   },
 };
 
 export interface BalanceSummary {
-  /** Positivo si B debe dinero a A; negativo si A debe dinero a B (en euros). */
+  /** Positivo si B debe dinero a A; negativo si A debe dinero a B. */
   netA: number;
   debtorId: UserId | null;
   creditorId: UserId | null;
@@ -66,8 +82,8 @@ export function getShareCentsForA(expense: Expense): number {
 }
 
 /**
- * Calcula el balance neto global entre A y B trabajando en céntimos enteros
- * para evitar errores de coma flotante.
+ * Calcula el balance neto global de liquidación entre A y B (separado de
+ * aportaciones y análisis de presupuesto). Trabaja en céntimos enteros.
  */
 export function calculateBalance(expenses: Expense[]): BalanceSummary {
   let netCentsA = 0;
@@ -95,6 +111,17 @@ export function calculateBalance(expenses: Expense[]): BalanceSummary {
   };
 }
 
+export function addMonthsToYearMonth(yearMonth: string, delta: number): string {
+  const [y, m] = yearMonth.split('-').map(Number);
+  if (!y || !m) return yearMonth;
+  const d = new Date(y, m - 1 + delta, 1);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
+
+export function getPreviousYearMonth(yearMonth: string): string {
+  return addMonthsToYearMonth(yearMonth, -1);
+}
+
 /**
  * Total gastado en un mes YYYY-MM (excluye liquidaciones).
  */
@@ -102,10 +129,194 @@ export function calculateMonthlyTotal(expenses: Expense[], yearMonth: string): n
   let cents = 0;
   for (const exp of expenses) {
     if (exp.isSettlement) continue;
-    if (exp.date.slice(0, 7) !== yearMonth) continue;
+    if (yearMonth !== 'all' && exp.date.slice(0, 7) !== yearMonth) continue;
     cents += Math.round(exp.amount * 100);
   }
   return cents / 100;
+}
+
+export function isExpenseCostco(exp: Expense): boolean {
+  if (exp.isCostco) return true;
+  return /\bcostco\b|\bkirkland\b/i.test(`${exp.title} ${exp.merchant ?? ''}`);
+}
+
+export interface MonthlyAnalytics {
+  yearMonth: string;
+  cashflowTotal: number;
+  effectiveTotal: number;
+  costcoCashflowTotal: number;
+  costcoProratedTotal: number;
+  costcoVisitCount: number;
+  byCategory: Record<ExpenseCategory, number>;
+  topCategories: { category: ExpenseCategory; amount: number; pct: number }[];
+  previousEffectiveTotal: number;
+  deltaAmount: number;
+  deltaPct: number | null;
+}
+
+function monthSliceCentsForExpense(
+  exp: Expense,
+  targetMonth: string,
+  prorateCostco: boolean
+): number {
+  if (exp.isSettlement || !Number.isFinite(exp.amount) || exp.amount <= 0) return 0;
+  const expMonth = exp.date.slice(0, 7);
+  if (targetMonth === 'all') return Math.round(exp.amount * 100);
+
+  const months =
+    prorateCostco && isExpenseCostco(exp)
+      ? Math.max(1, Math.min(12, Math.round(exp.prorateMonths ?? 1)))
+      : 1;
+
+  if (months === 1) {
+    return expMonth === targetMonth ? Math.round(exp.amount * 100) : 0;
+  }
+
+  for (let offset = 0; offset < months; offset++) {
+    if (addMonthsToYearMonth(expMonth, offset) === targetMonth) {
+      return Math.round((exp.amount * 100) / months);
+    }
+  }
+  return 0;
+}
+
+export function calculateMonthlyAnalytics(
+  expenses: Expense[],
+  yearMonth: string,
+  options: { prorateCostco: boolean }
+): MonthlyAnalytics {
+  const { prorateCostco } = options;
+  const categories: ExpenseCategory[] = ['supermercado', 'alquiler', 'suministros', 'ocio', 'otros'];
+  const byCategoryCents: Record<ExpenseCategory, number> = {
+    supermercado: 0,
+    alquiler: 0,
+    suministros: 0,
+    ocio: 0,
+    otros: 0,
+  };
+
+  let cashflowCents = 0;
+  let effectiveCents = 0;
+  let costcoCashflowCents = 0;
+  let costcoProratedCents = 0;
+  let costcoVisitCount = 0;
+
+  for (const exp of expenses) {
+    if (exp.isSettlement || !Number.isFinite(exp.amount) || exp.amount <= 0) continue;
+    const isCostco = isExpenseCostco(exp);
+    const inExactMonth = yearMonth === 'all' || exp.date.slice(0, 7) === yearMonth;
+    if (inExactMonth) {
+      const c = Math.round(exp.amount * 100);
+      cashflowCents += c;
+      if (isCostco) costcoCashflowCents += c;
+    }
+
+    const slice = monthSliceCentsForExpense(exp, yearMonth, prorateCostco);
+    if (slice > 0) {
+      effectiveCents += slice;
+      byCategoryCents[exp.category] += slice;
+      if (isCostco) {
+        costcoProratedCents += slice;
+        costcoVisitCount++;
+      }
+    }
+  }
+
+  const prevMonth = yearMonth === 'all' ? 'all' : getPreviousYearMonth(yearMonth);
+  let prevEffectiveCents = 0;
+  if (prevMonth !== 'all') {
+    for (const exp of expenses) {
+      prevEffectiveCents += monthSliceCentsForExpense(exp, prevMonth, prorateCostco);
+    }
+  }
+
+  const byCategory: Record<ExpenseCategory, number> = {
+    supermercado: byCategoryCents.supermercado / 100,
+    alquiler: byCategoryCents.alquiler / 100,
+    suministros: byCategoryCents.suministros / 100,
+    ocio: byCategoryCents.ocio / 100,
+    otros: byCategoryCents.otros / 100,
+  };
+
+  const effectiveTotal = effectiveCents / 100;
+  const topCategories = categories
+    .map((category) => ({
+      category,
+      amount: byCategory[category],
+      pct: effectiveTotal > 0 ? Math.round((byCategory[category] / effectiveTotal) * 100) : 0,
+    }))
+    .filter((c) => c.amount > 0)
+    .sort((a, b) => b.amount - a.amount);
+
+  const previousEffectiveTotal = prevEffectiveCents / 100;
+  const deltaAmount = (effectiveCents - prevEffectiveCents) / 100;
+  const deltaPct =
+    prevEffectiveCents > 0
+      ? Math.round(((effectiveCents - prevEffectiveCents) / prevEffectiveCents) * 100)
+      : null;
+
+  return {
+    yearMonth,
+    cashflowTotal: cashflowCents / 100,
+    effectiveTotal,
+    costcoCashflowTotal: costcoCashflowCents / 100,
+    costcoProratedTotal: costcoProratedCents / 100,
+    costcoVisitCount,
+    byCategory,
+    topCategories,
+    previousEffectiveTotal,
+    deltaAmount,
+    deltaPct,
+  };
+}
+
+export interface ContributionsSummary {
+  total: number;
+  byUser: Record<UserId, number>;
+  pctA: number;
+  pctB: number;
+}
+
+/**
+ * Resume cuánto aportó cada persona al fondo común en el mes (separado del
+ * saldo de liquidación de gastos).
+ */
+export function calculateMonthlyContributions(
+  contributions: HouseholdContribution[],
+  yearMonth: string
+): ContributionsSummary {
+  let centsA = 0;
+  let centsB = 0;
+  for (const c of contributions) {
+    if (!Number.isFinite(c.amount) || c.amount <= 0) continue;
+    if (yearMonth !== 'all' && c.date.slice(0, 7) !== yearMonth) continue;
+    if (c.userId === 'A') centsA += Math.round(c.amount * 100);
+    else centsB += Math.round(c.amount * 100);
+  }
+  const totalCents = centsA + centsB;
+  const pctA = totalCents > 0 ? Math.round((centsA / totalCents) * 100) : 50;
+  return {
+    total: totalCents / 100,
+    byUser: { A: centsA / 100, B: centsB / 100 },
+    pctA,
+    pctB: totalCents > 0 ? 100 - pctA : 50,
+  };
+}
+
+export function advanceDueDate(isoDate: string, frequency: RecurrenceFrequency): string {
+  const [y, m, d] = isoDate.split('-').map(Number);
+  if (!y || !m || !d) return isoDate;
+  if (frequency === 'weekly' || frequency === 'biweekly') {
+    const dt = new Date(y, m - 1, d + (frequency === 'weekly' ? 7 : 14));
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+  }
+  const addMonths = frequency === 'monthly' ? 1 : frequency === 'quarterly' ? 3 : 12;
+  const totalMonths = (m - 1) + addMonths;
+  const targetYear = y + Math.floor(totalMonths / 12);
+  const targetMonthIndex = ((totalMonths % 12) + 12) % 12;
+  const maxDay = new Date(targetYear, targetMonthIndex + 1, 0).getDate();
+  const safeDay = Math.min(d, maxDay);
+  return `${targetYear}-${String(targetMonthIndex + 1).padStart(2, '0')}-${String(safeDay).padStart(2, '0')}`;
 }
 
 /**

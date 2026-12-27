@@ -107,6 +107,8 @@ export type ShoppingCategory =
   | 'limpieza'
   | 'otros';
 
+export type ShoppingUrgency = 'normal' | 'alta';
+
 export interface ShoppingItem {
   id: string;
   name: string;
@@ -116,6 +118,13 @@ export interface ShoppingItem {
   inCart: boolean;
   addedBy: UserId;
   updatedAt: string;
+  store?: string;
+  urgency?: ShoppingUrgency;
+  isBulkRestock?: boolean;
+  buyCount?: number;
+  lastBoughtAt?: string;
+  avgIntervalDays?: number;
+  buyHistory?: string[];
 }
 
 export type ExpenseCategory =
@@ -140,6 +149,44 @@ export interface Expense {
   createdAt: string;
   isSettlement?: boolean;
   note?: string;
+  merchant?: string;
+  isCostco?: boolean;
+  /** Número de meses entre los que se puede prorratear la compra (1 = mes actual, 2..12 = reposición multipack/Costco). */
+  prorateMonths?: number;
+}
+
+export type RecurrenceFrequency = 'weekly' | 'biweekly' | 'monthly' | 'quarterly' | 'yearly';
+
+export interface RecurringExpense {
+  id: string;
+  title: string;
+  amount: number;
+  category: ExpenseCategory;
+  paidBy: UserId;
+  splitType: SplitType;
+  splitPercentA: number;
+  frequency: RecurrenceFrequency;
+  nextDueDate: string; // YYYY-MM-DD
+  active: boolean;
+  isCostco?: boolean;
+  prorateMonths?: number;
+  note?: string;
+  lastConfirmedAt?: string;
+}
+
+export interface HouseholdContribution {
+  id: string;
+  userId: UserId;
+  amount: number;
+  date: string; // YYYY-MM-DD
+  note?: string;
+  createdAt: string;
+}
+
+export interface FinancePreferences {
+  discreetMode: boolean;
+  prorateCostco: boolean;
+  categoryBudgets: Partial<Record<ExpenseCategory, number>>;
 }
 
 export type BuiltInMoodId =
@@ -234,6 +281,11 @@ export interface BucketItem {
   mapsUrl?: string;
   extraUrl?: string;
   budget?: string;
+  sortOrder?: number;
+  placeName?: string;
+  placeZone?: string;
+  placeCategory?: string;
+  placeNote?: string;
   createdBy: UserId;
   createdAt: string;
 }
@@ -274,6 +326,8 @@ export interface AppSettings {
   currency: CurrencyConfig;
   notifications: NotificationPreferences;
   cycle: CycleConfig;
+  customStores: string[];
+  finance: FinancePreferences;
 }
 
 export interface NexoState {
@@ -287,6 +341,8 @@ export interface NexoState {
   moods: Record<UserId, UserMood>;
   shopping: ShoppingItem[];
   expenses: Expense[];
+  recurringExpenses: RecurringExpense[];
+  contributions: HouseholdContribution[];
   importantDates: ImportantDate[];
   bucketList: BucketItem[];
   matchIdeas: MatchIdea[];
@@ -298,4 +354,6 @@ export interface ToastMessage {
   text: string;
   tone?: 'neutral' | 'success' | 'accent';
   emoji?: string;
+  actionLabel?: string;
+  onAction?: () => void;
 }

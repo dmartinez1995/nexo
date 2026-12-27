@@ -37,6 +37,8 @@ import {
 } from '../services/supabaseSync';
 import { generateInviteCode, hashPassword, normalizeEmail, validatePassword } from '../utils/auth';
 import { formatLocalISO } from '../utils/dates';
+import { calculateAvgIntervalDays } from '../utils/shoppingSuggestions';
+import { advanceDueDate } from '../utils/finance';
 import {
   NexoContext,
   type AuthResult,
@@ -58,6 +60,8 @@ import type {
   CyclePrivacy,
   CycleSymptomId,
   Expense,
+  FinancePreferences,
+  HouseholdContribution,
   HouseholdProfile,
   ImportantDate,
   Locale,
@@ -67,8 +71,10 @@ import type {
   NexoState,
   NotificationPreferences,
   QuestionCategory,
+  RecurringExpense,
   ShoppingCategory,
   ShoppingItem,
+  ShoppingUrgency,
   ToastMessage,
   UserFavorites,
   UserId,
@@ -103,19 +109,29 @@ type Action =
     }
   | { type: 'MARK_QA_PROMPT_SEEN'; userId: UserId; dateISO: string }
   | { type: 'SET_MOOD'; userId: UserId; moodIds: MoodId[]; note: string }
+  | { type: 'ADD_CUSTOM_STORE'; name: string }
+  | { type: 'REMOVE_CUSTOM_STORE'; name: string }
   | { type: 'TOGGLE_SHOPPING_ITEM'; id: string; userId: UserId }
   | { type: 'ADD_SHOPPING_ITEM'; item: ShoppingItem }
   | { type: 'UPDATE_SHOPPING_ITEM'; id: string; patch: Partial<Omit<ShoppingItem, 'id'>> }
   | { type: 'DELETE_SHOPPING_ITEM'; id: string }
+  | { type: 'UPDATE_FINANCE_PREFS'; patch: Partial<FinancePreferences> }
   | { type: 'ADD_EXPENSE'; expense: Expense }
+  | { type: 'ADD_EXPENSES_BATCH'; expenses: Expense[] }
   | { type: 'UPDATE_EXPENSE'; id: string; patch: Partial<Omit<Expense, 'id'>> }
   | { type: 'DELETE_EXPENSE'; id: string }
+  | { type: 'ADD_RECURRING_EXPENSE'; item: RecurringExpense }
+  | { type: 'UPDATE_RECURRING_EXPENSE'; id: string; patch: Partial<Omit<RecurringExpense, 'id'>> }
+  | { type: 'DELETE_RECURRING_EXPENSE'; id: string }
+  | { type: 'ADD_CONTRIBUTION'; item: HouseholdContribution }
+  | { type: 'DELETE_CONTRIBUTION'; id: string }
   | { type: 'ADD_DATE'; item: ImportantDate }
   | { type: 'UPDATE_DATE'; id: string; patch: Partial<Omit<ImportantDate, 'id'>> }
   | { type: 'DELETE_DATE'; id: string }
   | { type: 'ADD_BUCKET'; item: BucketItem }
   | { type: 'UPDATE_BUCKET'; id: string; patch: Partial<Omit<BucketItem, 'id'>> }
   | { type: 'DELETE_BUCKET'; id: string }
+  | { type: 'REORDER_BUCKET'; orderedIds: string[] }
   | { type: 'VOTE_MATCH'; id: string; userId: UserId; vote: 'like' | 'pass' }
   | { type: 'RESET_MATCH_VOTE'; id: string; userId: UserId }
   | { type: 'MARK_MATCH_SAVED'; id: string }
@@ -240,20 +256,57 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       };
     }
 
-    case 'TOGGLE_SHOPPING_ITEM':
+    case 'ADD_CUSTOM_STORE': {
+      const clean = action.name.trim();
+      if (!clean) return state;
+      const existing = state.settings.customStores ?? [];
+      if (existing.some((s) => s.toLowerCase() === clean.toLowerCase())) return state;
       return {
         ...state,
-        shopping: state.shopping.map((item) =>
-          item.id === action.id
-            ? {
-                ...item,
-                inCart: !item.inCart,
-                addedBy: !item.inCart ? action.userId : item.addedBy,
-                updatedAt: new Date().toISOString(),
-              }
-            : item
-        ),
+        settings: { ...state.settings, customStores: [...existing, clean] },
       };
+    }
+
+    case 'REMOVE_CUSTOM_STORE':
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          customStores: (state.settings.customStores ?? []).filter((s) => s !== action.name),
+        },
+      };
+
+    case 'TOGGLE_SHOPPING_ITEM': {
+      const nowIso = new Date().toISOString();
+      return {
+        ...state,
+        shopping: state.shopping.map((item) => {
+          if (item.id !== action.id) return item;
+          const nextInCart = !item.inCart;
+          // Al tachar como comprado (inCart: true -> false), actualizar historial determinista
+          if (!nextInCart) {
+            const nextHistory = [...(item.buyHistory ?? []), nowIso].slice(-10);
+            const nextCount = (item.buyCount ?? 0) + 1;
+            const nextAvg = calculateAvgIntervalDays(nextHistory) ?? item.avgIntervalDays;
+            return {
+              ...item,
+              inCart: false,
+              updatedAt: nowIso,
+              buyCount: nextCount,
+              lastBoughtAt: nowIso,
+              buyHistory: nextHistory,
+              avgIntervalDays: nextAvg,
+            };
+          }
+          return {
+            ...item,
+            inCart: true,
+            addedBy: action.userId,
+            updatedAt: nowIso,
+          };
+        }),
+      };
+    }
 
     case 'ADD_SHOPPING_ITEM':
       return {
@@ -276,8 +329,26 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
     case 'DELETE_SHOPPING_ITEM':
       return { ...state, shopping: state.shopping.filter((item) => item.id !== action.id) };
 
+    case 'UPDATE_FINANCE_PREFS':
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          finance: {
+            ...state.settings.finance,
+            ...action.patch,
+            categoryBudgets: action.patch.categoryBudgets
+              ? { ...state.settings.finance.categoryBudgets, ...action.patch.categoryBudgets }
+              : state.settings.finance.categoryBudgets,
+          },
+        },
+      };
+
     case 'ADD_EXPENSE':
       return { ...state, expenses: [action.expense, ...state.expenses] };
+
+    case 'ADD_EXPENSES_BATCH':
+      return { ...state, expenses: [...action.expenses, ...state.expenses] };
 
     case 'UPDATE_EXPENSE':
       return {
@@ -289,6 +360,32 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
 
     case 'DELETE_EXPENSE':
       return { ...state, expenses: state.expenses.filter((exp) => exp.id !== action.id) };
+
+    case 'ADD_RECURRING_EXPENSE':
+      return { ...state, recurringExpenses: [...state.recurringExpenses, action.item] };
+
+    case 'UPDATE_RECURRING_EXPENSE':
+      return {
+        ...state,
+        recurringExpenses: state.recurringExpenses.map((r) =>
+          r.id === action.id ? { ...r, ...action.patch } : r
+        ),
+      };
+
+    case 'DELETE_RECURRING_EXPENSE':
+      return {
+        ...state,
+        recurringExpenses: state.recurringExpenses.filter((r) => r.id !== action.id),
+      };
+
+    case 'ADD_CONTRIBUTION':
+      return { ...state, contributions: [action.item, ...state.contributions] };
+
+    case 'DELETE_CONTRIBUTION':
+      return {
+        ...state,
+        contributions: state.contributions.filter((c) => c.id !== action.id),
+      };
 
     case 'ADD_DATE':
       return { ...state, importantDates: [...state.importantDates, action.item] };
@@ -305,7 +402,12 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       return { ...state, importantDates: state.importantDates.filter((d) => d.id !== action.id) };
 
     case 'ADD_BUCKET':
-      return { ...state, bucketList: [action.item, ...state.bucketList] };
+      return {
+        ...state,
+        bucketList: state.bucketList.some((b) => b.id === action.item.id)
+          ? state.bucketList.map((b) => (b.id === action.item.id ? action.item : b))
+          : [action.item, ...state.bucketList],
+      };
 
     case 'UPDATE_BUCKET':
       return {
@@ -317,6 +419,16 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
 
     case 'DELETE_BUCKET':
       return { ...state, bucketList: state.bucketList.filter((b) => b.id !== action.id) };
+
+    case 'REORDER_BUCKET': {
+      const orderMap = new Map(action.orderedIds.map((id, idx) => [id, idx]));
+      return {
+        ...state,
+        bucketList: state.bucketList.map((b) =>
+          orderMap.has(b.id) ? { ...b, sortOrder: orderMap.get(b.id)! } : b
+        ),
+      };
+    }
 
     case 'VOTE_MATCH':
       return {
@@ -612,13 +724,29 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const pushToast = useCallback(
-    (text: string, opts?: { emoji?: string; tone?: ToastMessage['tone'] }) => {
+    (
+      text: string,
+      opts?: {
+        emoji?: string;
+        tone?: ToastMessage['tone'];
+        actionLabel?: string;
+        onAction?: () => void;
+      }
+    ) => {
       const id = createId('toast');
-      const next: ToastMessage = { id, text, emoji: opts?.emoji, tone: opts?.tone ?? 'neutral' };
+      const next: ToastMessage = {
+        id,
+        text,
+        emoji: opts?.emoji,
+        tone: opts?.tone ?? 'neutral',
+        actionLabel: opts?.actionLabel,
+        onAction: opts?.onAction,
+      };
       setToasts((prev) => [...prev.slice(-2), next]);
+      const ms = opts?.onAction ? 5500 : 2800;
       window.setTimeout(() => {
         setToasts((prev) => prev.filter((item) => item.id !== id));
-      }, 2800);
+      }, ms);
     },
     []
   );
@@ -1617,23 +1745,68 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     });
   }, [pushToast, refreshCloudState]);
 
+  const addCustomStore = useCallback(
+    (name: string) => {
+      const clean = name.trim();
+      if (!clean) return;
+      const existing = stateRef.current.settings.customStores ?? [];
+      if (existing.some((s) => s.toLowerCase() === clean.toLowerCase())) return;
+      const next = [...existing, clean];
+      dispatch({ type: 'ADD_CUSTOM_STORE', name: clean });
+      syncOp('UPDATE_HOUSEHOLD_SETTINGS', { custom_stores: next });
+      pushToast(`${clean}`, { emoji: '🏪', tone: 'success' });
+    },
+    [pushToast, syncOp]
+  );
+
+  const removeCustomStore = useCallback(
+    (name: string) => {
+      const next = (stateRef.current.settings.customStores ?? []).filter((s) => s !== name);
+      dispatch({ type: 'REMOVE_CUSTOM_STORE', name });
+      syncOp('UPDATE_HOUSEHOLD_SETTINGS', { custom_stores: next });
+    },
+    [syncOp]
+  );
+
+  const serializeShoppingItem = (item: ShoppingItem) => ({
+    client_id: item.id,
+    name: item.name,
+    emoji: item.emoji,
+    category: item.category,
+    note: item.note,
+    in_cart: item.inCart,
+    added_by: item.addedBy,
+    store: item.store ?? null,
+    urgency: item.urgency ?? 'normal',
+    is_bulk_restock: Boolean(item.isBulkRestock),
+    buy_count: item.buyCount ?? 0,
+    last_bought_at: item.lastBoughtAt ?? null,
+    avg_interval_days: item.avgIntervalDays ?? null,
+    buy_history: item.buyHistory ?? [],
+  });
+
   const toggleShoppingItem = useCallback(
     (id: string) => {
       const cur = stateRef.current;
       const target = cur.shopping.find((item) => item.id === id);
       if (!target) return;
       const nextInCart = !target.inCart;
-      const nextAddedBy = nextInCart ? cur.activeUserId : target.addedBy;
+      const nowIso = new Date().toISOString();
+      const updatedItem: ShoppingItem = nextInCart
+        ? { ...target, inCart: true, addedBy: cur.activeUserId, updatedAt: nowIso }
+        : {
+            ...target,
+            inCart: false,
+            updatedAt: nowIso,
+            buyCount: (target.buyCount ?? 0) + 1,
+            lastBoughtAt: nowIso,
+            buyHistory: [...(target.buyHistory ?? []), nowIso].slice(-10),
+            avgIntervalDays:
+              calculateAvgIntervalDays([...(target.buyHistory ?? []), nowIso].slice(-10)) ??
+              target.avgIntervalDays,
+          };
       dispatch({ type: 'TOGGLE_SHOPPING_ITEM', id, userId: cur.activeUserId });
-      syncOp('UPSERT_SHOPPING_ITEM', {
-        client_id: target.id,
-        name: target.name,
-        emoji: target.emoji,
-        category: target.category,
-        note: target.note,
-        in_cart: nextInCart,
-        added_by: nextAddedBy,
-      });
+      syncOp('UPSERT_SHOPPING_ITEM', serializeShoppingItem(updatedItem));
       const actor = cur.users[cur.activeUserId].name;
       if (nextInCart) pushToast(`${actor}: ${target.name}`, { emoji: target.emoji, tone: 'accent' });
       else pushToast(`${target.name}`, { emoji: '✓', tone: 'success' });
@@ -1649,6 +1822,9 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       category: ShoppingCategory;
       note?: string;
       inCart?: boolean;
+      store?: string;
+      urgency?: ShoppingUrgency;
+      isBulkRestock?: boolean;
     }) => {
       const cur = stateRef.current;
       const item: ShoppingItem = {
@@ -1660,17 +1836,14 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         inCart: input.inCart ?? true,
         addedBy: cur.activeUserId,
         updatedAt: new Date().toISOString(),
+        store: input.store?.trim() || undefined,
+        urgency: input.urgency ?? 'normal',
+        isBulkRestock: Boolean(input.isBulkRestock),
+        buyCount: 0,
+        buyHistory: [],
       };
       dispatch({ type: 'ADD_SHOPPING_ITEM', item });
-      syncOp('UPSERT_SHOPPING_ITEM', {
-        client_id: item.id,
-        name: item.name,
-        emoji: item.emoji,
-        category: item.category,
-        note: item.note,
-        in_cart: item.inCart,
-        added_by: item.addedBy,
-      });
+      syncOp('UPSERT_SHOPPING_ITEM', serializeShoppingItem(item));
       pushToast(`${cur.users[cur.activeUserId].name}: ${item.name}`, {
         emoji: item.emoji,
         tone: 'accent',
@@ -1684,16 +1857,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       const target = stateRef.current.shopping.find((i) => i.id === id);
       dispatch({ type: 'UPDATE_SHOPPING_ITEM', id, patch });
       if (target) {
-        const merged = { ...target, ...patch };
-        syncOp('UPSERT_SHOPPING_ITEM', {
-          client_id: id,
-          name: merged.name,
-          emoji: merged.emoji,
-          category: merged.category,
-          note: merged.note,
-          in_cart: merged.inCart,
-          added_by: merged.addedBy,
-        });
+        syncOp('UPSERT_SHOPPING_ITEM', serializeShoppingItem({ ...target, ...patch }));
       }
     },
     [syncOp]
@@ -1708,6 +1872,38 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     [pushToast, syncOp, t.common.delete]
   );
 
+  const updateFinancePrefs = useCallback(
+    (patch: Partial<FinancePreferences>) => {
+      const cur = stateRef.current.settings.finance;
+      const next: FinancePreferences = {
+        ...cur,
+        ...patch,
+        categoryBudgets: patch.categoryBudgets
+          ? { ...cur.categoryBudgets, ...patch.categoryBudgets }
+          : cur.categoryBudgets,
+      };
+      dispatch({ type: 'UPDATE_FINANCE_PREFS', patch });
+      syncOp('UPDATE_HOUSEHOLD_SETTINGS', { finance_prefs: next });
+    },
+    [syncOp]
+  );
+
+  const serializeExpense = (expense: Expense) => ({
+    client_id: expense.id,
+    title: expense.title,
+    amount: expense.amount,
+    category: expense.category,
+    paid_by: expense.paidBy,
+    split_type: expense.splitType,
+    split_percent_a: expense.splitPercentA,
+    expense_date: expense.date,
+    is_settlement: Boolean(expense.isSettlement),
+    note: expense.note ?? null,
+    merchant: expense.merchant ?? null,
+    is_costco: Boolean(expense.isCostco),
+    prorate_months: Math.max(1, Math.min(12, Math.round(expense.prorateMonths ?? 1))),
+  });
+
   const addExpense = useCallback(
     (input: Omit<Expense, 'id' | 'createdAt'>) => {
       const expense: Expense = {
@@ -1716,24 +1912,36 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         createdAt: new Date().toISOString(),
       };
       dispatch({ type: 'ADD_EXPENSE', expense });
-      syncOp('UPSERT_EXPENSE', {
-        client_id: expense.id,
-        title: expense.title,
-        amount: expense.amount,
-        category: expense.category,
-        paid_by: expense.paidBy,
-        split_type: expense.splitType,
-        split_percent_a: expense.splitPercentA,
-        expense_date: expense.date,
-        is_settlement: Boolean(expense.isSettlement),
-        note: expense.note ?? null,
-      });
+      syncOp('UPSERT_EXPENSE', serializeExpense(expense));
       pushToast(input.isSettlement ? t.casa.settledTitle : `${input.title}`, {
-        emoji: input.isSettlement ? '🤝' : '💶',
+        emoji: input.isSettlement ? '🤝' : input.isCostco ? '📦' : '💶',
         tone: 'success',
       });
     },
     [pushToast, syncOp, t.casa.settledTitle]
+  );
+
+  const addExpensesBatch = useCallback(
+    (items: Omit<Expense, 'id' | 'createdAt'>[]) => {
+      if (items.length === 0) return;
+      const nowIso = new Date().toISOString();
+      const created: Expense[] = items.map((input, idx) => ({
+        ...input,
+        id: `${createId('exp')}-${idx}`,
+        createdAt: nowIso,
+      }));
+      dispatch({ type: 'ADD_EXPENSES_BATCH', expenses: created });
+      for (const exp of created) {
+        syncOp('UPSERT_EXPENSE', serializeExpense(exp));
+      }
+      pushToast(
+        locale === 'en'
+          ? `Imported ${created.length} expenses`
+          : `${created.length} movimientos importados`,
+        { emoji: '🧾', tone: 'success' }
+      );
+    },
+    [locale, pushToast, syncOp]
   );
 
   const updateExpense = useCallback(
@@ -1741,19 +1949,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       const target = stateRef.current.expenses.find((e) => e.id === id);
       dispatch({ type: 'UPDATE_EXPENSE', id, patch });
       if (target) {
-        const merged = { ...target, ...patch };
-        syncOp('UPSERT_EXPENSE', {
-          client_id: id,
-          title: merged.title,
-          amount: merged.amount,
-          category: merged.category,
-          paid_by: merged.paidBy,
-          split_type: merged.splitType,
-          split_percent_a: merged.splitPercentA,
-          expense_date: merged.date,
-          is_settlement: Boolean(merged.isSettlement),
-          note: merged.note ?? null,
-        });
+        syncOp('UPSERT_EXPENSE', serializeExpense({ ...target, ...patch }));
       }
       pushToast(t.common.save, { tone: 'success' });
     },
@@ -1764,6 +1960,128 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     (id: string) => {
       dispatch({ type: 'DELETE_EXPENSE', id });
       syncOp('DELETE_EXPENSE', { client_id: id });
+      pushToast(t.common.delete, { tone: 'neutral' });
+    },
+    [pushToast, syncOp, t.common.delete]
+  );
+
+  const serializeRecurring = (r: RecurringExpense) => ({
+    client_id: r.id,
+    title: r.title,
+    amount: r.amount,
+    category: r.category,
+    paid_by: r.paidBy,
+    split_type: r.splitType,
+    split_percent_a: r.splitPercentA,
+    frequency: r.frequency,
+    next_due_date: r.nextDueDate,
+    active: r.active,
+    is_costco: Boolean(r.isCostco),
+    prorate_months: Math.max(1, Math.min(12, Math.round(r.prorateMonths ?? 1))),
+    note: r.note ?? null,
+    last_confirmed_at: r.lastConfirmedAt ?? null,
+  });
+
+  const addRecurringExpense = useCallback(
+    (input: Omit<RecurringExpense, 'id'>) => {
+      const item: RecurringExpense = { ...input, id: createId('rec') };
+      dispatch({ type: 'ADD_RECURRING_EXPENSE', item });
+      syncOp('UPSERT_RECURRING_EXPENSE', serializeRecurring(item));
+      pushToast(item.title, { emoji: '🔁', tone: 'success' });
+    },
+    [pushToast, syncOp]
+  );
+
+  const updateRecurringExpense = useCallback(
+    (id: string, patch: Partial<Omit<RecurringExpense, 'id'>>) => {
+      const target = stateRef.current.recurringExpenses.find((r) => r.id === id);
+      dispatch({ type: 'UPDATE_RECURRING_EXPENSE', id, patch });
+      if (target) {
+        syncOp('UPSERT_RECURRING_EXPENSE', serializeRecurring({ ...target, ...patch }));
+      }
+    },
+    [syncOp]
+  );
+
+  const deleteRecurringExpense = useCallback(
+    (id: string) => {
+      dispatch({ type: 'DELETE_RECURRING_EXPENSE', id });
+      syncOp('DELETE_RECURRING_EXPENSE', { client_id: id });
+      pushToast(t.common.delete, { tone: 'neutral' });
+    },
+    [pushToast, syncOp, t.common.delete]
+  );
+
+  const confirmRecurringExpense = useCallback(
+    (id: string) => {
+      const target = stateRef.current.recurringExpenses.find((r) => r.id === id);
+      if (!target) return;
+      const todayISO = formatLocalISO(new Date());
+      const nowIso = new Date().toISOString();
+      const expense: Expense = {
+        id: createId('exp'),
+        title: target.title,
+        amount: target.amount,
+        category: target.category,
+        paidBy: target.paidBy,
+        splitType: target.splitType,
+        splitPercentA: target.splitPercentA,
+        date: todayISO,
+        createdAt: nowIso,
+        note: target.note,
+        merchant: target.isCostco ? 'Costco' : undefined,
+        isCostco: Boolean(target.isCostco),
+        prorateMonths: target.prorateMonths ?? 1,
+      };
+      const nextDueDate = advanceDueDate(target.nextDueDate, target.frequency);
+      const updatedRec: RecurringExpense = {
+        ...target,
+        nextDueDate,
+        lastConfirmedAt: nowIso,
+      };
+      dispatch({ type: 'ADD_EXPENSE', expense });
+      dispatch({
+        type: 'UPDATE_RECURRING_EXPENSE',
+        id,
+        patch: { nextDueDate, lastConfirmedAt: nowIso },
+      });
+      syncOp('UPSERT_EXPENSE', serializeExpense(expense));
+      syncOp('UPSERT_RECURRING_EXPENSE', serializeRecurring(updatedRec));
+      pushToast(
+        locale === 'en' ? `Logged: ${target.title}` : `Registrado: ${target.title}`,
+        { emoji: '✅', tone: 'success' }
+      );
+    },
+    [locale, pushToast, syncOp]
+  );
+
+  const addContribution = useCallback(
+    (input: Omit<HouseholdContribution, 'id' | 'createdAt'>) => {
+      const item: HouseholdContribution = {
+        ...input,
+        id: createId('ctr'),
+        createdAt: new Date().toISOString(),
+      };
+      dispatch({ type: 'ADD_CONTRIBUTION', item });
+      syncOp('UPSERT_CONTRIBUTION', {
+        client_id: item.id,
+        user_slot: item.userId,
+        amount: item.amount,
+        contribution_date: item.date,
+        note: item.note ?? null,
+      });
+      pushToast(
+        locale === 'en' ? 'Contribution logged' : 'Aporte registrado',
+        { emoji: '💰', tone: 'success' }
+      );
+    },
+    [locale, pushToast, syncOp]
+  );
+
+  const deleteContribution = useCallback(
+    (id: string) => {
+      dispatch({ type: 'DELETE_CONTRIBUTION', id });
+      syncOp('DELETE_CONTRIBUTION', { client_id: id });
       pushToast(t.common.delete, { tone: 'neutral' });
     },
     [pushToast, syncOp, t.common.delete]
@@ -1825,6 +2143,26 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     [pushToast, syncOp, t.common.delete]
   );
 
+  const serializeBucketItem = (item: BucketItem) => ({
+    client_id: item.id,
+    title: item.title,
+    category: item.category,
+    emoji: item.emoji,
+    completed: item.completed,
+    completed_at: item.completedAt ?? null,
+    memory_note: item.memoryNote ?? null,
+    location: item.location ?? item.placeName ?? null,
+    maps_url: item.mapsUrl ?? null,
+    extra_url: item.extraUrl ?? null,
+    budget: item.budget ?? null,
+    sort_order: item.sortOrder ?? 0,
+    place_name: item.placeName ?? null,
+    place_zone: item.placeZone ?? null,
+    place_category: item.placeCategory ?? null,
+    place_note: item.placeNote ?? null,
+    created_by: item.createdBy,
+  });
+
   const addBucketItem = useCallback(
     (input: {
       title: string;
@@ -1834,35 +2172,35 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       mapsUrl?: string;
       extraUrl?: string;
       budget?: string;
+      placeName?: string;
+      placeZone?: string;
+      placeCategory?: string;
+      placeNote?: string;
     }) => {
+      const minOrder = stateRef.current.bucketList.reduce(
+        (acc, b) => Math.min(acc, b.sortOrder ?? 0),
+        0
+      );
       const item: BucketItem = {
         id: createId('bkt'),
         title: input.title.trim(),
         category: input.category,
         emoji: input.emoji,
         completed: false,
-        location: input.location,
+        location: input.location || input.placeName,
         mapsUrl: input.mapsUrl,
         extraUrl: input.extraUrl,
         budget: input.budget,
+        sortOrder: minOrder - 1,
+        placeName: input.placeName,
+        placeZone: input.placeZone,
+        placeCategory: input.placeCategory,
+        placeNote: input.placeNote,
         createdBy: stateRef.current.activeUserId,
         createdAt: new Date().toISOString(),
       };
       dispatch({ type: 'ADD_BUCKET', item });
-      syncOp('UPSERT_BUCKET_ITEM', {
-        client_id: item.id,
-        title: item.title,
-        category: item.category,
-        emoji: item.emoji,
-        completed: item.completed,
-        completed_at: null,
-        memory_note: null,
-        location: item.location ?? null,
-        maps_url: item.mapsUrl ?? null,
-        extra_url: item.extraUrl ?? null,
-        budget: item.budget ?? null,
-        created_by: item.createdBy,
-      });
+      syncOp('UPSERT_BUCKET_ITEM', serializeBucketItem(item));
       pushToast(input.title, { emoji: input.emoji, tone: 'success' });
     },
     [pushToast, syncOp]
@@ -1873,33 +2211,84 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       const target = stateRef.current.bucketList.find((b) => b.id === id);
       dispatch({ type: 'UPDATE_BUCKET', id, patch });
       if (target) {
-        const merged = { ...target, ...patch };
-        syncOp('UPSERT_BUCKET_ITEM', {
-          client_id: id,
-          title: merged.title,
-          category: merged.category,
-          emoji: merged.emoji,
-          completed: merged.completed,
-          completed_at: merged.completedAt ?? null,
-          memory_note: merged.memoryNote ?? null,
-          location: merged.location ?? null,
-          maps_url: merged.mapsUrl ?? null,
-          extra_url: merged.extraUrl ?? null,
-          budget: merged.budget ?? null,
-          created_by: merged.createdBy,
-        });
+        syncOp('UPSERT_BUCKET_ITEM', serializeBucketItem({ ...target, ...patch }));
       }
     },
     [syncOp]
   );
 
+  const restoreBucketItem = useCallback(
+    (item: BucketItem) => {
+      dispatch({ type: 'ADD_BUCKET', item });
+      syncOp('UPSERT_BUCKET_ITEM', serializeBucketItem(item));
+      pushToast(
+        locale === 'en' ? 'Plan restored' : 'Plan restaurado',
+        { emoji: '↩️', tone: 'success' }
+      );
+    },
+    [locale, pushToast, syncOp]
+  );
+
   const deleteBucketItem = useCallback(
     (id: string) => {
+      const snapshot = stateRef.current.bucketList.find((b) => b.id === id);
       dispatch({ type: 'DELETE_BUCKET', id });
       syncOp('DELETE_BUCKET_ITEM', { client_id: id });
-      pushToast(t.common.delete, { tone: 'neutral' });
+      pushToast(t.common.delete, {
+        tone: 'neutral',
+        actionLabel: snapshot ? (locale === 'en' ? 'Undo' : 'Deshacer') : undefined,
+        onAction: snapshot ? () => restoreBucketItem(snapshot) : undefined,
+      });
     },
-    [pushToast, syncOp, t.common.delete]
+    [locale, pushToast, restoreBucketItem, syncOp, t.common.delete]
+  );
+
+  const duplicateBucketItem = useCallback(
+    (id: string): BucketItem | null => {
+      const target = stateRef.current.bucketList.find((b) => b.id === id);
+      if (!target) return null;
+      const copy: BucketItem = {
+        ...target,
+        id: createId('bkt'),
+        title: `${target.title} (copia)`,
+        completed: false,
+        completedAt: undefined,
+        memoryNote: undefined,
+        sortOrder: (target.sortOrder ?? 0) - 0.5,
+        createdBy: stateRef.current.activeUserId,
+        createdAt: new Date().toISOString(),
+      };
+      dispatch({ type: 'ADD_BUCKET', item: copy });
+      syncOp('UPSERT_BUCKET_ITEM', serializeBucketItem(copy));
+      pushToast(
+        locale === 'en' ? 'Plan duplicated' : 'Plan duplicado',
+        {
+          emoji: '📄',
+          tone: 'success',
+          actionLabel: locale === 'en' ? 'Undo' : 'Deshacer',
+          onAction: () => {
+            dispatch({ type: 'DELETE_BUCKET', id: copy.id });
+            syncOp('DELETE_BUCKET_ITEM', { client_id: copy.id });
+          },
+        }
+      );
+      return copy;
+    },
+    [locale, pushToast, syncOp]
+  );
+
+  const reorderBucketItems = useCallback(
+    (orderedIds: string[]) => {
+      dispatch({ type: 'REORDER_BUCKET', orderedIds });
+      const curList = stateRef.current.bucketList;
+      orderedIds.forEach((id, idx) => {
+        const target = curList.find((b) => b.id === id);
+        if (target && (target.sortOrder ?? 0) !== idx) {
+          syncOp('UPSERT_BUCKET_ITEM', serializeBucketItem({ ...target, sortOrder: idx }));
+        }
+      });
+    },
+    [syncOp]
   );
 
   const voteMatchIdea = useCallback(
@@ -2352,19 +2741,32 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       markQuestionPromptSeen,
       setMood,
       seedDefaultShoppingCatalog,
+      addCustomStore,
+      removeCustomStore,
       toggleShoppingItem,
       addShoppingItem,
       updateShoppingItem,
       deleteShoppingItem,
+      updateFinancePrefs,
       addExpense,
+      addExpensesBatch,
       updateExpense,
       deleteExpense,
+      addRecurringExpense,
+      updateRecurringExpense,
+      deleteRecurringExpense,
+      confirmRecurringExpense,
+      addContribution,
+      deleteContribution,
       addImportantDate,
       updateImportantDate,
       deleteImportantDate,
       addBucketItem,
       updateBucketItem,
       deleteBucketItem,
+      restoreBucketItem,
+      duplicateBucketItem,
+      reorderBucketItems,
       voteMatchIdea,
       resetMatchVote,
       saveMatchToBucket,
@@ -2426,19 +2828,32 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       markQuestionPromptSeen,
       setMood,
       seedDefaultShoppingCatalog,
+      addCustomStore,
+      removeCustomStore,
       toggleShoppingItem,
       addShoppingItem,
       updateShoppingItem,
       deleteShoppingItem,
+      updateFinancePrefs,
       addExpense,
+      addExpensesBatch,
       updateExpense,
       deleteExpense,
+      addRecurringExpense,
+      updateRecurringExpense,
+      deleteRecurringExpense,
+      confirmRecurringExpense,
+      addContribution,
+      deleteContribution,
       addImportantDate,
       updateImportantDate,
       deleteImportantDate,
       addBucketItem,
       updateBucketItem,
       deleteBucketItem,
+      restoreBucketItem,
+      duplicateBucketItem,
+      reorderBucketItems,
       voteMatchIdea,
       resetMatchVote,
       saveMatchToBucket,
