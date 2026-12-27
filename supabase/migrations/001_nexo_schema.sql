@@ -933,3 +933,33 @@ begin
     end;
   end loop;
 end $$;
+
+-- ----------------------------------------------------------------------------
+-- 8. Permisos mínimos explícitos (Postgres 17 / Supabase endurecido)
+--    - `anon`: sin acceso a tablas de negocio.
+--    - `authenticated`: acceso controlado estrictamente por RLS y RPCs.
+-- ----------------------------------------------------------------------------
+grant usage on schema public to authenticated;
+revoke all on all tables in schema public from anon;
+
+grant select, update, delete on table public.households to authenticated;
+grant select, update on table public.household_members to authenticated;
+
+grant select, insert, update, delete on table
+  public.household_profiles,
+  public.household_dependents,
+  public.care_tasks,
+  public.shopping_items,
+  public.expenses,
+  public.moods,
+  public.question_answers,
+  public.cycle_configs,
+  public.cycle_periods,
+  public.cycle_period_days,
+  public.cycle_day_symptoms,
+  public.cycle_day_notes,
+  public.important_dates,
+  public.bucket_items,
+  public.match_ideas
+to authenticated;
+
