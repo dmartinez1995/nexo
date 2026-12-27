@@ -167,8 +167,8 @@ export function AuthScreen() {
     return (
       <div className="min-h-dvh w-full max-w-[460px] sm:max-w-[500px] mx-auto bg-cream dark:bg-night safe-px safe-pt safe-pb py-8 flex flex-col justify-center gap-5 shadow-[0_0_50px_rgba(31,29,27,0.08)]">
         <div className="text-center space-y-2">
-          <div className="w-16 h-16 mx-auto rounded-[22px] bg-white dark:bg-night-surface border border-line dark:border-night-line shadow-sm flex items-center justify-center">
-            <NexoLogo size={40} />
+          <div className="w-[72px] h-[72px] mx-auto rounded-[22px] bg-[#FAF8F5] dark:bg-[#141210] border border-line dark:border-night-line shadow-sm flex items-center justify-center">
+            <NexoLogo size={54} />
           </div>
           <h1 className="text-[22px] font-extrabold text-ink dark:text-night-ink">
             {isEn ? 'Set up your home' : 'Configura tu hogar'}
@@ -380,8 +380,8 @@ export function AuthScreen() {
       {/* Marca y formulario */}
       <div className="my-auto py-5 space-y-4">
         <div className="text-center space-y-2">
-          <div className="w-16 h-16 mx-auto rounded-[22px] bg-white dark:bg-night-surface border border-line dark:border-night-line shadow-sm flex items-center justify-center animate-nexo-float">
-            <NexoLogo size={42} />
+          <div className="w-20 h-20 mx-auto rounded-[24px] bg-[#FAF8F5] dark:bg-[#141210] border border-line dark:border-night-line shadow-sm flex items-center justify-center animate-nexo-float">
+            <NexoLogo size={60} />
           </div>
           <h1 className="text-[28px] font-extrabold tracking-tight text-ink dark:text-night-ink leading-none">
             Nexo

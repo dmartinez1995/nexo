@@ -1,5 +1,16 @@
-const CACHE_NAME = 'nexo-shell-v11';
-const APP_SHELL = ['./', './index.html', './manifest.json', './icon.svg'];
+const CACHE_NAME = 'nexo-shell-v12';
+const APP_SHELL = [
+  './',
+  './index.html',
+  './manifest.json',
+  './icon.svg',
+  './favicon-32.png',
+  './apple-touch-icon.png',
+  './icon-192.png',
+  './icon-512.png',
+  './icon-maskable-192.png',
+  './icon-maskable-512.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

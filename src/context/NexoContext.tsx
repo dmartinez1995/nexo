@@ -594,8 +594,13 @@ export function NexoProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     const root = document.documentElement;
-    if (state.settings.darkMode) root.classList.add('dark');
+    const isDark = state.settings.darkMode;
+    if (isDark) root.classList.add('dark');
     else root.classList.remove('dark');
+    const color = isDark ? '#141210' : '#FAF8F5';
+    document.querySelectorAll('meta[name="theme-color"]').forEach((meta) => {
+      meta.setAttribute('content', color);
+    });
   }, [state.settings.darkMode]);
 
   useEffect(() => {

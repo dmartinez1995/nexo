@@ -50,14 +50,14 @@ export async function sendLocalNotification(
       if (reg && typeof reg.showNotification === 'function') {
         await reg.showNotification(title, {
           body,
-          icon: './icon.svg',
-          badge: './icon.svg',
+          icon: './icon-192.png',
+          badge: './icon-192.png',
           tag,
         });
         return true;
       }
     }
-    new Notification(title, { body, icon: './icon.svg', tag });
+    new Notification(title, { body, icon: './icon-192.png', tag });
     return true;
   } catch {
     return false;
