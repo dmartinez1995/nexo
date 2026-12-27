@@ -1,7 +1,29 @@
 import { createInitialState } from '../data/mockData';
-import type { Locale, NexoState } from '../types/nexo';
+import type { Locale, NexoState, QuestionAnswer } from '../types/nexo';
 
 export const STORAGE_KEY = 'nexo_state_v1';
+const CYCLE_SHARE_MIGRATION_KEY = 'nexo_v7_cycle_share_migrated';
+
+const LEGACY_QUESTION_ID_MAP: Record<string, string> = {
+  'q-coffee-drink': 'q-coffee-order',
+  'q-flowers-or-detail': 'q-small-detail',
+};
+
+function normalizeQuestionAnswers(rawList: unknown, fallback: QuestionAnswer[]): QuestionAnswer[] {
+  if (!Array.isArray(rawList)) return fallback;
+  const seen = new Set<string>();
+  const result: QuestionAnswer[] = [];
+  for (const item of rawList) {
+    if (!item || typeof item !== 'object') continue;
+    const entry = item as QuestionAnswer;
+    if (typeof entry.questionId !== 'string') continue;
+    const mappedId = LEGACY_QUESTION_ID_MAP[entry.questionId] ?? entry.questionId;
+    if (seen.has(mappedId)) continue;
+    seen.add(mappedId);
+    result.push(mappedId === entry.questionId ? entry : { ...entry, questionId: mappedId });
+  }
+  return result;
+}
 
 /**
  * Interfaz preparada para sustituir fácilmente `localStorage` por Supabase/Firebase
@@ -162,8 +184,8 @@ export function normalizeState(raw: unknown): NexoState {
       B: mergeUser('B', rawUserB),
     },
     questionAnswers: {
-      A: Array.isArray(rawQA.A) ? (rawQA.A as NexoState['questionAnswers']['A']) : fallback.questionAnswers.A,
-      B: Array.isArray(rawQA.B) ? (rawQA.B as NexoState['questionAnswers']['B']) : fallback.questionAnswers.B,
+      A: normalizeQuestionAnswers(rawQA.A, fallback.questionAnswers.A),
+      B: normalizeQuestionAnswers(rawQA.B, fallback.questionAnswers.B),
     },
     moods: {
       A: moodA,
@@ -266,10 +288,25 @@ class LocalStorageAdapter implements StorageAdapter {
       if (!saved) {
         const initial = createInitialState();
         this.save(initial);
+        try {
+          window.localStorage.setItem(CYCLE_SHARE_MIGRATION_KEY, '1');
+        } catch {
+          // ignore
+        }
         return initial;
       }
       const parsed: unknown = JSON.parse(saved);
-      return normalizeState(parsed);
+      const loaded = normalizeState(parsed);
+      try {
+        if (!window.localStorage.getItem(CYCLE_SHARE_MIGRATION_KEY)) {
+          loaded.settings.cycle.privacy.shareNotes = true;
+          this.save(loaded);
+          window.localStorage.setItem(CYCLE_SHARE_MIGRATION_KEY, '1');
+        }
+      } catch {
+        // ignore
+      }
+      return loaded;
     } catch {
       return createInitialState();
     }

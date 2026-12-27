@@ -6,6 +6,7 @@ import {
   QUESTION_CATEGORY_LABELS,
   type BankQuestion,
 } from '../../data/questionBank';
+import type { UserId } from '../../types/nexo';
 import { Modal } from '../ui/Modal';
 
 interface QuestionFlowModalProps {
@@ -13,6 +14,7 @@ interface QuestionFlowModalProps {
   onClose: () => void;
   initialQuestion?: BankQuestion | null;
   mode: 'onboarding' | 'continuous' | 'edit';
+  targetUserId?: UserId;
   editingAnswer?: string;
   editingSelectedOptions?: string[];
 }
@@ -60,6 +62,7 @@ export function QuestionFlowModal({
   onClose,
   initialQuestion,
   mode,
+  targetUserId,
   editingAnswer,
   editingSelectedOptions,
 }: QuestionFlowModalProps) {
@@ -67,11 +70,12 @@ export function QuestionFlowModal({
     useNexo();
   const isEn = locale === 'en';
   const isEdit = mode === 'edit';
+  const ownerUserId: UserId = targetUserId ?? state.activeUserId;
 
   const answeredSet = useMemo(() => {
-    const list = state.questionAnswers[state.activeUserId] ?? [];
+    const list = state.questionAnswers[ownerUserId] ?? [];
     return new Set(list.map((q) => q.questionId));
-  }, [state.activeUserId, state.questionAnswers]);
+  }, [ownerUserId, state.questionAnswers]);
 
   const initialActive = initialQuestion ?? pickNextUnanswered(answeredSet);
   const initParsed = useMemo(
@@ -91,7 +95,7 @@ export function QuestionFlowModal({
     : current ?? initialQuestion ?? pickNextUnanswered(answeredSet);
 
   // Reiniciar selecciones al cambiar la pregunta o abrir en modo edición
-  const seedKey = `${open ? '1' : '0'}:${mode}:${activeQuestion?.id ?? ''}:${editingAnswer ?? ''}`;
+  const seedKey = `${open ? '1' : '0'}:${mode}:${ownerUserId}:${activeQuestion?.id ?? ''}:${editingAnswer ?? ''}`;
   if (open && seedKey !== lastSeedKey) {
     setLastSeedKey(seedKey);
     if (isEdit && activeQuestion) {
@@ -117,9 +121,9 @@ export function QuestionFlowModal({
     setAnsweredInSession(0);
     setLastSeedKey('');
     if (mode === 'onboarding') {
-      setOnboardingDone(state.activeUserId);
+      setOnboardingDone(ownerUserId);
     } else if (mode === 'continuous') {
-      markQuestionPromptSeen(state.activeUserId);
+      markQuestionPromptSeen(ownerUserId);
     }
     onClose();
   };
@@ -140,7 +144,7 @@ export function QuestionFlowModal({
     setSelectedOptions([option]);
     if (!isEdit) {
       saveQuestionAnswer(
-        state.activeUserId,
+        ownerUserId,
         activeQuestion.id,
         activeQuestion.category,
         option,
@@ -175,7 +179,7 @@ export function QuestionFlowModal({
       return;
     }
     saveQuestionAnswer(
-      state.activeUserId,
+      ownerUserId,
       activeQuestion.id,
       activeQuestion.category,
       combined.join(' · '),
@@ -189,7 +193,7 @@ export function QuestionFlowModal({
     e.preventDefault();
     if (draft.trim()) {
       saveQuestionAnswer(
-        state.activeUserId,
+        ownerUserId,
         activeQuestion.id,
         activeQuestion.category,
         draft.trim(),

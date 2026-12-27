@@ -401,6 +401,7 @@ export function FavoritesView() {
           editingEntry ? questionMap.get(editingEntry.questionId) ?? null : questionList[0] ?? null
         }
         mode={editingEntry ? 'edit' : 'continuous'}
+        targetUserId={editingEntry ? selectedUserId : state.activeUserId}
         editingAnswer={editingEntry?.answer}
         editingSelectedOptions={editingEntry?.selectedOptions}
       />

@@ -126,7 +126,7 @@ export function createInitialState(): NexoState {
     questionAnswers: {
       A: [
         {
-          questionId: 'q-coffee-drink',
+          questionId: 'q-coffee-order',
           answer: 'Café marrón clarito sin azúcar, bien calientico.',
           category: 'comida',
           updatedAt: isoNow,
@@ -146,7 +146,7 @@ export function createInitialState(): NexoState {
           updatedAt: isoNow,
         },
         {
-          questionId: 'q-flowers-or-detail',
+          questionId: 'q-small-detail',
           answer: 'Una nota escrita a mano o que me dejen el café listo.',
           category: 'gustos',
           updatedAt: isoNow,

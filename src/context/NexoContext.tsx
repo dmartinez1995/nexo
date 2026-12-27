@@ -1527,9 +1527,12 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         dispatch({ type: 'UPDATE_HOUSEHOLD', patch: { hasKids, configured: true } });
         syncOp('UPDATE_HOUSEHOLD_FLAGS', { has_kids: hasKids, household_configured: true });
       }
-      pushToast(t.common.save, { emoji: '💡', tone: 'success' });
+      pushToast(
+        stateRef.current.settings.locale === 'en' ? 'Answer saved' : 'Respuesta guardada',
+        { emoji: '💡', tone: 'success' }
+      );
     },
-    [pushToast, syncOp, t.common.save]
+    [pushToast, syncOp]
   );
 
   const markQuestionPromptSeen = useCallback(
@@ -1558,9 +1561,12 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         mood_ids: nextIds,
         note: clean,
       });
-      pushToast(t.inicio.saveMood, { emoji: '✨', tone: 'success' });
+      pushToast(
+        stateRef.current.settings.locale === 'en' ? 'Mood updated' : 'Estado actualizado',
+        { emoji: '✨', tone: 'success' }
+      );
     },
-    [pushToast, syncOp, t.inicio.saveMood]
+    [pushToast, syncOp]
   );
 
   const seedDefaultShoppingCatalog = useCallback(async () => {

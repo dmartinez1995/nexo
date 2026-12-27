@@ -249,21 +249,23 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
                     key={uid}
                     type="button"
                     onClick={isMe ? openMoodModal : undefined}
-                    className={`text-left rounded-2xl p-3 border transition-all flex flex-col justify-between min-h-[124px] ${
+                    className={`text-left rounded-2xl p-2.5 border transition-all flex flex-col justify-between min-h-[124px] ${
                       isMe
                         ? 'bg-cream dark:bg-night-elevated border-terracotta/30 active:scale-[0.98]'
                         : 'bg-cream/60 dark:bg-night-elevated/60 border-line/80 dark:border-night-line cursor-default'
                     }`}
                   >
-                    <div className="flex items-center justify-between gap-1.5 w-full">
-                      <span className="flex items-center gap-1.5 min-w-0">
+                    <div className="flex items-center justify-between gap-1 w-full">
+                      <span className="flex items-center gap-1 min-w-0">
                         <span className="text-[16px] leading-none">{u.avatarEmoji}</span>
                         <span className="text-[12.5px] font-bold text-ink dark:text-[#F4EFEA] truncate">
                           {u.name}
                         </span>
                       </span>
                       <span className="text-[10px] text-ink-soft dark:text-[#9C9288] shrink-0">
-                        {formatRelativeTimeEs(entry.updatedAt).replace('Hace ', '')}
+                        {formatRelativeTimeEs(entry.updatedAt)
+                          .replace('Hace ', '')
+                          .replace('Ahora mismo', 'Ahora')}
                       </span>
                     </div>
 
