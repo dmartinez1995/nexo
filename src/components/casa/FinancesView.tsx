@@ -13,7 +13,7 @@ import {
   calculateBalance,
   calculateMonthlyTotal,
   EXPENSE_CATEGORY_META,
-  formatEuro,
+  formatMoney,
   formatMonthLabel,
   formatShortDate,
   formatSplitLabel,
@@ -30,6 +30,9 @@ function todayISO(): string {
 
 export function FinancesView() {
   const { t, state, addExpense, updateExpense, deleteExpense } = useNexo();
+
+  const currency = state.settings.currency;
+  const fmt = (val: number) => formatMoney(val, currency);
 
   const currentMonth = getCurrentYearMonth();
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
@@ -105,7 +108,7 @@ export function FinancesView() {
       return;
     }
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setFormError('> 0 €');
+      setFormError(`> 0 ${currency.symbol}`);
       return;
     }
     const cleanAmount = Math.round(parsedAmount * 100) / 100;
@@ -173,7 +176,7 @@ export function FinancesView() {
                   id="finance-balance-amount"
                   className="text-[28px] font-extrabold tracking-tight text-ink dark:text-[#F4EFEA] leading-tight mt-0.5 tabular-nums"
                 >
-                  {formatEuro(balance.amount)}
+                  {fmt(balance.amount)}
                 </p>
                 <p className="text-[13px] font-medium text-ink-soft dark:text-[#C4B9AD] mt-1 flex items-center gap-1.5 flex-wrap">
                   <span className="font-bold text-ink dark:text-[#F4EFEA]">
@@ -206,7 +209,7 @@ export function FinancesView() {
               {t.casa.monthTotal}
             </p>
             <p className="text-[17px] font-bold text-terracotta mt-0.5 tabular-nums">
-              {formatEuro(monthlyTotal)}
+              {fmt(monthlyTotal)}
             </p>
             <p className="text-[10.5px] text-ink-soft dark:text-[#9C9288] mt-0.5">
               {formatMonthLabel(selectedMonth === 'all' ? currentMonth : selectedMonth).split(' ')[0]}
@@ -330,7 +333,7 @@ export function FinancesView() {
                   </div>
                   <div className="text-right shrink-0 flex items-center gap-2">
                     <span className="text-[14px] font-bold text-sage dark:text-[#9FD0C1] tabular-nums">
-                      {formatEuro(exp.amount)}
+                      {fmt(exp.amount)}
                     </span>
                     <button
                       type="button"
@@ -380,7 +383,7 @@ export function FinancesView() {
 
                 <div className="flex flex-col items-end shrink-0 gap-1">
                   <span className="text-[14.5px] font-extrabold text-ink dark:text-[#F4EFEA] tabular-nums">
-                    {formatEuro(exp.amount)}
+                    {fmt(exp.amount)}
                   </span>
                   <div className="flex items-center gap-1">
                     <button
@@ -580,7 +583,7 @@ export function FinancesView() {
               </div>
               <div className="flex flex-col items-center">
                 <span className="text-[16px] font-extrabold text-sage dark:text-[#9FD0C1] tabular-nums">
-                  {formatEuro(balance.amount)}
+                  {fmt(balance.amount)}
                 </span>
                 <ArrowRight className="w-4 h-4 text-sage mt-0.5" />
               </div>

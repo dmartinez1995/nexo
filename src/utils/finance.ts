@@ -1,4 +1,4 @@
-import type { Expense, ExpenseCategory, SplitType, UserId } from '../types/nexo';
+import type { CurrencyConfig, Expense, ExpenseCategory, SplitType, UserId } from '../types/nexo';
 
 export const EXPENSE_CATEGORY_META: Record<
   ExpenseCategory,
@@ -120,13 +120,32 @@ export function formatSplitLabel(splitType: SplitType, splitPercentA: number, pa
   return paidBy === 'A' ? '100% pareja' : '100% otro';
 }
 
-export function formatEuro(amount: number): string {
-  return new Intl.NumberFormat('es-ES', {
-    style: 'currency',
-    currency: 'EUR',
+export const CURRENCY_PRESETS: (CurrencyConfig & { label: string; flag: string })[] = [
+  { code: 'EUR', symbol: '€', position: 'after', label: 'Euro', flag: '🇪🇺' },
+  { code: 'USD', symbol: '$', position: 'before', label: 'Dólar (USD)', flag: '🇺🇸' },
+  { code: 'VES', symbol: 'Bs.', position: 'before', label: 'Bolívar (VES)', flag: '🇻🇪' },
+  { code: 'COP', symbol: 'COP$', position: 'before', label: 'Peso colombiano', flag: '🇨🇴' },
+  { code: 'MXN', symbol: 'MX$', position: 'before', label: 'Peso mexicano', flag: '🇲🇽' },
+  { code: 'ARS', symbol: 'AR$', position: 'before', label: 'Peso argentino', flag: '🇦🇷' },
+  { code: 'CLP', symbol: 'CLP$', position: 'before', label: 'Peso chileno', flag: '🇨🇱' },
+  { code: 'PEN', symbol: 'S/', position: 'before', label: 'Sol peruano', flag: '🇵🇪' },
+  { code: 'GBP', symbol: '£', position: 'before', label: 'Libra (GBP)', flag: '🇬🇧' },
+];
+
+export function formatMoney(
+  amount: number,
+  currency: CurrencyConfig = { code: 'EUR', symbol: '€', position: 'after' }
+): string {
+  const num = new Intl.NumberFormat('es-ES', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   }).format(amount);
+  const sym = currency.symbol?.trim() || currency.code || '€';
+  return currency.position === 'before' ? `${sym}\u00A0${num}` : `${num}\u00A0${sym}`;
+}
+
+export function formatEuro(amount: number): string {
+  return formatMoney(amount, { code: 'EUR', symbol: '€', position: 'after' });
 }
 
 export function getCurrentYearMonth(): string {

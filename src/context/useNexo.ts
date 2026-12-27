@@ -6,6 +6,7 @@ import type {
   BucketCategory,
   BucketItem,
   CareTask,
+  CurrencyConfig,
   CycleConfig,
   CyclePrivacy,
   CycleSymptomId,
@@ -17,6 +18,7 @@ import type {
   MatchIdea,
   MoodId,
   NexoState,
+  NotificationPreferences,
   QuestionCategory,
   ShoppingCategory,
   ShoppingItem,
@@ -55,8 +57,13 @@ export interface NexoContextValue {
     identifier: string;
     password: string;
   }) => Promise<AuthResult>;
+  loginWithGoogleDemo: (mode: 'login' | 'admin' | 'join', inviteCode?: string) => AuthResult;
+  requestPasswordReset: (email: string) => AuthResult;
   enterDemo: () => void;
   logout: () => void;
+  deleteAccountAndData: () => void;
+  updateCurrency: (currency: CurrencyConfig) => void;
+  updateNotificationPrefs: (patch: Partial<NotificationPreferences>) => void;
   regenerateInviteCode: () => string;
   setOnboardingDone: (userId: UserId) => void;
   saveQuestionAnswer: (

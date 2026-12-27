@@ -171,7 +171,7 @@ export function createInitialState(): NexoState {
       {
         id: 'shop-1',
         name: 'Harina PAN',
-        emoji: '🫓',
+        emoji: 'svg:harina-pan',
         category: 'despensa',
         note: '2 paquetes',
         inCart: true,
@@ -181,7 +181,7 @@ export function createInitialState(): NexoState {
       {
         id: 'shop-2',
         name: 'Queso blanco duro',
-        emoji: '🧀',
+        emoji: 'svg:queso-blanco',
         category: 'lacteos',
         note: '500 g',
         inCart: true,
@@ -201,7 +201,7 @@ export function createInitialState(): NexoState {
       {
         id: 'shop-4',
         name: 'Caraotas negras',
-        emoji: '🫘',
+        emoji: 'svg:caraotas',
         category: 'despensa',
         note: '1 kilo',
         inCart: true,
@@ -221,7 +221,7 @@ export function createInitialState(): NexoState {
       {
         id: 'shop-6',
         name: 'Café molido',
-        emoji: '☕',
+        emoji: 'svg:cafe-molido',
         category: 'despensa',
         note: 'Tueste natural',
         inCart: true,
@@ -231,7 +231,7 @@ export function createInitialState(): NexoState {
       {
         id: 'shop-7',
         name: 'Tequeños',
-        emoji: '🧀',
+        emoji: 'svg:tequenos',
         category: 'lacteos',
         note: 'Caja de 12',
         inCart: false,
@@ -241,7 +241,7 @@ export function createInitialState(): NexoState {
       {
         id: 'shop-8',
         name: 'Maltín Polar',
-        emoji: '🥤',
+        emoji: 'svg:maltin',
         category: 'despensa',
         note: 'Pack de 6',
         inCart: false,
@@ -301,7 +301,7 @@ export function createInitialState(): NexoState {
       {
         id: 'shop-14',
         name: 'Papelón',
-        emoji: '🍯',
+        emoji: 'svg:papelon',
         category: 'despensa',
         note: 'Con limón',
         inCart: false,
@@ -361,7 +361,7 @@ export function createInitialState(): NexoState {
       {
         id: 'shop-20',
         name: 'Aceite de oliva',
-        emoji: '🫒',
+        emoji: 'svg:aceite-oliva',
         category: 'despensa',
         note: 'Extra virgen',
         inCart: false,
@@ -391,7 +391,7 @@ export function createInitialState(): NexoState {
       {
         id: 'shop-23',
         name: 'Detergente de ropa',
-        emoji: '🧴',
+        emoji: 'svg:detergente',
         category: 'limpieza',
         note: 'Aroma suave',
         inCart: false,
@@ -421,7 +421,7 @@ export function createInitialState(): NexoState {
       {
         id: 'shop-26',
         name: 'Comida de Benito',
-        emoji: '🐶',
+        emoji: 'svg:perrarina',
         category: 'mascotas',
         note: 'Saco grande',
         inCart: false,
@@ -431,7 +431,7 @@ export function createInitialState(): NexoState {
       {
         id: 'shop-27',
         name: 'Bolsas de caca',
-        emoji: '💩',
+        emoji: 'svg:bolsas-caca',
         category: 'mascotas',
         note: 'Pack de rollos',
         inCart: true,
@@ -785,6 +785,20 @@ export function createInitialState(): NexoState {
       locale: 'es-VE',
       darkMode: false,
       defaultSplitPercentA: 55,
+      currency: {
+        code: 'EUR',
+        symbol: '€',
+        position: 'after',
+      },
+      notifications: {
+        enabled: false,
+        shoppingAlerts: true,
+        careReminders: true,
+        cycleAlerts: true,
+        questionPrompts: true,
+        planReminders: true,
+        questionFrequencyDays: 3,
+      },
       cycle: {
         enabled: true,
         ownerId: 'B',

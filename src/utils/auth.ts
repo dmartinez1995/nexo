@@ -1,36 +1,26 @@
 /**
- * Utilidades de autenticación local para la beta de Nexo.
- * Nota: al migrar a Supabase, se sustituirá por `supabase.auth` manteniendo la misma interfaz.
+ * Utilidades de autenticación local para la beta de Nexo (solo correo + Google OAuth preparado).
+ * Al migrar a Supabase, se conectará con `supabase.auth.signInWithPassword`,
+ * `supabase.auth.signUp`, `supabase.auth.signInWithOAuth({ provider: 'google' })`
+ * y `supabase.auth.resetPasswordForEmail`.
  */
 
-export function normalizeIdentifier(raw: string): {
+export function normalizeEmail(raw: string): {
   clean: string;
-  kind: 'email' | 'phone' | 'invalid';
+  valid: boolean;
 } {
   const trimmed = raw.trim().toLowerCase();
-  if (!trimmed) return { clean: '', kind: 'invalid' };
-
-  if (trimmed.includes('@')) {
-    const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
-    return { clean: trimmed, kind: emailOk ? 'email' : 'invalid' };
-  }
-
-  // Teléfono: conservar dígitos y un + inicial opcional
-  const digits = trimmed.replace(/[^\d+]/g, '').replace(/(?!^)\+/g, '');
-  const numericOnly = digits.replace(/\+/g, '');
-  if (numericOnly.length >= 7 && numericOnly.length <= 15) {
-    return { clean: digits, kind: 'phone' };
-  }
-
-  return { clean: trimmed, kind: 'invalid' };
+  if (!trimmed) return { clean: '', valid: false };
+  const emailOk = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed);
+  return { clean: trimmed, valid: emailOk };
 }
 
 /**
  * Hash local determinista usando SHA-256 (Web Crypto) con respaldo síncrono sencillo
- * para entornos donde `crypto.subtle` no esté disponible (ej. HTTP no-localhost).
+ * para entornos HTTP locales.
  */
 export async function hashPassword(password: string): Promise<string> {
-  const salted = `nexo_beta_v1:${password}`;
+  const salted = `nexo_beta_v2:${password}`;
   if (typeof crypto !== 'undefined' && crypto.subtle) {
     const data = new TextEncoder().encode(salted);
     const buffer = await crypto.subtle.digest('SHA-256', data);
@@ -38,7 +28,6 @@ export async function hashPassword(password: string): Promise<string> {
       .map((b) => b.toString(16).padStart(2, '0'))
       .join('');
   }
-  // Respaldo simple para vista local HTTP
   let h = 2166136261;
   for (let i = 0; i < salted.length; i++) {
     h ^= salted.charCodeAt(i);

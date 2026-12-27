@@ -8,7 +8,7 @@ import {
 } from 'react';
 import { getT } from '../i18n/translations';
 import { storage } from '../services/storage';
-import { generateInviteCode, hashPassword, normalizeIdentifier, validatePassword } from '../utils/auth';
+import { generateInviteCode, hashPassword, normalizeEmail, validatePassword } from '../utils/auth';
 import { formatLocalISO } from '../utils/dates';
 import { NexoContext, type AuthResult, type NexoContextValue } from './useNexo';
 import type {
@@ -18,6 +18,7 @@ import type {
   BucketCategory,
   BucketItem,
   CareTask,
+  CurrencyConfig,
   CycleConfig,
   CyclePrivacy,
   CycleSymptomId,
@@ -29,6 +30,7 @@ import type {
   MatchIdea,
   MoodId,
   NexoState,
+  NotificationPreferences,
   QuestionCategory,
   ShoppingCategory,
   ShoppingItem,
@@ -113,6 +115,7 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
           isAuthenticated: true,
           adminUserId: account.isAdmin ? account.userId : state.auth.adminUserId,
           accounts: nextAccounts,
+          gdprAcceptedAt: state.auth.gdprAcceptedAt ?? new Date().toISOString(),
         },
         users: {
           ...state.users,
@@ -121,7 +124,6 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
             name: cleanName,
             initial: cleanName.charAt(0).toUpperCase(),
             email: account.email ?? state.users[account.userId].email,
-            phone: account.phone ?? state.users[account.userId].phone,
             isAdmin: account.isAdmin,
             onboardingDone: onboardingDone ?? false,
           },
@@ -552,8 +554,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
 
   const loginWithCredentials = useCallback(
     async (identifier: string, password: string): Promise<AuthResult> => {
-      const norm = normalizeIdentifier(identifier);
-      if (norm.kind === 'invalid') return { ok: false, error: t.auth.errInvalidId };
+      const norm = normalizeEmail(identifier);
+      if (!norm.valid) return { ok: false, error: t.auth.errInvalidId };
       if (!validatePassword(password)) return { ok: false, error: t.auth.errShortPass };
 
       const hash = await hashPassword(password);
@@ -581,17 +583,17 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       password: string;
     }): Promise<AuthResult> => {
       if (!input.name.trim()) return { ok: false, error: t.auth.errNameRequired };
-      const norm = normalizeIdentifier(input.identifier);
-      if (norm.kind === 'invalid') return { ok: false, error: t.auth.errInvalidId };
+      const norm = normalizeEmail(input.identifier);
+      if (!norm.valid) return { ok: false, error: t.auth.errInvalidId };
       if (!validatePassword(input.password)) return { ok: false, error: t.auth.errShortPass };
 
       const passwordHash = await hashPassword(input.password);
       const inviteCode = generateInviteCode();
       const account: AccountRecord = {
         userId: 'A',
+        provider: 'email',
         identifier: norm.clean,
-        email: norm.kind === 'email' ? norm.clean : undefined,
-        phone: norm.kind === 'phone' ? norm.clean : undefined,
+        email: norm.clean,
         passwordHash,
         isAdmin: true,
         createdAt: new Date().toISOString(),
@@ -629,16 +631,16 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       if (!cleanCode || cleanCode !== state.auth.inviteCode.toUpperCase()) {
         return { ok: false, error: t.auth.errBadCode };
       }
-      const norm = normalizeIdentifier(input.identifier);
-      if (norm.kind === 'invalid') return { ok: false, error: t.auth.errInvalidId };
+      const norm = normalizeEmail(input.identifier);
+      if (!norm.valid) return { ok: false, error: t.auth.errInvalidId };
       if (!validatePassword(input.password)) return { ok: false, error: t.auth.errShortPass };
 
       const passwordHash = await hashPassword(input.password);
       const account: AccountRecord = {
         userId: 'B',
+        provider: 'email',
         identifier: norm.clean,
-        email: norm.kind === 'email' ? norm.clean : undefined,
-        phone: norm.kind === 'phone' ? norm.clean : undefined,
+        email: norm.clean,
         passwordHash,
         isAdmin: false,
         createdAt: new Date().toISOString(),
@@ -655,10 +657,102 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     [pushToast, state.auth.inviteCode, t.auth]
   );
 
+  const loginWithGoogleDemo = useCallback(
+    (mode: 'login' | 'admin' | 'join', inviteCode?: string): AuthResult => {
+      if (mode === 'join') {
+        const cleanCode = (inviteCode ?? '').trim().toUpperCase();
+        if (!cleanCode || cleanCode !== state.auth.inviteCode.toUpperCase()) {
+          return { ok: false, error: t.auth.errBadCode };
+        }
+        const account: AccountRecord = {
+          userId: 'B',
+          provider: 'google',
+          identifier: 'google-partner@nexo.beta',
+          email: 'google-partner@nexo.beta',
+          passwordHash: 'oauth_google',
+          isAdmin: false,
+          createdAt: new Date().toISOString(),
+        };
+        dispatch({
+          type: 'UPSERT_ACCOUNT',
+          account,
+          userName: state.users.B.name,
+          onboardingDone: false,
+        });
+        pushToast('Google (beta)', { emoji: '💛', tone: 'success' });
+        return { ok: true };
+      }
+
+      if (mode === 'admin') {
+        const code = generateInviteCode();
+        dispatch({
+          type: 'SET_AUTH',
+          patch: { inviteCode: code, inviteCodeCreatedAt: new Date().toISOString() },
+        });
+        const account: AccountRecord = {
+          userId: 'A',
+          provider: 'google',
+          identifier: 'google-admin@nexo.beta',
+          email: 'google-admin@nexo.beta',
+          passwordHash: 'oauth_google',
+          isAdmin: true,
+          createdAt: new Date().toISOString(),
+        };
+        dispatch({
+          type: 'UPSERT_ACCOUNT',
+          account,
+          userName: state.users.A.name,
+          onboardingDone: false,
+        });
+        pushToast(`Google Admin · ${code}`, { emoji: '🔑', tone: 'success' });
+        return { ok: true };
+      }
+
+      dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: true } });
+      pushToast('Google (beta)', { emoji: '✨', tone: 'success' });
+      return { ok: true };
+    },
+    [pushToast, state.auth.inviteCode, state.users.A.name, state.users.B.name, t.auth.errBadCode]
+  );
+
+  const requestPasswordReset = useCallback(
+    (email: string): AuthResult => {
+      const norm = normalizeEmail(email);
+      if (!norm.valid) return { ok: false, error: t.auth.errInvalidId };
+      pushToast(`Enlace preparado para ${norm.clean}`, { emoji: '📬', tone: 'success' });
+      return { ok: true };
+    },
+    [pushToast, t.auth.errInvalidId]
+  );
+
   const enterDemo = useCallback(() => {
     dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: true } });
     pushToast('Nexo Beta', { emoji: '✨', tone: 'accent' });
   }, [pushToast]);
+
+  const deleteAccountAndData = useCallback(() => {
+    const fresh = storage.reset();
+    dispatch({ type: 'REPLACE_STATE', state: fresh });
+    pushToast('Cuenta y datos eliminados', { emoji: '🗑️', tone: 'neutral' });
+  }, [pushToast]);
+
+  const updateCurrency = useCallback(
+    (currency: CurrencyConfig) => {
+      dispatch({ type: 'UPDATE_SETTINGS', patch: { currency } });
+      pushToast(`${currency.code} (${currency.symbol})`, { emoji: '💱', tone: 'success' });
+    },
+    [pushToast]
+  );
+
+  const updateNotificationPrefs = useCallback(
+    (patch: Partial<NotificationPreferences>) => {
+      dispatch({
+        type: 'UPDATE_SETTINGS',
+        patch: { notifications: { ...state.settings.notifications, ...patch } },
+      });
+    },
+    [state.settings.notifications]
+  );
 
   const logout = useCallback(() => {
     dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: false } });
@@ -1095,6 +1189,11 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       registerAdmin,
       joinWithInviteCode,
       enterDemo,
+      loginWithGoogleDemo,
+      requestPasswordReset,
+      deleteAccountAndData,
+      updateCurrency,
+      updateNotificationPrefs,
       logout,
       regenerateInviteCode,
       setOnboardingDone,
@@ -1153,6 +1252,11 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       registerAdmin,
       joinWithInviteCode,
       enterDemo,
+      loginWithGoogleDemo,
+      requestPasswordReset,
+      deleteAccountAndData,
+      updateCurrency,
+      updateNotificationPrefs,
       logout,
       regenerateInviteCode,
       setOnboardingDone,

@@ -73,9 +73,9 @@ export interface QuestionAnswer {
 
 export interface AccountRecord {
   userId: UserId;
-  identifier: string; // email o teléfono normalizado
+  provider?: 'email' | 'google';
+  identifier: string; // correo normalizado
   email?: string;
-  phone?: string;
   passwordHash: string;
   isAdmin: boolean;
   createdAt: string;
@@ -92,6 +92,7 @@ export interface AuthState {
   lastQuestionPromptByUser: Partial<Record<UserId, string>>; // YYYY-MM-DD
   browserNotificationsEnabled: boolean;
   questionFrequencyDays: number;
+  gdprAcceptedAt?: string;
 }
 
 export type ShoppingCategory =
@@ -245,10 +246,28 @@ export interface MatchIdea {
   savedToBucket?: boolean;
 }
 
+export interface CurrencyConfig {
+  code: string; // ej: 'EUR', 'USD', 'VES', 'MXN', etc.
+  symbol: string; // ej: '€', '$', 'Bs.'
+  position: 'before' | 'after';
+}
+
+export interface NotificationPreferences {
+  enabled: boolean;
+  shoppingAlerts: boolean;
+  careReminders: boolean;
+  cycleAlerts: boolean;
+  questionPrompts: boolean;
+  planReminders: boolean;
+  questionFrequencyDays: number;
+}
+
 export interface AppSettings {
   locale: Locale;
   darkMode: boolean;
   defaultSplitPercentA: number; // 0..100
+  currency: CurrencyConfig;
+  notifications: NotificationPreferences;
   cycle: CycleConfig;
 }
 

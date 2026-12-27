@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import {
-  Bell,
   Check,
   Copy,
   Download,
@@ -14,6 +13,7 @@ import {
   RotateCcw,
   ShieldCheck,
   Sun,
+  Trash2,
   Upload,
   Users,
 } from 'lucide-react';
@@ -21,7 +21,9 @@ import { useNexo } from '../../context/useNexo';
 import { LOCALE_OPTIONS } from '../../i18n/translations';
 import type { UserId } from '../../types/nexo';
 import { Modal } from '../ui/Modal';
+import { CurrencySettingsCard } from './CurrencySettingsCard';
 import { HouseholdSettingsCard } from './HouseholdSettingsCard';
+import { NotificationsSettingsCard } from './NotificationsSettingsCard';
 
 export function SettingsView() {
   const {
@@ -33,18 +35,21 @@ export function SettingsView() {
     updateSettings,
     updateCycle,
     regenerateInviteCode,
-    updateAuthPreferences,
     logout,
+    deleteAccountAndData,
     exportBackup,
     importBackup,
     resetAllData,
     pushToast,
   } = useNexo();
 
+  const isEn = locale === 'en';
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [nameA, setNameA] = useState(state.users.A.name);
   const [nameB, setNameB] = useState(state.users.B.name);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [deleteStep, setDeleteStep] = useState<0 | 1 | 2>(0);
+  const [privacyOpen, setPrivacyOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const isAdmin = state.auth.adminUserId === state.activeUserId;
@@ -64,26 +69,6 @@ export function SettingsView() {
       window.setTimeout(() => setCopied(false), 2000);
     } catch {
       pushToast(state.auth.inviteCode, { emoji: '🔑', tone: 'accent' });
-    }
-  };
-
-  const handleToggleBrowserNotif = async () => {
-    if (state.auth.browserNotificationsEnabled) {
-      updateAuthPreferences({ browserNotificationsEnabled: false });
-      return;
-    }
-    if (typeof Notification !== 'undefined' && Notification.requestPermission) {
-      const perm = await Notification.requestPermission().catch(() => 'denied');
-      if (perm === 'granted') {
-        updateAuthPreferences({ browserNotificationsEnabled: true });
-        pushToast(t.nosotros.remindersTitle, { emoji: '🔔', tone: 'success' });
-      } else {
-        updateAuthPreferences({ browserNotificationsEnabled: false });
-        pushToast(t.inicio.remindersLabel, { emoji: 'ℹ️', tone: 'neutral' });
-      }
-    } else {
-      updateAuthPreferences({ browserNotificationsEnabled: false });
-      pushToast(t.inicio.remindersLabel, { emoji: 'ℹ️', tone: 'neutral' });
     }
   };
 
@@ -160,6 +145,9 @@ export function SettingsView() {
         </div>
       </section>
 
+      {/* Moneda de la casa */}
+      <CurrencySettingsCard />
+
       {/* Familia, bebés y mascotas (Benito!) */}
       <HouseholdSettingsCard />
 
@@ -218,40 +206,8 @@ export function SettingsView() {
         </button>
       </section>
 
-      {/* Recordatorios de preguntas periódicas */}
-      <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-2.5">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="w-10 h-10 rounded-2xl bg-amber-soft dark:bg-amber/20 text-[#9E6B18] dark:text-[#F2C97D] flex items-center justify-center shrink-0">
-              <Bell className="w-5 h-5" />
-            </span>
-            <div>
-              <p className="text-[14px] font-bold text-ink dark:text-[#F4EFEA]">
-                {t.nosotros.remindersTitle}
-              </p>
-              <p className="text-[11.5px] text-ink-soft dark:text-[#A89F95]">
-                {t.nosotros.remindersSub}
-              </p>
-            </div>
-          </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={state.auth.browserNotificationsEnabled}
-            onClick={handleToggleBrowserNotif}
-            className={`w-12 h-7 rounded-full transition-colors p-0.5 flex items-center shrink-0 ${
-              state.auth.browserNotificationsEnabled
-                ? 'bg-amber justify-end'
-                : 'bg-line dark:bg-night-line justify-start'
-            }`}
-          >
-            <span className="w-6 h-6 rounded-full bg-white shadow-sm block" />
-          </button>
-        </div>
-        <p className="text-[11px] text-ink-soft dark:text-[#9C9288]">
-          {t.nosotros.enableBrowserNotif}: c/{state.auth.questionFrequencyDays} {t.inicio.daysWord}
-        </p>
-      </section>
+      {/* Notificaciones y avisos (listo para app nativa) */}
+      <NotificationsSettingsCard />
 
       {/* Apariencia */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 flex items-center justify-between gap-3">
@@ -431,11 +387,21 @@ export function SettingsView() {
         )}
       </section>
 
-      {/* Copia de seguridad */}
+      {/* Copia de seguridad y RGPD */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-2.5">
-        <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] mb-1">
-          {t.nosotros.backupTitle}
-        </h3>
+        <div className="flex items-center justify-between gap-2 mb-1">
+          <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA]">
+            {isEn ? 'Backup & Privacy (GDPR)' : 'Datos y privacidad (RGPD)'}
+          </h3>
+          <button
+            id="settings-privacy-btn"
+            type="button"
+            onClick={() => setPrivacyOpen(true)}
+            className="text-[11px] font-bold text-terracotta hover:underline"
+          >
+            {isEn ? 'Privacy policy' : 'Política RGPD'}
+          </button>
+        </div>
 
         <div className="grid grid-cols-2 gap-2.5">
           <button
@@ -444,7 +410,7 @@ export function SettingsView() {
             className="h-11 rounded-2xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-[#9FD0C1] font-bold text-[12.5px] flex items-center justify-center gap-1.5"
           >
             <Download className="w-4 h-4" />
-            {t.nosotros.exportJson}
+            {isEn ? 'Export data' : 'Descargar datos'}
           </button>
 
           <button
@@ -467,10 +433,20 @@ export function SettingsView() {
         <button
           type="button"
           onClick={() => setResetConfirmOpen(true)}
-          className="w-full h-11 rounded-2xl bg-rose-soft/70 dark:bg-rose/15 text-rose font-bold text-[12.5px] flex items-center justify-center gap-1.5"
+          className="w-full h-11 rounded-2xl bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-[#B6ACA2] font-bold text-[12.5px] flex items-center justify-center gap-1.5"
         >
           <RotateCcw className="w-4 h-4" />
           {t.nosotros.resetDemo}
+        </button>
+
+        <button
+          id="delete-account-btn"
+          type="button"
+          onClick={() => setDeleteStep(1)}
+          className="w-full h-11 rounded-2xl bg-rose-soft/80 dark:bg-rose/15 text-rose font-bold text-[12.5px] flex items-center justify-center gap-1.5 border border-rose/25"
+        >
+          <Trash2 className="w-4 h-4" />
+          {isEn ? 'Delete my account and all data' : 'Eliminar mi cuenta y todos mis datos'}
         </button>
 
         <p className="text-[11px] text-ink-soft dark:text-[#9C9288] text-center pt-1">
@@ -502,6 +478,108 @@ export function SettingsView() {
           >
             {t.nosotros.yesReset}
           </button>
+        </div>
+      </Modal>
+
+      {/* Modal: Confirmación de eliminación RGPD en 2 pasos */}
+      <Modal
+        open={deleteStep > 0}
+        onClose={() => setDeleteStep(0)}
+        title={
+          deleteStep === 1
+            ? isEn
+              ? 'Delete account and data?'
+              : '¿Eliminar cuenta y datos?'
+            : isEn
+            ? 'Final confirmation'
+            : 'Confirmación final'
+        }
+        subtitle={
+          deleteStep === 1
+            ? isEn
+              ? 'Under European GDPR rules you can erase all your personal and household data at any time.'
+              : 'Según el RGPD europeo puedes borrar todos tus datos personales y del hogar cuando quieras.'
+            : isEn
+            ? 'This action cannot be undone. All local data, accounts, cycle logs, and plans will be permanently wiped.'
+            : 'Esta acción no se puede deshacer. Se borrarán de forma permanente cuentas, gastos, ciclo, planes y favoritos.'
+        }
+      >
+        <div className="space-y-3 pt-1">
+          {deleteStep === 1 && (
+            <button
+              type="button"
+              onClick={handleExport}
+              className="w-full h-10 rounded-xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-[#9FD0C1] font-bold text-[12.5px] flex items-center justify-center gap-1.5"
+            >
+              <Download className="w-4 h-4" />
+              {isEn ? 'Download JSON copy first' : 'Descargar copia antes de borrar'}
+            </button>
+          )}
+          <div className="flex gap-2.5">
+            <button
+              type="button"
+              onClick={() => setDeleteStep(0)}
+              className="flex-1 h-11 rounded-2xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] font-semibold text-[13.5px]"
+            >
+              {t.common.cancel}
+            </button>
+            {deleteStep === 1 ? (
+              <button
+                id="delete-account-step1-next"
+                type="button"
+                onClick={() => setDeleteStep(2)}
+                className="flex-1 h-11 rounded-2xl bg-rose text-white font-bold text-[13.5px]"
+              >
+                {isEn ? 'Continue' : 'Continuar'}
+              </button>
+            ) : (
+              <button
+                id="delete-account-confirm-btn"
+                type="button"
+                onClick={() => {
+                  setDeleteStep(0);
+                  deleteAccountAndData();
+                }}
+                className="flex-1 h-11 rounded-2xl bg-rose text-white font-bold text-[13.5px]"
+              >
+                {isEn ? 'Erase permanently' : 'Borrar para siempre'}
+              </button>
+            )}
+          </div>
+        </div>
+      </Modal>
+
+      {/* Modal: Política de privacidad y derechos RGPD */}
+      <Modal
+        open={privacyOpen}
+        onClose={() => setPrivacyOpen(false)}
+        title={isEn ? 'Privacy & GDPR Rights' : 'Privacidad y RGPD (Europa)'}
+      >
+        <div className="space-y-3 text-[12.5px] text-ink/90 dark:text-[#DFD6CC] leading-relaxed">
+          <p>
+            <strong>1. {isEn ? 'Current beta storage:' : 'Almacenamiento actual (beta):'}</strong>{' '}
+            {isEn
+              ? 'All your data stays locally in this device’s browser. Nothing is sent to third parties.'
+              : 'Todos tus datos se guardan únicamente en este dispositivo. No se envían a terceros.'}
+          </p>
+          <p>
+            <strong>2. {isEn ? 'Sensitive data (cycle):' : 'Datos sensibles (ciclo):'}</strong>{' '}
+            {isEn
+              ? 'You control what physical symptoms and private notes are shared with your partner.'
+              : 'Tú decides con interruptores de privacidad qué síntomas y notas compartes con tu pareja.'}
+          </p>
+          <p>
+            <strong>3. {isEn ? 'Your European GDPR rights:' : 'Tus derechos europeos (RGPD):'}</strong>{' '}
+            {isEn
+              ? 'You can export your data in JSON (portability) or permanently delete your account and all data anytime from Settings.'
+              : 'Puedes descargar una copia de tus datos (portabilidad JSON) y eliminar tu cuenta y todo su contenido en cualquier momento desde Ajustes.'}
+          </p>
+          <p>
+            <strong>4. {isEn ? 'One home per account:' : 'Un hogar por cuenta:'}</strong>{' '}
+            {isEn
+              ? 'Each account belongs to one couple household joined by a unique invite code.'
+              : 'Cada cuenta pertenece a un solo hogar de pareja unido por un código de invitación único.'}
+          </p>
         </div>
       </Modal>
     </div>

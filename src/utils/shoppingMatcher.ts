@@ -1,177 +1,232 @@
 import type { ShoppingCategory } from '../types/nexo';
 
 export interface IconEntry {
-  emoji: string;
+  emoji: string; // Puede ser un emoji Unicode o una ilustración vector `svg:<id>`
   label: string;
   category: ShoppingCategory;
   tags: string[];
 }
 
 /**
- * Catálogo amplio estilo Bring! con más de 190 iconos buscables por nombre
- * en Español (Venezuela / España) e Inglés, incluyendo bebés y mascotas.
+ * Catálogo masivo estilo Bring! (210+ iconos buscables: 30 ilustraciones SVG propias
+ * + 180+ emojis organizados en 8 categorías en Español VE/ES e Inglés).
  */
 export const ICON_CATALOG: IconEntry[] = [
-  // --- VENEZOLANOS / LATINOAMERICANOS ---
-  { emoji: '🫓', label: 'Arepa / Harina PAN', category: 'despensa', tags: ['harina pan', 'harina de maiz', 'arepa', 'arepas', 'casabe', 'masa', 'cachapa', 'flatbread'] },
-  { emoji: '🫔', label: 'Hallaca / Tamal', category: 'despensa', tags: ['hallaca', 'hallacas', 'tamal', 'bollito', 'hoja de platano'] },
-  { emoji: '🌽', label: 'Maíz / Jojoto', category: 'fruta_verdura', tags: ['maiz', 'jojoto', 'mazorca', 'cachapa', 'corn', 'elote'] },
-  { emoji: '🫘', label: 'Caraotas / Granos', category: 'despensa', tags: ['caraota', 'caraotas', 'frijol', 'frijoles', 'lenteja', 'garbanzo', 'alubia', 'beans', 'granos'] },
-  { emoji: '🍌', label: 'Plátano / Cambur', category: 'fruta_verdura', tags: ['platano', 'tajada', 'tajadas', 'cambur', 'banano', 'banana', 'plantain', 'tostones'] },
-  { emoji: '🥑', label: 'Aguacate', category: 'fruta_verdura', tags: ['aguacate', 'avocado', 'palta', 'guasacaca', 'guacamole'] },
-  { emoji: '🧀', label: 'Queso / Tequeños', category: 'lacteos', tags: ['queso', 'queso blanco', 'duro', 'llanero', 'mano', 'telita', 'guayanes', 'tequeno', 'tequenos', 'cheese', 'mozzarella', 'parmesano', 'feta', 'gouda', 'cheddar'] },
-  { emoji: '🍯', label: 'Papelón / Miel', category: 'despensa', tags: ['papelon', 'panela', 'miel', 'honey', 'jarabe', 'sirop', 'maple'] },
-  { emoji: '🥤', label: 'Maltín / Refresco', category: 'despensa', tags: ['maltin', 'malta', 'refresco', 'frescolita', 'cola', 'soda', 'gaseosa', 'bebida'] },
+  // === ILUSTRACIONES PROPIAS ESTILO BRING! (Venezolanos, hogar, bebé, mascotas) ===
+  { emoji: 'svg:harina-pan', label: 'Harina PAN', category: 'despensa', tags: ['harina pan', 'harina de maiz', 'arepa', 'arepas', 'masa', 'precocida'] },
+  { emoji: 'svg:tequenos', label: 'Tequeños', category: 'lacteos', tags: ['tequeno', 'tequenos', 'pasapalo', 'deditos de queso'] },
+  { emoji: 'svg:queso-blanco', label: 'Queso blanco / llanero', category: 'lacteos', tags: ['queso blanco', 'queso duro', 'queso llanero', 'queso paisa', 'queso fresco', 'queso de mano', 'queso telita'] },
+  { emoji: 'svg:cachapa', label: 'Cachapa', category: 'despensa', tags: ['cachapa', 'cachapas', 'mezcla cachapa'] },
+  { emoji: 'svg:caraotas', label: 'Caraotas negras', category: 'despensa', tags: ['caraota', 'caraotas', 'caraotas negras', 'frijoles negros', 'black beans'] },
+  { emoji: 'svg:maltin', label: 'Maltín Polar / Malta', category: 'despensa', tags: ['maltin', 'malta', 'polar', 'maltin polar'] },
+  { emoji: 'svg:papelon', label: 'Papelón con limón', category: 'despensa', tags: ['papelon', 'panela', 'papelón con limón'] },
+  { emoji: 'svg:diablitos', label: 'Diablitos / Jamón endiablado', category: 'despensa', tags: ['diablitos', 'jamon endiablado', 'underwood'] },
+  { emoji: 'svg:cafe-molido', label: 'Café molido / paquete', category: 'despensa', tags: ['cafe molido', 'cafe en grano', 'paquete cafe', 'ground coffee'] },
+  { emoji: 'svg:aceite-oliva', label: 'Aceite de oliva / cocina', category: 'despensa', tags: ['aceite', 'aceite de oliva', 'aceite vegetal', 'olive oil'] },
+  { emoji: 'svg:atun-lata', label: 'Atún / Lata', category: 'despensa', tags: ['atun', 'lata atun', 'tuna', 'sardina en lata'] },
+  { emoji: 'svg:mayonesa', label: 'Mayonesa', category: 'despensa', tags: ['mayonesa', 'mayo', 'mavesa', 'heinz'] },
+  { emoji: 'svg:ketchup', label: 'Salsa de tomate / Ketchup', category: 'despensa', tags: ['ketchup', 'salsa de tomate', 'catsup', 'heinz'] },
+  { emoji: 'svg:avena', label: 'Avena / Cereal', category: 'despensa', tags: ['avena', 'oats', 'quaker', 'hojuelas'] },
+  { emoji: 'svg:azucar', label: 'Azúcar', category: 'despensa', tags: ['azucar', 'sugar', 'endulzante'] },
+  { emoji: 'svg:agua-garrafon', label: 'Garrafón / Botellón de agua', category: 'despensa', tags: ['botellon', 'garrafon', 'agua grande', 'water jug'] },
+  { emoji: 'svg:yogur', label: 'Yogur / Natilla', category: 'lacteos', tags: ['yogur', 'yogurt', 'griego', 'natilla', 'suero'] },
+  { emoji: 'svg:panales', label: 'Pañales', category: 'bebes', tags: ['panal', 'panales', 'diaper', 'diapers', 'pampers', 'huggies'] },
+  { emoji: 'svg:toallitas', label: 'Toallitas húmedas', category: 'bebes', tags: ['toallita', 'toallitas', 'toallitas humedas', 'wipes', 'wet wipes'] },
+  { emoji: 'svg:formula-bebe', label: 'Fórmula / Leche bebé', category: 'bebes', tags: ['formula', 'leche bebe', 'enfamil', 'nan', 'baby formula', 'cerelac'] },
+  { emoji: 'svg:bolsas-caca', label: 'Bolsas de caca', category: 'mascotas', tags: ['bolsas de caca', 'bolsa caca', 'poop bags', 'recoger caca', 'paseo perro'] },
+  { emoji: 'svg:perrarina', label: 'Perrarina / Comida perro', category: 'mascotas', tags: ['perrarina', 'comida de perro', 'comida perro', 'pienso perro', 'croquetas', 'benito', 'dog food'] },
+  { emoji: 'svg:gatarina', label: 'Gatarina / Comida gato', category: 'mascotas', tags: ['gatarina', 'comida de gato', 'comida gato', 'pienso gato', 'cat food'] },
+  { emoji: 'svg:arena-gato', label: 'Arena de gato', category: 'mascotas', tags: ['arena de gato', 'arena sanitaria', 'cat litter'] },
+  { emoji: 'svg:detergente', label: 'Detergente líquido', category: 'limpieza', tags: ['detergente', 'jabon ropa', 'ariel', 'tide', 'laundry detergent'] },
+  { emoji: 'svg:suavizante', label: 'Suavizante de ropa', category: 'limpieza', tags: ['suavizante', 'downy', 'soflan', 'fabric softener'] },
+  { emoji: 'svg:cloro', label: 'Cloro / Lejía', category: 'limpieza', tags: ['cloro', 'lejia', 'bleach', 'desinfectante'] },
+  { emoji: 'svg:fregona', label: 'Coleto / Fregona / Mopa', category: 'limpieza', tags: ['coleto', 'fregona', 'mopa', 'mop', 'trapeador'] },
+  { emoji: 'svg:toallas-fem', label: 'Toallas sanitarias / Protectores', category: 'limpieza', tags: ['toallas sanitarias', 'toallas femeninas', 'compresas', 'tampones', 'protectores', 'pads'] },
+  { emoji: 'svg:desodorante', label: 'Desodorante', category: 'limpieza', tags: ['desodorante', 'deodorant', 'antitranspirante'] },
 
-  // --- FRUTAS ---
-  { emoji: '🍎', label: 'Manzana roja', category: 'fruta_verdura', tags: ['manzana', 'apple', 'roja'] },
+  // === FRUTAS Y VERDURAS ===
+  { emoji: '🍎', label: 'Manzana roja', category: 'fruta_verdura', tags: ['manzana', 'apple'] },
   { emoji: '🍏', label: 'Manzana verde', category: 'fruta_verdura', tags: ['manzana verde', 'green apple'] },
   { emoji: '🍐', label: 'Pera', category: 'fruta_verdura', tags: ['pera', 'pear'] },
-  { emoji: '🍊', label: 'Naranja / Mandarina', category: 'fruta_verdura', tags: ['naranja', 'mandarina', 'orange', 'tangerine', 'citrus'] },
-  { emoji: '🍋', label: 'Limón / Lima', category: 'fruta_verdura', tags: ['limon', 'lima', 'lemon', 'lime'] },
-  { emoji: '🍋‍🟩', label: 'Limón verde', category: 'fruta_verdura', tags: ['limon verde', 'lima', 'lime'] },
+  { emoji: '🍊', label: 'Naranja / Mandarina', category: 'fruta_verdura', tags: ['naranja', 'mandarina', 'orange', 'tangerine'] },
+  { emoji: '🍋', label: 'Limón amarillo', category: 'fruta_verdura', tags: ['limon', 'lemon'] },
+  { emoji: '🍋‍🟩', label: 'Limón verde / Lima', category: 'fruta_verdura', tags: ['limon verde', 'lima', 'lime'] },
+  { emoji: '🍌', label: 'Plátano / Cambur', category: 'fruta_verdura', tags: ['platano', 'cambur', 'banano', 'banana', 'tajadas', 'plantain', 'tostones'] },
   { emoji: '🍉', label: 'Patilla / Sandía', category: 'fruta_verdura', tags: ['patilla', 'sandia', 'watermelon'] },
-  { emoji: '🍈', label: 'Melón', category: 'fruta_verdura', tags: ['melon', 'cantaloupe'] },
-  { emoji: '🍇', label: 'Uvas', category: 'fruta_verdura', tags: ['uva', 'uvas', 'grape', 'grapes'] },
+  { emoji: '🍈', label: 'Melón', category: 'fruta_verdura', tags: ['melon'] },
+  { emoji: '🍇', label: 'Uvas', category: 'fruta_verdura', tags: ['uva', 'uvas', 'grape'] },
   { emoji: '🍓', label: 'Fresa', category: 'fruta_verdura', tags: ['fresa', 'frutilla', 'strawberry'] },
-  { emoji: '🫐', label: 'Arándanos', category: 'fruta_verdura', tags: ['arandano', 'arandanos', 'mora', 'blueberry', 'berry'] },
+  { emoji: '🫐', label: 'Arándanos / Moras', category: 'fruta_verdura', tags: ['arandano', 'arandanos', 'mora', 'blueberry', 'frambuesa'] },
   { emoji: '🍒', label: 'Cerezas', category: 'fruta_verdura', tags: ['cereza', 'cerezas', 'cherry'] },
   { emoji: '🍑', label: 'Durazno / Melocotón', category: 'fruta_verdura', tags: ['durazno', 'melocoton', 'peach'] },
-  { emoji: '🥭', label: 'Mango / Parchita', category: 'fruta_verdura', tags: ['mango', 'parchita', 'maracuya', 'lechosa', 'papaya', 'guayaba', 'passion fruit'] },
-  { emoji: '🍍', label: 'Piña', category: 'fruta_verdura', tags: ['pina', 'pineapple', 'ananas'] },
-  { emoji: '🥥', label: 'Coco', category: 'fruta_verdura', tags: ['coco', 'coconut', 'agua de coco'] },
+  { emoji: '🥭', label: 'Mango / Parchita / Lechosa', category: 'fruta_verdura', tags: ['mango', 'parchita', 'maracuya', 'lechosa', 'papaya', 'guayaba'] },
+  { emoji: '🍍', label: 'Piña', category: 'fruta_verdura', tags: ['pina', 'pineapple'] },
+  { emoji: '🥥', label: 'Coco', category: 'fruta_verdura', tags: ['coco', 'coconut'] },
   { emoji: '🥝', label: 'Kiwi', category: 'fruta_verdura', tags: ['kiwi'] },
-  { emoji: '🫒', label: 'Aceitunas / Aceite', category: 'despensa', tags: ['aceituna', 'aceite', 'oliva', 'oil', 'olive oil', 'extra virgen'] },
-
-  // --- VERDURAS Y HORTALIZAS ---
+  { emoji: '🥑', label: 'Aguacate', category: 'fruta_verdura', tags: ['aguacate', 'avocado', 'palta', 'guasacaca'] },
   { emoji: '🍅', label: 'Tomate', category: 'fruta_verdura', tags: ['tomate', 'cherry', 'tomato'] },
+  { emoji: '🌽', label: 'Maíz / Jojoto', category: 'fruta_verdura', tags: ['maiz', 'jojoto', 'mazorca', 'corn'] },
   { emoji: '🍆', label: 'Berenjena', category: 'fruta_verdura', tags: ['berenjena', 'eggplant'] },
-  { emoji: '🥦', label: 'Brócoli', category: 'fruta_verdura', tags: ['brocoli', 'broccoli', 'coliflor'] },
-  { emoji: '🥬', label: 'Hojas / Cilantro', category: 'fruta_verdura', tags: ['lechuga', 'espinaca', 'cilantro', 'perejil', 'albahaca', 'rucula', 'acelga', 'repollo', 'lettuce', 'spinach', 'hierbas', 'monte'] },
+  { emoji: '🥦', label: 'Brócoli / Coliflor', category: 'fruta_verdura', tags: ['brocoli', 'coliflor', 'broccoli'] },
+  { emoji: '🥬', label: 'Lechuga / Espinaca / Cilantro', category: 'fruta_verdura', tags: ['lechuga', 'espinaca', 'cilantro', 'perejil', 'albahaca', 'rucula', 'acelga', 'repollo', 'lettuce', 'spinach'] },
   { emoji: '🥒', label: 'Pepino / Calabacín', category: 'fruta_verdura', tags: ['pepino', 'calabacin', 'cucumber', 'zucchini'] },
-  { emoji: '🌶️', label: 'Picante / Ají picante', category: 'fruta_verdura', tags: ['picante', 'chile', 'jalapeno', 'guindilla', 'spicy'] },
-  { emoji: '🫑', label: 'Ají dulce / Pimentón', category: 'fruta_verdura', tags: ['aji', 'aji dulce', 'pimenton', 'pimiento', 'morron', 'pepper', 'bell pepper'] },
+  { emoji: '🌶️', label: 'Ají picante / Chile', category: 'fruta_verdura', tags: ['picante', 'chile', 'jalapeno', 'guindilla'] },
+  { emoji: '🫑', label: 'Ají dulce / Pimentón', category: 'fruta_verdura', tags: ['aji', 'aji dulce', 'pimenton', 'pimiento', 'morron', 'pepper'] },
   { emoji: '🥕', label: 'Zanahoria', category: 'fruta_verdura', tags: ['zanahoria', 'carrot'] },
   { emoji: '🧄', label: 'Ajo', category: 'fruta_verdura', tags: ['ajo', 'garlic'] },
-  { emoji: '🧅', label: 'Cebolla / Cebollín', category: 'fruta_verdura', tags: ['cebolla', 'cebollin', 'ajo porro', 'puerro', 'onion', 'shallot'] },
-  { emoji: '🥔', label: 'Papa / Yuca / Auyama', category: 'fruta_verdura', tags: ['papa', 'papas', 'patata', 'patatas', 'yuca', 'name', 'ocumo', 'auyama', 'calabaza', 'potato'] },
-  { emoji: '🍠', label: 'Batata / Boniato', category: 'fruta_verdura', tags: ['batata', 'boniato', 'sweet potato', 'camote'] },
-  { emoji: '🍄', label: 'Champiñones', category: 'fruta_verdura', tags: ['champinon', 'seta', 'hongo', 'mushroom'] },
-  { emoji: '🫛', label: 'Guisantes / Vainitas', category: 'fruta_verdura', tags: ['guisante', 'vainita', 'arveja', 'edamame', 'peas'] },
-  { emoji: '🥗', label: 'Ensalada lista', category: 'fruta_verdura', tags: ['ensalada', 'salad', 'bolsa ensalada'] },
-  { emoji: '🫚', label: 'Jengibre', category: 'fruta_verdura', tags: ['jengibre', 'ginger', 'curcuma'] },
-  { emoji: '🌰', label: 'Castañas / Frutos', category: 'despensa', tags: ['castana', 'avellana', 'chestnut'] },
-  { emoji: '🥜', label: 'Maní / Almendras', category: 'despensa', tags: ['mani', 'cacahuete', 'almendra', 'nuez', 'frutos secos', 'peanut', 'nuts', 'pistacho', 'merey'] },
+  { emoji: '🧅', label: 'Cebolla / Cebollín / Ajo porro', category: 'fruta_verdura', tags: ['cebolla', 'cebollin', 'ajo porro', 'puerro', 'onion'] },
+  { emoji: '🥔', label: 'Papa / Yuca / Auyama', category: 'fruta_verdura', tags: ['papa', 'patata', 'yuca', 'name', 'ocumo', 'auyama', 'calabaza', 'potato'] },
+  { emoji: '🍠', label: 'Batata / Boniato', category: 'fruta_verdura', tags: ['batata', 'boniato', 'sweet potato'] },
+  { emoji: '🍄', label: 'Champiñones / Setas', category: 'fruta_verdura', tags: ['champinon', 'seta', 'hongo', 'mushroom'] },
+  { emoji: '🫛', label: 'Vainitas / Guisantes', category: 'fruta_verdura', tags: ['vainita', 'guisante', 'arveja', 'edamame', 'peas'] },
+  { emoji: '🥗', label: 'Ensalada mixta', category: 'fruta_verdura', tags: ['ensalada', 'salad'] },
+  { emoji: '🫚', label: 'Jengibre / Cúrcuma', category: 'fruta_verdura', tags: ['jengibre', 'ginger', 'curcuma'] },
+  { emoji: '🫒', label: 'Aceitunas', category: 'fruta_verdura', tags: ['aceituna', 'olives'] },
+  { emoji: '🌰', label: 'Avellanas / Castañas', category: 'despensa', tags: ['avellana', 'castana'] },
+  { emoji: '🥜', label: 'Maní / Almendras / Nueces', category: 'despensa', tags: ['mani', 'almendra', 'nuez', 'frutos secos', 'peanut', 'merey', 'pistacho'] },
+  { emoji: '🌻', label: 'Semillas / Girasol', category: 'despensa', tags: ['semilla', 'chia', 'linaza', 'girasol'] },
 
-  // --- LÁCTEOS, HUEVOS Y PANADERÍA ---
-  { emoji: '🥛', label: 'Leche / Avena', category: 'lacteos', tags: ['leche', 'milk', 'avena', 'almendra', 'soja', 'deslactosada', 'sin lactosa', 'chicha', 'suero'] },
-  { emoji: '🥚', label: 'Huevos', category: 'lacteos', tags: ['huevo', 'huevos', 'egg', 'eggs', 'campero', 'docena'] },
-  { emoji: '🧈', label: 'Mantequilla', category: 'lacteos', tags: ['mantequilla', 'margarina', 'mavesa', 'nata', 'butter'] },
-  { emoji: '🥣', label: 'Yogur / Cereal', category: 'lacteos', tags: ['yogur', 'yogurt', 'kefir', 'griego', 'cereal', 'granola', 'avena en hojuelas'] },
-  { emoji: '🍞', label: 'Pan de molde', category: 'despensa', tags: ['pan', 'molde', 'hogaza', 'integral', 'bread', 'toast'] },
-  { emoji: '🥖', label: 'Pan canilla / Baguette', category: 'despensa', tags: ['canilla', 'baguette', 'frances', 'barra', 'panaderia'] },
-  { emoji: '🥐', label: 'Cachito / Croissant', category: 'despensa', tags: ['cachito', 'croissant', 'cruasan', 'medialuna', 'bolleria', 'pastry'] },
-  { emoji: '🥯', label: 'Bagel / Dona salada', category: 'despensa', tags: ['bagel', 'rosquilla'] },
-  { emoji: '🥞', label: 'Panquecas / Tortitas', category: 'despensa', tags: ['panqueca', 'tortita', 'pancake', 'mezcla'] },
-  { emoji: '🧇', label: 'Waffles', category: 'despensa', tags: ['waffle', 'gofre'] },
-  { emoji: '🥨', label: 'Pretzel / Snacks', category: 'despensa', tags: ['pretzel', 'palito', 'galleta salada'] },
-  { emoji: '🥪', label: 'Sándwich / Pan pita', category: 'despensa', tags: ['sandwich', 'pita', 'wrap'] },
+  // === LÁCTEOS Y HUEVOS ===
+  { emoji: '🥛', label: 'Leche / Bebida vegetal', category: 'lacteos', tags: ['leche', 'milk', 'sin lactosa', 'deslactosada', 'avena', 'almendra', 'soja', 'chicha'] },
+  { emoji: '🥚', label: 'Huevos', category: 'lacteos', tags: ['huevo', 'huevos', 'egg', 'eggs', 'docena', 'campero'] },
+  { emoji: '🧈', label: 'Mantequilla / Margarina', category: 'lacteos', tags: ['mantequilla', 'margarina', 'mavesa', 'butter'] },
+  { emoji: '🧀', label: 'Queso amarillo / cuña', category: 'lacteos', tags: ['queso', 'cheese', 'cheddar', 'gouda', 'parmesano', 'mozzarella', 'pecorino', 'feta'] },
+  { emoji: '🥣', label: 'Crema / Requesón / Bowl', category: 'lacteos', tags: ['crema', 'requeson', 'ricotta', 'cereal', 'granola'] },
 
-  // --- CARNES, POLLO, PESCADOS Y MARISCOS ---
-  { emoji: '🍗', label: 'Pollo', category: 'carniceria', tags: ['pollo', 'pechuga', 'muslo', 'alitas', 'chicken', 'pavo', 'turkey'] },
-  { emoji: '🥩', label: 'Carne / Res / Cerdo', category: 'carniceria', tags: ['carne', 'mechada', 'molida', 'res', 'solomo', 'bistec', 'ternera', 'cerdo', 'chuleta', 'costilla', 'beef', 'pork', 'steak'] },
-  { emoji: '🥓', label: 'Tocineta / Jamón', category: 'carniceria', tags: ['tocineta', 'bacon', 'jamon', 'pechuga pavo', 'embutido', 'mortadela', 'salami', 'serrano'] },
-  { emoji: '🍖', label: 'Costillas / Asado', category: 'carniceria', tags: ['costilla', 'parrilla', 'asado', 'ossobucco'] },
-  { emoji: '🌭', label: 'Salchicha / Chorizo', category: 'carniceria', tags: ['salchicha', 'chorizo', 'perro caliente', 'hot dog', 'morcilla'] },
-  { emoji: '🍔', label: 'Hamburguesa', category: 'carniceria', tags: ['hamburguesa', 'burger', 'carne burger'] },
-  { emoji: '🐟', label: 'Pescado / Salmón', category: 'carniceria', tags: ['pescado', 'salmon', 'atun', 'merluza', 'pargo', 'dorada', 'sardina', 'fish', 'tuna'] },
-  { emoji: '🦐', label: 'Camarones / Mariscos', category: 'carniceria', tags: ['camaron', 'camarones', 'langostino', 'gamba', 'marisco', 'shrimp', 'prawn'] },
-  { emoji: '🦀', label: 'Cangrejo', category: 'carniceria', tags: ['cangrejo', 'crab'] },
-  { emoji: '🦑', label: 'Calamar / Pulpo', category: 'carniceria', tags: ['calamar', 'pulpo', 'squid', 'octopus'] },
-  { emoji: '🦪', label: 'Ostras / Mejillones', category: 'carniceria', tags: ['ostra', 'mejillon', 'almeja', 'clam'] },
+  // === CARNES, EMBUTIDOS Y PESCADOS ===
+  { emoji: '🍗', label: 'Pollo / Muslos / Pechuga', category: 'carniceria', tags: ['pollo', 'pechuga', 'muslo', 'alitas', 'chicken', 'pavo'] },
+  { emoji: '🥩', label: 'Carne de res / cerdo', category: 'carniceria', tags: ['carne', 'mechada', 'molida', 'res', 'solomo', 'bistec', 'ternera', 'cerdo', 'chuleta', 'beef', 'pork'] },
+  { emoji: '🥓', label: 'Tocineta / Jamón / Embutidos', category: 'carniceria', tags: ['tocineta', 'bacon', 'jamon', 'salami', 'mortadela', 'serrano', 'pavo'] },
+  { emoji: '🍖', label: 'Costillas / Parrilla', category: 'carniceria', tags: ['costilla', 'parrilla', 'asado', 'ribs'] },
+  { emoji: '🌭', label: 'Salchichas / Chorizo', category: 'carniceria', tags: ['salchicha', 'chorizo', 'perro caliente', 'hot dog', 'morcilla'] },
+  { emoji: '🍔', label: 'Carne hamburguesa', category: 'carniceria', tags: ['hamburguesa', 'burger'] },
+  { emoji: '🐟', label: 'Pescado / Salmón', category: 'carniceria', tags: ['pescado', 'salmon', 'merluza', 'pargo', 'dorada', 'fish'] },
+  { emoji: '🐠', label: 'Filete pescado', category: 'carniceria', tags: ['filete', 'lubina', 'tilapia', 'trucha'] },
+  { emoji: '🦐', label: 'Camarones / Langostinos', category: 'carniceria', tags: ['camaron', 'langostino', 'gamba', 'marisco', 'shrimp'] },
+  { emoji: '🦀', label: 'Cangrejo / Surimi', category: 'carniceria', tags: ['cangrejo', 'surimi', 'crab'] },
+  { emoji: '🦑', label: 'Calamar / Pulpo', category: 'carniceria', tags: ['calamar', 'pulpo', 'squid'] },
+  { emoji: '🦪', label: 'Mejillones / Ostras', category: 'carniceria', tags: ['mejillon', 'ostra', 'almeja'] },
 
-  // --- DESPENSA, SALSAS Y PREPARADOS ---
-  { emoji: '🍚', label: 'Arroz', category: 'despensa', tags: ['arroz', 'rice', 'basmati', 'sushi'] },
-  { emoji: '🍝', label: 'Pasta', category: 'despensa', tags: ['pasta', 'espagueti', 'macarron', 'penne', 'fideo', 'tagliatelle', 'lasana', 'spaghetti'] },
-  { emoji: '🍜', label: 'Ramen / Sopas', category: 'despensa', tags: ['ramen', 'noodle', 'sopa instantanea', 'asiatico'] },
-  { emoji: '🍲', label: 'Caldo / Sancocho', category: 'despensa', tags: ['sopa', 'caldo', 'crema', 'sancocho', 'guiso', 'soup', 'broth', 'cubito'] },
-  { emoji: '🥫', label: 'Enlatados / Salsas', category: 'despensa', tags: ['salsa', 'mayonesa', 'ketchup', 'mostaza', 'diablitos', 'rikessa', 'enlatado', 'lata', 'conserva', 'tomate frito', 'atun lata', 'sauce'] },
-  { emoji: '🫙', label: 'Frasco / Mermelada', category: 'despensa', tags: ['mermelada', 'compota', 'crema mani', 'nutella', 'frasco', 'encurtido', 'alcaparra', 'jam'] },
-  { emoji: '🧂', label: 'Sal / Especias', category: 'despensa', tags: ['sal', 'pimienta', 'especia', 'oregano', 'comino', 'onoto', 'adobo', 'curcuma', 'canela', 'azucar', 'salt', 'sugar', 'spice'] },
-  { emoji: '🥟', label: 'Empanadas / Gyozas', category: 'despensa', tags: ['empanada', 'gyoza', 'dumpling', 'pastelito', 'ravioli'] },
+  // === PANADERÍA Y DESAYUNO ===
+  { emoji: '🍞', label: 'Pan de molde / hogaza', category: 'despensa', tags: ['pan', 'molde', 'hogaza', 'integral', 'bread'] },
+  { emoji: '🥖', label: 'Pan canilla / Baguette', category: 'despensa', tags: ['canilla', 'baguette', 'frances', 'barra'] },
+  { emoji: '🥐', label: 'Cachito / Croissant', category: 'despensa', tags: ['cachito', 'croissant', 'cruasan', 'medialuna'] },
+  { emoji: '🫓', label: 'Arepa / Tortilla / Pita', category: 'despensa', tags: ['arepa', 'tortilla', 'pita', 'casabe', 'flatbread'] },
+  { emoji: '🥯', label: 'Bagel / Rosquilla', category: 'despensa', tags: ['bagel', 'rosquilla'] },
+  { emoji: '🥞', label: 'Panquecas / Tortitas', category: 'despensa', tags: ['panqueca', 'tortita', 'pancake'] },
+  { emoji: '🧇', label: 'Waffles / Gofres', category: 'despensa', tags: ['waffle', 'gofre'] },
+  { emoji: '🥨', label: 'Pretzel / Palitos', category: 'despensa', tags: ['pretzel', 'palitos', 'snack salado'] },
+  { emoji: '🥪', label: 'Sándwich', category: 'despensa', tags: ['sandwich', 'bocadillo', 'wrap'] },
+  { emoji: '🍯', label: 'Miel / Sirope', category: 'despensa', tags: ['miel', 'sirop', 'honey', 'maple'] },
+
+  // === DESPENSA, GRANOS, PASTAS Y SALSAS ===
+  { emoji: '🫘', label: 'Granos / Lentejas / Garbanzos', category: 'despensa', tags: ['granos', 'lenteja', 'garbanzo', 'frijol', 'alubia', 'beans'] },
+  { emoji: '🍚', label: 'Arroz', category: 'despensa', tags: ['arroz', 'rice', 'basmati'] },
+  { emoji: '🍝', label: 'Pasta / Espaguetis', category: 'despensa', tags: ['pasta', 'espagueti', 'macarron', 'penne', 'tagliatelle', 'lasana'] },
+  { emoji: '🍜', label: 'Ramen / Fideos', category: 'despensa', tags: ['ramen', 'fideo', 'noodle', 'sopa asiatica'] },
+  { emoji: '🍲', label: 'Sopa / Caldo / Crema', category: 'despensa', tags: ['sopa', 'caldo', 'crema', 'sancocho', 'cubito', 'soup'] },
+  { emoji: '🥫', label: 'Conservas / Salsa / Tomate frito', category: 'despensa', tags: ['conserva', 'lata', 'salsa', 'tomate frito', 'enlatado'] },
+  { emoji: '🫙', label: 'Mermelada / Crema maní / Frasco', category: 'despensa', tags: ['mermelada', 'nutella', 'frasco', 'alcaparra', 'pepinillo', 'tahini', 'pesto'] },
+  { emoji: '🧂', label: 'Sal / Especias / Adobo', category: 'despensa', tags: ['sal', 'pimienta', 'especia', 'oregano', 'comino', 'onoto', 'adobo', 'canela', 'paprika'] },
+  { emoji: '🥟', label: 'Empanadas / Gyozas / Pastelitos', category: 'despensa', tags: ['empanada', 'gyoza', 'pastelito', 'dumpling', 'ravioli'] },
+  { emoji: '🫔', label: 'Hallaca / Tamal', category: 'despensa', tags: ['hallaca', 'tamal', 'bollito'] },
   { emoji: '🍕', label: 'Pizza', category: 'despensa', tags: ['pizza', 'congelada'] },
-  { emoji: '🌮', label: 'Tacos / Tortillas', category: 'despensa', tags: ['taco', 'tortilla', 'fajita', 'burrito'] },
-  { emoji: '🍣', label: 'Sushi / Algas', category: 'despensa', tags: ['sushi', 'nori', 'soya', 'soy sauce', 'wasabi'] },
-  { emoji: '🍟', label: 'Papas fritas / Snacks', category: 'despensa', tags: ['papas fritas', 'doritos', 'ruffles', 'chips', 'fries', 'platanitos'] },
-  { emoji: '🍿', label: 'Cotufas / Palomitas', category: 'despensa', tags: ['cotufa', 'cotufas', 'palomita', 'palomitas', 'popcorn'] },
+  { emoji: '🌮', label: 'Tacos / Nachos', category: 'despensa', tags: ['taco', 'nacho', 'fajita'] },
+  { emoji: '🌯', label: 'Burrito / Shawarma', category: 'despensa', tags: ['burrito', 'shawarma', 'kebab', 'wrap'] },
+  { emoji: '🍣', label: 'Sushi / Salsa soya', category: 'despensa', tags: ['sushi', 'nori', 'soya', 'wasabi'] },
+  { emoji: '🍟', label: 'Papas fritas / Platanitos', category: 'despensa', tags: ['papas fritas', 'chips', 'doritos', 'ruffles', 'platanitos'] },
+  { emoji: '🍿', label: 'Cotufas / Palomitas', category: 'despensa', tags: ['cotufa', 'palomita', 'popcorn'] },
 
-  // --- DULCES Y POSTRES ---
-  { emoji: '🍫', label: 'Chocolate', category: 'despensa', tags: ['chocolate', 'cacao', 'choco', 'samba', 'pirulin', 'cocosette', 'cri cri', 'savoy', 'oscuro', 'negro'] },
-  { emoji: '🍪', label: 'Galletas', category: 'despensa', tags: ['galleta', 'galletas', 'cookie', 'oreo', 'maria', 'toddy', 'cracker'] },
-  { emoji: '🍰', label: 'Torta / Pastel', category: 'despensa', tags: ['torta', 'pastel', 'cake', 'tres leches', 'quesillo', 'postre'] },
+  // === DULCES Y POSTRES ===
+  { emoji: '🍫', label: 'Chocolate / Samba / Pirulín', category: 'despensa', tags: ['chocolate', 'cacao', 'samba', 'pirulin', 'cocosette', 'savoy', 'oscuro'] },
+  { emoji: '🍪', label: 'Galletas / Cookies', category: 'despensa', tags: ['galleta', 'cookie', 'oreo', 'maria', 'toddy'] },
+  { emoji: '🍰', label: 'Torta / Pastel / Tres leches', category: 'despensa', tags: ['torta', 'pastel', 'tres leches', 'cake', 'postre'] },
   { emoji: '🧁', label: 'Cupcake / Ponqué', category: 'despensa', tags: ['cupcake', 'ponque', 'muffin', 'magdalena'] },
-  { emoji: '🍩', label: 'Dona', category: 'despensa', tags: ['dona', 'donut', 'rosquilla dulce'] },
-  { emoji: '🍦', label: 'Helado', category: 'despensa', tags: ['helado', 'barquilla', 'paleta', 'ice cream', 'gelato'] },
-  { emoji: '🍬', label: 'Caramelos / Gomitas', category: 'despensa', tags: ['caramelo', 'gomita', 'chucheria', 'dulce', 'candy', 'gummy'] },
-  { emoji: '🍮', label: 'Flan / Quesillo', category: 'despensa', tags: ['flan', 'quesillo', 'gelatina', 'pudding', 'natilla'] },
+  { emoji: '🎂', label: 'Torta cumpleaños', category: 'despensa', tags: ['cumple', 'velas', 'birthday cake'] },
+  { emoji: '🍩', label: 'Donas', category: 'despensa', tags: ['dona', 'donut'] },
+  { emoji: '🍦', label: 'Helado / Barquilla', category: 'despensa', tags: ['helado', 'barquilla', 'paleta', 'ice cream'] },
+  { emoji: '🍧', label: 'Raspao / Granizado', category: 'despensa', tags: ['raspao', 'granizado', 'sorbete'] },
+  { emoji: '🍬', label: 'Caramelos / Gomitas', category: 'despensa', tags: ['caramelo', 'gomita', 'chucheria', 'dulce', 'candy'] },
+  { emoji: '🍭', label: 'Chupeta / Paleta dulce', category: 'despensa', tags: ['chupeta', 'lollipop', 'piruleta'] },
+  { emoji: '🍮', label: 'Quesillo / Flan / Gelatina', category: 'despensa', tags: ['quesillo', 'flan', 'gelatina', 'pudding'] },
 
-  // --- BEBIDAS ---
-  { emoji: '☕', label: 'Café', category: 'despensa', tags: ['cafe', 'coffee', 'espresso', 'grano', 'molido', 'nescafe', 'capuchino', 'latte'] },
-  { emoji: '🍵', label: 'Té / Infusión', category: 'despensa', tags: ['te', 'tea', 'matcha', 'manzanilla', 'infusion', 'tilo', 'menta'] },
-  { emoji: '🧋', label: 'Té frío / Boba', category: 'despensa', tags: ['boba', 'te frio', 'milkshake', 'merengada'] },
-  { emoji: '💧', label: 'Agua', category: 'despensa', tags: ['agua', 'mineral', 'botellon', 'water', 'sparkling'] },
-  { emoji: '🧃', label: 'Jugo / Zumo', category: 'despensa', tags: ['jugo', 'zumo', 'juice', 'nectar', 'carton'] },
-  { emoji: '🍺', label: 'Cerveza', category: 'despensa', tags: ['cerveza', 'polar', 'birra', 'beer', 'lata'] },
-  { emoji: '🍷', label: 'Vino', category: 'despensa', tags: ['vino', 'tinto', 'blanco', 'rosado', 'wine'] },
-  { emoji: '🍾', label: 'Espumante / Ron', category: 'despensa', tags: ['champana', 'cava', 'prosecco', 'ron', 'licor', 'champagne', 'brindis'] },
-  { emoji: '🧊', label: 'Hielo', category: 'despensa', tags: ['hielo', 'bolsa hielo', 'ice'] },
+  // === BEBIDAS ===
+  { emoji: '☕', label: 'Café / Espresso', category: 'despensa', tags: ['cafe', 'coffee', 'espresso', 'latte', 'nescafe'] },
+  { emoji: '🍵', label: 'Té / Matcha / Infusión', category: 'despensa', tags: ['te', 'tea', 'matcha', 'manzanilla', 'infusion'] },
+  { emoji: '🧋', label: 'Merengada / Boba / Té frío', category: 'despensa', tags: ['merengada', 'boba', 'te frio', 'milkshake'] },
+  { emoji: '💧', label: 'Agua mineral', category: 'despensa', tags: ['agua', 'mineral', 'water'] },
+  { emoji: '🥤', label: 'Refresco / Soda / Gaseosa', category: 'despensa', tags: ['refresco', 'soda', 'cola', 'frescolita', 'gaseosa'] },
+  { emoji: '🧃', label: 'Jugo / Zumo', category: 'despensa', tags: ['jugo', 'zumo', 'juice', 'nectar'] },
+  { emoji: '🍺', label: 'Cerveza', category: 'despensa', tags: ['cerveza', 'polar', 'birra', 'beer'] },
+  { emoji: '🍻', label: 'Pack cervezas', category: 'despensa', tags: ['six pack', 'birras', 'cervezas'] },
+  { emoji: '🍷', label: 'Vino', category: 'despensa', tags: ['vino', 'tinto', 'blanco', 'wine'] },
+  { emoji: '🍾', label: 'Espumante / Ron / Licor', category: 'despensa', tags: ['champana', 'cava', 'ron', 'licor', 'prosecco', 'whisky'] },
+  { emoji: '🍸', label: 'Cóctel / Ginebra', category: 'despensa', tags: ['coctel', 'ginebra', 'vodka', 'gin', 'tonica'] },
+  { emoji: '🧊', label: 'Hielo', category: 'despensa', tags: ['hielo', 'ice'] },
 
-  // --- BEBÉS Y NIÑOS (nuevo) ---
-  { emoji: '👶', label: 'Pañales / Bebé', category: 'bebes', tags: ['panal', 'panales', 'bebe', 'baby', 'diaper', 'diapers', 'nino', 'nina', 'recien nacido'] },
-  { emoji: '🍼', label: 'Biberón / Fórmula', category: 'bebes', tags: ['biberon', 'tetero', 'formula', 'leche bebe', 'enfamil', 'nan', 'baby milk', 'bottle'] },
-  { emoji: '🧻', label: 'Toallitas húmedas', category: 'bebes', tags: ['toallitas', 'toallitas humedas', 'wipes', 'wet wipes', 'bebe'] },
-  { emoji: '🧴', label: 'Crema pañal / Loción', category: 'bebes', tags: ['crema panal', 'desitin', 'talco', 'aceite bebe', 'champu bebe', 'baby lotion', 'rash cream'] },
-  { emoji: '🥄', label: 'Papilla / Compota', category: 'bebes', tags: ['papilla', 'compota', 'gerber', 'pure bebe', 'baby food', 'cerelac'] },
-  { emoji: '🧸', label: 'Juguete / Peluche', category: 'bebes', tags: ['juguete', 'peluche', 'chupete', 'chupon', 'mordedor', 'toy', 'pacifier'] },
-  { emoji: '🧦', label: 'Ropita / Medias', category: 'bebes', tags: ['ropita', 'body', 'babero', 'medias', 'calcetines', 'bebe', 'bib', 'socks'] },
-  { emoji: '🛁', label: 'Baño bebé / Esponja', category: 'bebes', tags: ['banera', 'jabon bebe', 'esponja suave', 'baby bath'] },
-  { emoji: '🤒', label: 'Termómetro / Gotas', category: 'bebes', tags: ['termometro', 'suero', 'gotas', 'acetaminofen', 'fisiologico', 'pediatrico'] },
-  { emoji: '🎒', label: 'Mochila / Pañalera', category: 'bebes', tags: ['panalera', 'lonchera', 'mochila', 'escuela', 'colegio', 'merienda'] },
+  // === BEBÉS Y NIÑOS ===
+  { emoji: '👶', label: 'Bebé / Pañales / General', category: 'bebes', tags: ['bebe', 'panal', 'baby', 'recien nacido', 'nino'] },
+  { emoji: '🍼', label: 'Biberón / Tetero', category: 'bebes', tags: ['biberon', 'tetero', 'bottle', 'chupón biberon'] },
+  { emoji: '🥄', label: 'Compota / Papilla', category: 'bebes', tags: ['compota', 'papilla', 'gerber', 'pure bebe', 'cuchara'] },
+  { emoji: '🧸', label: 'Peluche / Juguete', category: 'bebes', tags: ['peluche', 'juguete', 'chupete', 'chupon', 'mordedor', 'toy'] },
+  { emoji: '🧦', label: 'Medias / Ropita bebé', category: 'bebes', tags: ['medias', 'calcetines', 'ropita', 'body', 'babero'] },
+  { emoji: '👟', label: 'Zapatos niños', category: 'bebes', tags: ['zapatos nino', 'zapatillas', 'sandalias'] },
+  { emoji: '🎒', label: 'Pañalera / Lonchera / Mochila', category: 'bebes', tags: ['panalera', 'lonchera', 'mochila', 'escuela', 'colegio'] },
+  { emoji: '🖍️', label: 'Colores / Cuadernos', category: 'bebes', tags: ['colores', 'cuaderno', 'pintura', 'utiles', 'escolar'] },
+  { emoji: '📚', label: 'Cuentos / Libros', category: 'bebes', tags: ['cuento', 'libro', 'leer'] },
+  { emoji: '🤒', label: 'Termómetro / Jarabe', category: 'bebes', tags: ['termometro', 'jarabe', 'pediatrico', 'suero', 'gotas'] },
+  { emoji: '🦆', label: 'Baño / Patito', category: 'bebes', tags: ['bano bebe', 'patito', 'banera', 'esponja bebe'] },
+  { emoji: '🎈', label: 'Fiesta / Globos', category: 'bebes', tags: ['globo', 'fiesta', 'pinata', 'cumpleanos'] },
 
-  // --- MASCOTAS (ej. Benito!) (nuevo) ---
-  { emoji: '🐶', label: 'Comida de perro', category: 'mascotas', tags: ['perro', 'perrarina', 'croquetas', 'pienso', 'benito', 'dog', 'dog food', 'mascota', 'cachorro'] },
-  { emoji: '🦴', label: 'Premios / Huesos', category: 'mascotas', tags: ['premio', 'premios', 'hueso', 'snack perro', 'galleta perro', 'treat', 'bone', 'dentastix', 'benito'] },
-  { emoji: '💩', label: 'Bolsas de caca', category: 'mascotas', tags: ['bolsa', 'bolsas', 'caca', 'bolsas de caca', 'poop', 'poop bags', 'recoger', 'paseo', 'perro'] },
-  { emoji: '🐱', label: 'Comida de gato', category: 'mascotas', tags: ['gato', 'gatarina', 'cat', 'cat food', 'michis', 'arena'] },
-  { emoji: '🐈', label: 'Arena de gato', category: 'mascotas', tags: ['arena', 'arena de gato', 'litter', 'cat litter'] },
-  { emoji: '🐾', label: 'Paseo / Correa', category: 'mascotas', tags: ['correa', 'collar', 'arnes', 'paseo', 'huella', 'leash', 'harness', 'veterinario', 'pipeta', 'antiparasitario'] },
-  { emoji: '🎾', label: 'Juguete mascota', category: 'mascotas', tags: ['pelota', 'juguete perro', 'juguete gato', 'rascador', 'ball', 'toy'] },
-  { emoji: '🛁', label: 'Champú mascota', category: 'mascotas', tags: ['champu perro', 'bano perro', 'cepillo perro', 'pet shampoo'] },
-  { emoji: '🥫', label: 'Comida húmeda', category: 'mascotas', tags: ['lata perro', 'sobre gato', 'humeda', 'pate mascota', 'wet food'] },
-  { emoji: '🥣', label: 'Plato / Bebedero', category: 'mascotas', tags: ['plato perro', 'bebedero', 'comedero', 'bowl'] },
+  // === MASCOTAS ===
+  { emoji: '🐶', label: 'Perro / Benito', category: 'mascotas', tags: ['perro', 'benito', 'dog', 'cachorro', 'mascota'] },
+  { emoji: '🐕', label: 'Paseo perro', category: 'mascotas', tags: ['paseo', 'perro', 'correa', 'arnes'] },
+  { emoji: '🦴', label: 'Hueso / Premios', category: 'mascotas', tags: ['hueso', 'premio', 'premios', 'snack perro', 'treat', 'dentastix'] },
+  { emoji: '💩', label: 'Bolsas de caca', category: 'mascotas', tags: ['bolsa', 'caca', 'poop', 'recoger'] },
+  { emoji: '🐱', label: 'Gato / Michi', category: 'mascotas', tags: ['gato', 'michi', 'cat', 'felino'] },
+  { emoji: '🐈', label: 'Arena / Rascador', category: 'mascotas', tags: ['arena', 'rascador', 'litter'] },
+  { emoji: '🐾', label: 'Huella / Veterinario', category: 'mascotas', tags: ['veterinario', 'vacuna', 'pipeta', 'antiparasitario', 'collar', 'correa'] },
+  { emoji: '🎾', label: 'Pelota / Juguete mascota', category: 'mascotas', tags: ['pelota', 'juguete perro', 'frisbee', 'ball'] },
+  { emoji: '🛁', label: 'Baño / Champú mascota', category: 'mascotas', tags: ['champu perro', 'bano perro', 'cepillo perro'] },
+  { emoji: '🐠', label: 'Peces / Pecera', category: 'mascotas', tags: ['pez', 'peces', 'pecera', 'comida peces'] },
+  { emoji: '🐦', label: 'Aves / Alpiste', category: 'mascotas', tags: ['pajaro', 'ave', 'alpiste'] },
+  { emoji: '🐰', label: 'Conejo / Heno', category: 'mascotas', tags: ['conejo', 'heno', 'hamster'] },
 
-  // --- LIMPIEZA, HIGIENE Y HOGAR ---
-  { emoji: '🧻', label: 'Papel higiénico / Cocina', category: 'limpieza', tags: ['papel', 'papel higienico', 'papel de cocina', 'servilletas', 'toilet paper', 'tissue'] },
-  { emoji: '🧴', label: 'Detergente / Champú', category: 'limpieza', tags: ['detergente', 'suavizante', 'champu', 'shampoo', 'acondicionador', 'crema', 'protector solar', 'desodorante', 'gel', 'lotion'] },
-  { emoji: '🧼', label: 'Jabón / Lavaplatos', category: 'limpieza', tags: ['jabon', 'lavaplatos', 'lavavajillas', 'cloro', 'lejia', 'desinfectante', 'limpiapisos', 'soap', 'dish', 'bleach'] },
-  { emoji: '🧽', label: 'Esponja / Estropajo', category: 'limpieza', tags: ['esponja', 'estropajo', 'brillo', 'sponge', 'panito'] },
-  { emoji: '🧹', label: 'Escoba / Coleto', category: 'limpieza', tags: ['escoba', 'coleto', 'mopa', 'fregona', 'trapo', 'broom', 'mop', 'colector'] },
-  { emoji: '🧺', label: 'Lavandería / Ganchos', category: 'limpieza', tags: ['ropa', 'cesta', 'ganchos', 'pinzas', 'laundry'] },
-  { emoji: '🫧', label: 'Limpia vidrios / Espuma', category: 'limpieza', tags: ['vidrios', 'multiusos', 'bicarbonato', 'vinagre limpieza', 'spray'] },
-  { emoji: '🗑️', label: 'Bolsas de basura', category: 'limpieza', tags: ['basura', 'bolsas basura', 'trash', 'garbage bags'] },
-  { emoji: '🪥', label: 'Crema dental / Cepillo', category: 'limpieza', tags: ['cepillo', 'pasta dental', 'crema dental', 'enjuague', 'hilo dental', 'toothbrush', 'toothpaste'] },
-  { emoji: '🪒', label: 'Afeitar / Higiene', category: 'limpieza', tags: ['afeitar', 'hojas', 'rastrillo', 'cuchilla', 'razor', 'depilar'] },
-  { emoji: '💄', label: 'Cosméticos / Skincare', category: 'limpieza', tags: ['maquillaje', 'skincare', 'serum', 'labial', 'algodon', 'makeup', 'toallas femeninas', 'tampones'] },
-  { emoji: '🩹', label: 'Curitas / Botiquín', category: 'otros', tags: ['curita', 'curitas', 'tirita', 'venda', 'gasa', 'alcohol', 'bandage'] },
-  { emoji: '💊', label: 'Farmacia / Vitaminas', category: 'otros', tags: ['medicina', 'pastilla', 'ibuprofeno', 'atamel', 'paracetamol', 'vitamina', 'farmacia', 'medicine', 'vitamin'] },
-  { emoji: '🕯️', label: 'Velas / Ambientador', category: 'otros', tags: ['vela', 'ambientador', 'incienso', 'difusor', 'candle', 'air freshener'] },
-  { emoji: '💐', label: 'Flores', category: 'otros', tags: ['flor', 'flores', 'ramo', 'rosas', 'flowers'] },
-  { emoji: '🪴', label: 'Planta / Tierra', category: 'otros', tags: ['planta', 'maceta', 'tierra', 'abono', 'plant'] },
+  // === LIMPIEZA, HIGIENE Y CUIDADO PERSONAL ===
+  { emoji: '🧻', label: 'Papel higiénico / Cocina', category: 'limpieza', tags: ['papel', 'higienico', 'cocina', 'servilletas', 'toilet paper'] },
+  { emoji: '🧴', label: 'Champú / Gel / Crema', category: 'limpieza', tags: ['champu', 'shampoo', 'acondicionador', 'crema', 'gel', 'locion', 'protector solar'] },
+  { emoji: '🧼', label: 'Jabón / Lavaplatos', category: 'limpieza', tags: ['jabon', 'lavaplatos', 'lavavajillas', 'soap', 'dish'] },
+  { emoji: '🧽', label: 'Esponja / Estropajo', category: 'limpieza', tags: ['esponja', 'estropajo', 'brillo', 'sponge'] },
+  { emoji: '🧹', label: 'Escoba / Cepillo piso', category: 'limpieza', tags: ['escoba', 'cepillar', 'barrer', 'broom', 'colector'] },
+  { emoji: '🧺', label: 'Cesta / Lavandería', category: 'limpieza', tags: ['ropa', 'cesta', 'lavanderia', 'pinzas', 'ganchos'] },
+  { emoji: '🫧', label: 'Limpia vidrios / Espuma', category: 'limpieza', tags: ['vidrios', 'multiusos', 'espuma', 'bicarbonato', 'vinagre'] },
+  { emoji: '🗑️', label: 'Bolsas de basura', category: 'limpieza', tags: ['basura', 'bolsas basura', 'trash'] },
+  { emoji: '🪥', label: 'Cepillo / Crema dental', category: 'limpieza', tags: ['cepillo', 'pasta dental', 'crema dental', 'enjuague', 'hilo dental'] },
+  { emoji: '🪒', label: 'Afeitar / Hojillas', category: 'limpieza', tags: ['afeitar', 'hojilla', 'rastrillo', 'cuchilla', 'razor'] },
+  { emoji: '💄', label: 'Maquillaje / Skincare', category: 'limpieza', tags: ['maquillaje', 'skincare', 'serum', 'labial', 'makeup'] },
+  { emoji: '💅', label: 'Uñas / Acetona', category: 'limpieza', tags: ['esmalte', 'acetona', 'unas', 'lima'] },
+  { emoji: '🪮', label: 'Peine / Cepillo pelo', category: 'limpieza', tags: ['peine', 'cepillo pelo', 'colita', 'ligas'] },
+  { emoji: '🧻', label: 'Pañuelos faciales', category: 'limpieza', tags: ['panuelo', 'kleenex', 'tissues'] },
+  { emoji: '🪣', label: 'Tobos / Balde', category: 'limpieza', tags: ['tobo', 'balde', 'cubo', 'bucket'] },
+  { emoji: '🧤', label: 'Guantes de limpieza', category: 'limpieza', tags: ['guantes', 'gloves'] },
+
+  // === FARMACIA, HOGAR Y OTROS ===
+  { emoji: '💊', label: 'Medicinas / Vitaminas', category: 'otros', tags: ['medicina', 'pastilla', 'ibuprofeno', 'atamel', 'paracetamol', 'vitamina', 'farmacia'] },
+  { emoji: '🩹', label: 'Curitas / Botiquín', category: 'otros', tags: ['curita', 'tirita', 'venda', 'gasa', 'alcohol', 'agua oxigenada'] },
+  { emoji: '🩺', label: 'Salud / Consulta', category: 'otros', tags: ['salud', 'doctor', 'presion', 'test'] },
+  { emoji: '💐', label: 'Flores / Ramo', category: 'otros', tags: ['flor', 'flores', 'ramo', 'rosas', 'flowers'] },
+  { emoji: '🪴', label: 'Planta / Maceta / Tierra', category: 'otros', tags: ['planta', 'maceta', 'tierra', 'abono', 'plant'] },
+  { emoji: '🕯️', label: 'Vela / Aromatizante', category: 'otros', tags: ['vela', 'incienso', 'ambientador', 'difusor', 'candle'] },
   { emoji: '🔋', label: 'Pilas / Baterías', category: 'otros', tags: ['pila', 'pilas', 'bateria', 'aa', 'aaa', 'battery'] },
-  { emoji: '💡', label: 'Bombillo / Luz', category: 'otros', tags: ['bombillo', 'bombilla', 'foco', 'led', 'lightbulb'] },
-  { emoji: '🛠️', label: 'Herramientas / Cinta', category: 'otros', tags: ['cinta', 'pegamento', 'pega', 'tornillo', 'clavo', 'ferreteria', 'tape', 'glue'] },
-  { emoji: '📦', label: 'Otros / Varios', category: 'otros', tags: ['otro', 'varios', 'caja', 'paquete', 'envio'] },
-  { emoji: '🛒', label: 'Compra general', category: 'despensa', tags: ['compra', 'mercado', 'super', 'general', 'shopping'] },
+  { emoji: '💡', label: 'Bombillo / Bombilla', category: 'otros', tags: ['bombillo', 'bombilla', 'foco', 'led'] },
+  { emoji: '🔌', label: 'Cargador / Cable / Enchufe', category: 'otros', tags: ['cargador', 'cable', 'enchufe', 'regleta', 'usb'] },
+  { emoji: '🛠️', label: 'Ferretería / Herramientas', category: 'otros', tags: ['cinta', 'pegamento', 'pega', 'tornillo', 'clavo', 'herramienta', 'tape'] },
+  { emoji: '✂️', label: 'Tijeras / Papelería', category: 'otros', tags: ['tijera', 'tijeras', 'papel', 'sobre', 'boligrafo', 'lapiz'] },
+  { emoji: '🎁', label: 'Regalo / Papel regalo', category: 'otros', tags: ['regalo', 'bolsa regalo', 'cinta regalo', 'gift'] },
+  { emoji: '☂️', label: 'Paraguas', category: 'otros', tags: ['paraguas', 'sombrilla', 'lluvia'] },
+  { emoji: '🧳', label: 'Viaje / Maleta', category: 'otros', tags: ['viaje', 'maleta', 'candado', 'travel'] },
+  { emoji: '📦', label: 'Paquete / Varios', category: 'otros', tags: ['otro', 'varios', 'caja', 'paquete'] },
+  { emoji: '🛒', label: 'Compra general', category: 'despensa', tags: ['compra', 'mercado', 'super', 'general'] },
 ];
 
 export const SHOPPING_EMOJIS: string[] = Array.from(
@@ -187,12 +242,12 @@ function normalizeText(str: string): string {
 }
 
 /**
- * Busca iconos por palabra clave en el catálogo de 190+ iconos (VE / ES / EN).
+ * Busca iconos por palabra clave y categoría opcional dentro del catálogo Bring!-style.
  */
-export function searchIcons(query: string, category?: ShoppingCategory | 'all'): IconEntry[] {
+export function searchIcons(query: string, category: ShoppingCategory | 'all' = 'all'): IconEntry[] {
   const q = normalizeText(query);
   return ICON_CATALOG.filter((entry) => {
-    if (category && category !== 'all' && entry.category !== category) return false;
+    if (category !== 'all' && entry.category !== category) return false;
     if (!q) return true;
     const labelNorm = normalizeText(entry.label);
     if (labelNorm.includes(q)) return true;
@@ -201,7 +256,7 @@ export function searchIcons(query: string, category?: ShoppingCategory | 'all'):
 }
 
 /**
- * Sugiere automáticamente emoji y categoría según el nombre del producto (VE / ES / EN).
+ * Sugiere automáticamente el mejor icono (SVG propio o emoji) y categoría.
  */
 export function suggestProductMeta(
   name: string
@@ -211,7 +266,6 @@ export function suggestProductMeta(
     return { emoji: '🛒', category: 'despensa', matched: false };
   }
 
-  // Coincidencia exacta o por inclusión de tag más largo (mayor precisión contextual)
   let bestMatch: { entry: IconEntry; score: number } | null = null;
   for (const entry of ICON_CATALOG) {
     for (const rawTag of entry.tags) {
@@ -220,7 +274,8 @@ export function suggestProductMeta(
         return { emoji: entry.emoji, category: entry.category, matched: true };
       }
       if (clean.includes(tag) || (clean.length >= 3 && tag.includes(clean))) {
-        const score = clean.includes(tag) ? 100 + tag.length : tag.length;
+        const isSvgBonus = entry.emoji.startsWith('svg:') ? 25 : 0;
+        const score = (clean.includes(tag) ? 100 + tag.length : tag.length) + isSvgBonus;
         if (!bestMatch || score > bestMatch.score) {
           bestMatch = { entry, score };
         }

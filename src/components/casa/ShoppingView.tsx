@@ -2,9 +2,10 @@ import { useMemo, useState } from 'react';
 import { Check, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import type { ShoppingCategory, ShoppingItem } from '../../types/nexo';
-import { ICON_CATALOG, suggestProductMeta } from '../../utils/shoppingMatcher';
+import { suggestProductMeta } from '../../utils/shoppingMatcher';
 import { IconPicker } from '../ui/IconPicker';
 import { Modal } from '../ui/Modal';
+import { ProductGlyph } from '../ui/ProductGlyph';
 
 const CATEGORY_EMOJI: Record<ShoppingCategory, string> = {
   fruta_verdura: '🥬',
@@ -202,9 +203,9 @@ export function ShoppingView() {
           <Pencil className="w-3 h-3" />
         </button>
 
-        <span className="text-[33px] leading-none mt-3 mb-1.5 drop-shadow-[0_1px_1px_rgba(0,0,0,0.06)]">
-          {item.emoji}
-        </span>
+        <div className="mt-3 mb-1.5 flex items-center justify-center">
+          <ProductGlyph value={item.emoji} size={42} />
+        </div>
 
         <div className="w-full">
           <p
@@ -272,8 +273,8 @@ export function ShoppingView() {
           className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-terracotta-soft dark:bg-terracotta/20 border border-terracotta/30 text-left active:scale-[0.99] transition-transform animate-nexo-bounce-in"
         >
           <div className="flex items-center gap-3 min-w-0">
-            <span className="w-9 h-9 rounded-xl bg-white/80 dark:bg-black/25 flex items-center justify-center text-[20px] shrink-0">
-              {quickSuggestion?.emoji ?? '🛒'}
+            <span className="w-10 h-10 rounded-xl bg-white/85 dark:bg-black/25 flex items-center justify-center shrink-0">
+              <ProductGlyph value={quickSuggestion?.emoji ?? '🛒'} size={32} />
             </span>
             <div className="min-w-0">
               <p className="text-[13px] font-bold text-terracotta truncate">
@@ -394,8 +395,8 @@ export function ShoppingView() {
       >
         <form onSubmit={handleCreateSubmit} className="space-y-4">
           <div className="flex items-end gap-2.5">
-            <div className="w-14 h-14 rounded-2xl bg-terracotta-soft dark:bg-terracotta/25 border border-terracotta/30 flex items-center justify-center text-[30px] shrink-0">
-              {newEmoji}
+            <div className="w-14 h-14 rounded-2xl bg-terracotta-soft dark:bg-terracotta/25 border border-terracotta/30 flex items-center justify-center shrink-0">
+              <ProductGlyph value={newEmoji} size={42} />
             </div>
             <div className="flex-1 min-w-0">
               <label className="flex items-center justify-between text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1">
@@ -460,7 +461,7 @@ export function ShoppingView() {
 
           <div>
             <label className="flex items-center justify-between text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              <span>{t.casa.iconLabel} ({ICON_CATALOG.length})</span>
+              <span>{t.casa.iconLabel}</span>
               <span className="text-[10.5px] font-normal">{t.casa.autoIconHint}</span>
             </label>
             <IconPicker
@@ -492,8 +493,8 @@ export function ShoppingView() {
       >
         <form onSubmit={handleEditSubmit} className="space-y-4">
           <div className="flex items-end gap-2.5">
-            <div className="w-14 h-14 rounded-2xl bg-cream-deep dark:bg-night-elevated border border-line dark:border-night-line flex items-center justify-center text-[30px] shrink-0">
-              {editEmoji}
+            <div className="w-14 h-14 rounded-2xl bg-cream-deep dark:bg-night-elevated border border-line dark:border-night-line flex items-center justify-center shrink-0">
+              <ProductGlyph value={editEmoji} size={42} />
             </div>
             <div className="flex-1 min-w-0">
               <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1">
@@ -547,7 +548,7 @@ export function ShoppingView() {
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              {t.casa.iconLabel} ({ICON_CATALOG.length})
+              {t.casa.iconLabel}
             </label>
             <IconPicker value={editEmoji} onChange={(emoji) => setEditEmoji(emoji)} />
           </div>

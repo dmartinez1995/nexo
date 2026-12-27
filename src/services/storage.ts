@@ -158,6 +158,49 @@ export function normalizeState(raw: unknown): NexoState {
       locale: normalizeLocale(rawSettings.locale, fallback.settings.locale),
       darkMode: Boolean(rawSettings.darkMode),
       defaultSplitPercentA: defaultSplit,
+      currency: isRecord(rawSettings.currency)
+        ? {
+            code:
+              typeof rawSettings.currency.code === 'string' && rawSettings.currency.code.trim()
+                ? rawSettings.currency.code.trim().toUpperCase().slice(0, 6)
+                : fallback.settings.currency.code,
+            symbol:
+              typeof rawSettings.currency.symbol === 'string' && rawSettings.currency.symbol.trim()
+                ? rawSettings.currency.symbol.trim().slice(0, 6)
+                : fallback.settings.currency.symbol,
+            position: rawSettings.currency.position === 'before' ? 'before' : 'after',
+          }
+        : fallback.settings.currency,
+      notifications: isRecord(rawSettings.notifications)
+        ? {
+            enabled: Boolean(rawSettings.notifications.enabled),
+            shoppingAlerts:
+              typeof rawSettings.notifications.shoppingAlerts === 'boolean'
+                ? rawSettings.notifications.shoppingAlerts
+                : true,
+            careReminders:
+              typeof rawSettings.notifications.careReminders === 'boolean'
+                ? rawSettings.notifications.careReminders
+                : true,
+            cycleAlerts:
+              typeof rawSettings.notifications.cycleAlerts === 'boolean'
+                ? rawSettings.notifications.cycleAlerts
+                : true,
+            questionPrompts:
+              typeof rawSettings.notifications.questionPrompts === 'boolean'
+                ? rawSettings.notifications.questionPrompts
+                : true,
+            planReminders:
+              typeof rawSettings.notifications.planReminders === 'boolean'
+                ? rawSettings.notifications.planReminders
+                : true,
+            questionFrequencyDays:
+              typeof rawSettings.notifications.questionFrequencyDays === 'number' &&
+              rawSettings.notifications.questionFrequencyDays >= 1
+                ? Math.round(rawSettings.notifications.questionFrequencyDays)
+                : 3,
+          }
+        : fallback.settings.notifications,
       cycle: {
         enabled: typeof rawCycle.enabled === 'boolean' ? rawCycle.enabled : fallback.settings.cycle.enabled,
         ownerId: rawCycle.ownerId === 'A' ? 'A' : 'B',
