@@ -155,11 +155,12 @@ create table if not exists public.expenses (
 );
 create index if not exists idx_expenses_household_date on public.expenses (household_id, expense_date desc);
 
--- 2.8 Estado de ánimo actual
+-- 2.8 Estado de ánimo actual (múltiples emociones y personalizadas)
 create table if not exists public.moods (
   household_id uuid not null references public.households(id) on delete cascade,
   slot text not null check (slot in ('A', 'B')),
-  mood_id text not null default 'energia' check (mood_id in ('energia', 'cansado', 'estresado', 'mimoso', 'plan', 'espacio')),
+  mood_id text not null default 'energia',
+  mood_ids text[] not null default array['energia']::text[],
   note text not null default '',
   updated_at timestamptz not null default now(),
   primary key (household_id, slot)
@@ -172,12 +173,13 @@ create table if not exists public.question_answers (
   question_id text not null,
   category text not null check (category in ('comida', 'gustos', 'romance', 'suenos', 'trivia', 'rutina')),
   answer text not null,
+  selected_options text[] not null default '{}'::text[],
   updated_at timestamptz not null default now(),
   primary key (household_id, slot, question_id)
 );
 create index if not exists idx_question_answers_household on public.question_answers (household_id);
 
--- 2.10 Configuración general del ciclo menstrual (fase y día siempre visibles)
+-- 2.10 Configuración general del ciclo menstrual (compartido por defecto, editable en privacidad)
 create table if not exists public.cycle_configs (
   household_id uuid primary key references public.households(id) on delete cascade,
   enabled boolean not null default true,
@@ -186,7 +188,7 @@ create table if not exists public.cycle_configs (
   cycle_length smallint not null default 28 check (cycle_length between 20 and 45),
   period_length smallint not null default 5 check (period_length between 2 and 10),
   share_symptoms boolean not null default true,
-  share_notes boolean not null default false,
+  share_notes boolean not null default true,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );

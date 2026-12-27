@@ -37,7 +37,7 @@ export function CareTasksCard() {
         }`
       : isEn
       ? 'Kids care today'
-      : 'Cuidado de los peques';
+      : 'Cuidado de los hijos';
 
   const doneCount = state.careTasks.filter((c) => c.lastDoneDate === todayISO).length;
 
@@ -47,7 +47,7 @@ export function CareTasksCard() {
     const targetName =
       targetType === 'pet'
         ? state.household.pets[0]?.name ?? 'Mascota'
-        : state.household.kids[0]?.name ?? 'Peques';
+        : state.household.kids[0]?.name ?? 'Hijos';
     addCareTask({
       title: title.trim(),
       emoji,
@@ -193,7 +193,7 @@ export function CareTasksCard() {
                   : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink-soft'
               }`}
             >
-              👶 {isEn ? 'Baby / Kid' : 'Bebé / Niño'}
+              👶 {isEn ? 'Kids' : 'Hijos'}
             </button>
           </div>
 

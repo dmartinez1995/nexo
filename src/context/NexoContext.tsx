@@ -7,6 +7,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { DEFAULT_SHOPPING_CATALOG } from '../data/defaultCatalog';
 import { getT } from '../i18n/translations';
 import { countOpsForHousehold, type SyncOpName } from '../services/offlineQueue';
 import {
@@ -21,6 +22,7 @@ import {
 } from '../services/storage';
 import { isSupabaseConfigured, supabase } from '../services/supabaseClient';
 import {
+  checkGoogleProviderEnabled,
   createCloudHousehold,
   deleteCloudAccountAndData,
   fetchCloudState,
@@ -30,11 +32,18 @@ import {
   migrateLocalStateToCloud,
   regenerateCloudInviteCode,
   runOrQueueSyncOp,
+  seedCloudDefaultCatalog,
   subscribeHouseholdRealtime,
 } from '../services/supabaseSync';
 import { generateInviteCode, hashPassword, normalizeEmail, validatePassword } from '../utils/auth';
 import { formatLocalISO } from '../utils/dates';
-import { NexoContext, type AuthResult, type MigrationResult, type NexoContextValue } from './useNexo';
+import {
+  NexoContext,
+  type AuthResult,
+  type HouseholdSetupInput,
+  type MigrationResult,
+  type NexoContextValue,
+} from './useNexo';
 import type {
   AccountRecord,
   AppSettings,
@@ -90,9 +99,10 @@ type Action =
       questionId: string;
       category: QuestionCategory;
       answer: string;
+      selectedOptions?: string[];
     }
   | { type: 'MARK_QA_PROMPT_SEEN'; userId: UserId; dateISO: string }
-  | { type: 'SET_MOOD'; userId: UserId; moodId: MoodId; note: string }
+  | { type: 'SET_MOOD'; userId: UserId; moodIds: MoodId[]; note: string }
   | { type: 'TOGGLE_SHOPPING_ITEM'; id: string; userId: UserId }
   | { type: 'ADD_SHOPPING_ITEM'; item: ShoppingItem }
   | { type: 'UPDATE_SHOPPING_ITEM'; id: string; patch: Partial<Omit<ShoppingItem, 'id'>> }
@@ -185,6 +195,7 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
         questionId: action.questionId,
         category: action.category,
         answer: action.answer.trim(),
+        selectedOptions: action.selectedOptions,
         updatedAt: new Date().toISOString(),
       };
       const exists = current.some((q) => q.questionId === action.questionId);
@@ -212,18 +223,22 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
         },
       };
 
-    case 'SET_MOOD':
+    case 'SET_MOOD': {
+      const cleanIds = Array.from(new Set(action.moodIds.filter((id) => id.trim().length > 0)));
+      const nextIds = cleanIds.length > 0 ? cleanIds : ['energia'];
       return {
         ...state,
         moods: {
           ...state.moods,
           [action.userId]: {
-            moodId: action.moodId,
+            moodId: nextIds[0],
+            moodIds: nextIds,
             note: action.note,
             updatedAt: new Date().toISOString(),
           },
         },
       };
+    }
 
     case 'TOGGLE_SHOPPING_ITEM':
       return {
@@ -537,6 +552,18 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   const [cloudUserEmail, setCloudUserEmail] = useState<string | null>(null);
   const [hasLocalMigratableData, setHasLocalMigratableData] = useState(() => hasRawLocalSnapshot());
   const [isHouseholdMigratedFlag, setIsHouseholdMigratedFlag] = useState(false);
+  const [isGoogleAuthEnabled, setIsGoogleAuthEnabled] = useState(!isSupabaseConfigured);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    void checkGoogleProviderEnabled().then((enabled) => {
+      if (active) setIsGoogleAuthEnabled(enabled);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const stateRef = useRef<NexoState>(state);
   const cloudRef = useRef<CloudSessionRef | null>(null);
@@ -649,12 +676,195 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     [detachRealtime, refreshCloudState]
   );
 
+  const applyHouseholdSetup = useCallback(
+    (setup: HouseholdSetupInput | undefined, userId: UserId) => {
+      if (!setup || (setup.hasPets === undefined && setup.hasKids === undefined)) return;
+      const hasPets = Boolean(setup.hasPets);
+      const hasKids = Boolean(setup.hasKids);
+      const cur = stateRef.current;
+
+      const nextPets = [...cur.household.pets];
+      const nextKids = [...cur.household.kids];
+      const nextTasks = [...cur.careTasks];
+
+      const syncDepsAndTasks = () => {
+        dispatch({
+          type: 'UPDATE_HOUSEHOLD',
+          patch: { configured: true, hasPets, hasKids, pets: nextPets, kids: nextKids },
+        });
+        syncOp('UPDATE_HOUSEHOLD_FLAGS', {
+          household_configured: true,
+          has_pets: hasPets,
+          has_kids: hasKids,
+        });
+      };
+
+      if (hasPets) {
+        const petLabel = setup.petName?.trim() || 'Mascota';
+        const petId = createId('pet');
+        nextPets.push({ id: petId, name: petLabel, emoji: '🐶', kind: 'perro' });
+        syncOp('UPSERT_DEPENDENT', {
+          client_id: petId,
+          group_type: 'pet',
+          name: petLabel,
+          emoji: '🐶',
+          kind: 'perro',
+          note: null,
+        });
+        const task1: CareTask = {
+          id: createId('care'),
+          title: `Comida mañana (${petLabel})`,
+          emoji: '🥣',
+          targetType: 'pet',
+          targetName: petLabel,
+          timeLabel: '08:30',
+        };
+        const task2: CareTask = {
+          id: createId('care'),
+          title: `Paseo + bolsas de caca (${petLabel})`,
+          emoji: '🐾',
+          targetType: 'pet',
+          targetName: petLabel,
+          timeLabel: '18:30',
+        };
+        for (const task of [task1, task2]) {
+          nextTasks.push(task);
+          dispatch({ type: 'ADD_CARE_TASK', task });
+          syncOp('UPSERT_CARE_TASK', {
+            client_id: task.id,
+            title: task.title,
+            emoji: task.emoji,
+            target_type: task.targetType,
+            target_name: task.targetName,
+            time_label: task.timeLabel ?? null,
+            last_done_date: null,
+            done_by: null,
+          });
+        }
+        const petAns = setup.petName?.trim() ? `Sí, perro (${petLabel})` : 'Sí, perro';
+        dispatch({
+          type: 'SAVE_QA',
+          userId,
+          questionId: 'sc-household-pets',
+          category: 'rutina',
+          answer: petAns,
+          selectedOptions: ['Sí, perro'],
+        });
+        syncOp('UPSERT_QUESTION_ANSWER', {
+          slot: userId,
+          question_id: 'sc-household-pets',
+          category: 'rutina',
+          answer: petAns,
+          selected_options: ['Sí, perro'],
+        });
+      }
+
+      if (hasKids) {
+        const kidLabel = setup.kidName?.trim() || 'Hijo/a';
+        if (setup.kidName?.trim()) {
+          const kidId = createId('kid');
+          nextKids.push({ id: kidId, name: kidLabel, emoji: '👶', kind: 'bebe' });
+          syncOp('UPSERT_DEPENDENT', {
+            client_id: kidId,
+            group_type: 'kid',
+            name: kidLabel,
+            emoji: '👶',
+            kind: 'bebe',
+            note: null,
+          });
+        }
+        const kidTask: CareTask = {
+          id: createId('care'),
+          title: setup.kidName?.trim()
+            ? `Cuidado diario (${kidLabel})`
+            : 'Revisar básicos infantiles',
+          emoji: '🍼',
+          targetType: 'kid',
+          targetName: kidLabel,
+        };
+        dispatch({ type: 'ADD_CARE_TASK', task: kidTask });
+        syncOp('UPSERT_CARE_TASK', {
+          client_id: kidTask.id,
+          title: kidTask.title,
+          emoji: kidTask.emoji,
+          target_type: kidTask.targetType,
+          target_name: kidTask.targetName,
+          time_label: null,
+          last_done_date: null,
+          done_by: null,
+        });
+        const kidAns = setup.kidName?.trim() ? `Sí (${kidLabel})` : 'Sí, niños';
+        dispatch({
+          type: 'SAVE_QA',
+          userId,
+          questionId: 'sc-household-kids',
+          category: 'rutina',
+          answer: kidAns,
+          selectedOptions: ['Sí, niños'],
+        });
+        syncOp('UPSERT_QUESTION_ANSWER', {
+          slot: userId,
+          question_id: 'sc-household-kids',
+          category: 'rutina',
+          answer: kidAns,
+          selected_options: ['Sí, niños'],
+        });
+      }
+
+      syncDepsAndTasks();
+
+      // Sembrar básicos de mascota/infantil sin duplicar
+      const existingNames = new Set(cur.shopping.map((i) => i.name.toLowerCase()));
+      const extraTemplates = [
+        ...(hasPets
+          ? [
+              { name: setup.petName?.trim() ? `Comida (${setup.petName.trim()})` : 'Comida mascota', emoji: 'svg:perrarina', category: 'mascotas' as ShoppingCategory, note: 'Saco' },
+              { name: 'Bolsas de caca', emoji: 'svg:bolsas-caca', category: 'mascotas' as ShoppingCategory, note: 'Pack rollos' },
+              { name: 'Premios mascota', emoji: '🦴', category: 'mascotas' as ShoppingCategory, note: '' },
+            ]
+          : []),
+        ...(hasKids
+          ? [
+              { name: 'Pañales', emoji: 'svg:panales', category: 'bebes' as ShoppingCategory, note: 'Revisar talla' },
+              { name: 'Toallitas húmedas', emoji: 'svg:toallitas', category: 'bebes' as ShoppingCategory, note: 'Pack ahorro' },
+              { name: 'Leche / Fórmula', emoji: 'svg:formula-bebe', category: 'bebes' as ShoppingCategory, note: '' },
+            ]
+          : []),
+      ];
+      for (const tpl of extraTemplates) {
+        if (existingNames.has(tpl.name.toLowerCase())) continue;
+        const item: ShoppingItem = {
+          id: createId('shop'),
+          name: tpl.name,
+          emoji: tpl.emoji,
+          category: tpl.category,
+          note: tpl.note,
+          inCart: false,
+          addedBy: userId,
+          updatedAt: new Date().toISOString(),
+        };
+        dispatch({ type: 'ADD_SHOPPING_ITEM', item });
+        syncOp('UPSERT_SHOPPING_ITEM', {
+          client_id: item.id,
+          name: item.name,
+          emoji: item.emoji,
+          category: item.category,
+          note: item.note,
+          in_cart: false,
+          added_by: item.addedBy,
+        });
+      }
+    },
+    [syncOp]
+  );
+
   const loadCloudForUser = useCallback(
     async (userId: string, email: string | null) => {
       setCloudUserEmail(email);
       let ctx = await getCloudSessionContext();
+      let pendingSetup: HouseholdSetupInput | undefined;
       if (!ctx) {
-        // Revisar si venimos de un flujo Google OAuth con intención guardada
+        // Revisar si venimos de un flujo Google OAuth o confirmación de correo con intención guardada
         const rawIntent = window.sessionStorage.getItem(OAUTH_INTENT_KEY);
         if (rawIntent) {
           window.sessionStorage.removeItem(OAUTH_INTENT_KEY);
@@ -664,7 +874,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
               name?: string;
               householdName?: string;
               inviteCode?: string;
-            };
+            } & HouseholdSetupInput;
             const fallbackName = intent.name?.trim() || email?.split('@')[0] || 'Usuario';
             if (intent.mode === 'join' && intent.inviteCode) {
               const res = await joinCloudHousehold(intent.inviteCode, fallbackName, stateRef.current.settings.locale);
@@ -675,7 +885,15 @@ export function NexoProvider({ children }: { children: ReactNode }) {
                 fallbackName,
                 stateRef.current.settings.locale
               );
-              if (res.ok) ctx = await getCloudSessionContext();
+              if (res.ok) {
+                ctx = await getCloudSessionContext();
+                pendingSetup = {
+                  hasPets: intent.hasPets,
+                  petName: intent.petName,
+                  hasKids: intent.hasKids,
+                  kidName: intent.kidName,
+                };
+              }
             }
           } catch {
             // Continuar hacia configuración manual del hogar
@@ -685,6 +903,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
 
       if (ctx) {
         await activateCloudSession({ ...ctx, userId, email });
+        if (pendingSetup) applyHouseholdSetup(pendingSetup, ctx.slot);
       } else {
         detachRealtime();
         cloudRef.current = null;
@@ -693,7 +912,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         setNeedsHouseholdSetup(true);
       }
     },
-    [activateCloudSession, detachRealtime]
+    [activateCloudSession, applyHouseholdSetup, detachRealtime]
   );
 
   // Inicializar listener de Auth de Supabase si está configurado
@@ -824,16 +1043,25 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   );
 
   const registerAdmin = useCallback(
-    async (input: {
-      name: string;
-      householdName?: string;
-      identifier: string;
-      password: string;
-    }): Promise<AuthResult> => {
+    async (
+      input: {
+        name: string;
+        householdName?: string;
+        identifier: string;
+        password: string;
+      } & HouseholdSetupInput
+    ): Promise<AuthResult> => {
       if (!input.name.trim()) return { ok: false, error: t.auth.errNameRequired };
       const norm = normalizeEmail(input.identifier);
       if (!norm.valid) return { ok: false, error: t.auth.errInvalidId };
       if (!validatePassword(input.password)) return { ok: false, error: t.auth.errShortPass };
+
+      const setup: HouseholdSetupInput = {
+        hasPets: input.hasPets,
+        petName: input.petName,
+        hasKids: input.hasKids,
+        kidName: input.kidName,
+      };
 
       if (isSupabaseConfigured && supabase) {
         const redirectTo = `${window.location.origin}${window.location.pathname}`;
@@ -850,6 +1078,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
               mode: 'admin',
               name: input.name.trim(),
               householdName: input.householdName?.trim() || 'Nuestro Hogar',
+              ...setup,
             })
           );
           return { ok: true, needsEmailConfirmation: true };
@@ -861,6 +1090,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         );
         if (!created.ok) return { ok: false, error: created.error };
         await loadCloudForUser(data.user!.id, data.user!.email ?? null);
+        applyHouseholdSetup(setup, 'A');
         pushToast(t.auth.adminBadge, { emoji: '🔑', tone: 'success' });
         return { ok: true };
       }
@@ -891,10 +1121,11 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         userName: input.name,
         onboardingDone: false,
       });
+      applyHouseholdSetup(setup, 'A');
       pushToast(`${t.auth.adminBadge}: ${inviteCode}`, { emoji: '🔑', tone: 'success' });
       return { ok: true };
     },
-    [loadCloudForUser, pushToast, t.auth]
+    [applyHouseholdSetup, loadCloudForUser, pushToast, t.auth]
   );
 
   const joinWithInviteCode = useCallback(
@@ -966,9 +1197,17 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   const loginWithGoogle = useCallback(
     async (
       mode: 'login' | 'admin' | 'join',
-      opts?: { name?: string; householdName?: string; inviteCode?: string }
+      opts?: { name?: string; householdName?: string; inviteCode?: string } & HouseholdSetupInput
     ): Promise<AuthResult> => {
+      const disabledMsg =
+        locale === 'en'
+          ? 'Google sign-in is not enabled in Supabase yet. Use email & password for now.'
+          : 'El acceso con Google aún no está activado en Supabase. Usa tu correo y contraseña por ahora.';
+
       if (isSupabaseConfigured && supabase) {
+        if (!isGoogleAuthEnabled) {
+          return { ok: false, error: disabledMsg };
+        }
         if (mode === 'join' && !opts?.inviteCode?.trim()) {
           return { ok: false, error: t.auth.errBadCode };
         }
@@ -979,6 +1218,10 @@ export function NexoProvider({ children }: { children: ReactNode }) {
             name: opts?.name,
             householdName: opts?.householdName,
             inviteCode: opts?.inviteCode?.trim().toUpperCase(),
+            hasPets: opts?.hasPets,
+            petName: opts?.petName,
+            hasKids: opts?.hasKids,
+            kidName: opts?.kidName,
           })
         );
         const redirectTo = `${window.location.origin}${window.location.pathname}`;
@@ -986,7 +1229,13 @@ export function NexoProvider({ children }: { children: ReactNode }) {
           provider: 'google',
           options: { redirectTo },
         });
-        if (error) return { ok: false, error: error.message };
+        if (error) {
+          const msg = error.message.toLowerCase();
+          if (msg.includes('not enabled') || msg.includes('unsupported provider')) {
+            return { ok: false, error: disabledMsg };
+          }
+          return { ok: false, error: error.message };
+        }
         return { ok: true };
       }
 
@@ -1036,6 +1285,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
           userName: opts?.name?.trim() || stateRef.current.users.A.name,
           onboardingDone: false,
         });
+        applyHouseholdSetup(opts, 'A');
         pushToast(`Google Admin · ${code}`, { emoji: '🔑', tone: 'success' });
         return { ok: true };
       }
@@ -1044,16 +1294,18 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       pushToast('Google (beta)', { emoji: '✨', tone: 'success' });
       return { ok: true };
     },
-    [pushToast, t.auth.errBadCode]
+    [applyHouseholdSetup, isGoogleAuthEnabled, locale, pushToast, t.auth.errBadCode]
   );
 
   const completeCloudHouseholdSetup = useCallback(
-    async (input: {
-      mode: 'admin' | 'join';
-      name: string;
-      householdName?: string;
-      inviteCode?: string;
-    }): Promise<AuthResult> => {
+    async (
+      input: {
+        mode: 'admin' | 'join';
+        name: string;
+        householdName?: string;
+        inviteCode?: string;
+      } & HouseholdSetupInput
+    ): Promise<AuthResult> => {
       if (!input.name.trim()) return { ok: false, error: t.auth.errNameRequired };
       if (!isSupabaseConfigured || !supabase) return { ok: false, error: 'Supabase no disponible.' };
 
@@ -1085,10 +1337,21 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       const { data } = await supabase.auth.getUser();
       if (data.user) {
         await loadCloudForUser(data.user.id, data.user.email ?? null);
+        if (input.mode === 'admin') {
+          applyHouseholdSetup(
+            {
+              hasPets: input.hasPets,
+              petName: input.petName,
+              hasKids: input.hasKids,
+              kidName: input.kidName,
+            },
+            'A'
+          );
+        }
       }
       return { ok: true };
     },
-    [loadCloudForUser, t.auth.errBadCode, t.auth.errNameRequired]
+    [applyHouseholdSetup, loadCloudForUser, t.auth.errBadCode, t.auth.errNameRequired]
   );
 
   const requestPasswordReset = useCallback(
@@ -1230,16 +1493,23 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   );
 
   const saveQuestionAnswer = useCallback(
-    (userId: UserId, questionId: string, category: QuestionCategory, answer: string) => {
+    (
+      userId: UserId,
+      questionId: string,
+      category: QuestionCategory,
+      answer: string,
+      selectedOptions?: string[]
+    ) => {
       if (!answer.trim()) return;
       const todayISO = formatLocalISO(new Date());
-      dispatch({ type: 'SAVE_QA', userId, questionId, category, answer });
+      dispatch({ type: 'SAVE_QA', userId, questionId, category, answer, selectedOptions });
       dispatch({ type: 'MARK_QA_PROMPT_SEEN', userId, dateISO: todayISO });
       syncOp('UPSERT_QUESTION_ANSWER', {
         slot: userId,
         question_id: questionId,
         category,
         answer: answer.trim(),
+        selected_options: selectedOptions ?? [],
       });
       if (cloudRef.current && userId === cloudRef.current.slot) {
         syncOp('UPDATE_MEMBER_PREFS', {
@@ -1277,14 +1547,59 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   );
 
   const setMood = useCallback(
-    (userId: UserId, moodId: MoodId, note: string) => {
+    (userId: UserId, moodIds: MoodId[], note: string) => {
+      const cleanIds = Array.from(new Set(moodIds.filter((id) => id.trim().length > 0)));
+      const nextIds = cleanIds.length > 0 ? cleanIds : ['energia'];
       const clean = note.trim();
-      dispatch({ type: 'SET_MOOD', userId, moodId, note: clean });
-      syncOp('UPSERT_MOOD', { slot: userId, mood_id: moodId, note: clean });
+      dispatch({ type: 'SET_MOOD', userId, moodIds: nextIds, note: clean });
+      syncOp('UPSERT_MOOD', {
+        slot: userId,
+        mood_id: nextIds[0],
+        mood_ids: nextIds,
+        note: clean,
+      });
       pushToast(t.inicio.saveMood, { emoji: '✨', tone: 'success' });
     },
     [pushToast, syncOp, t.inicio.saveMood]
   );
+
+  const seedDefaultShoppingCatalog = useCallback(async () => {
+    const cloud = cloudRef.current;
+    if (cloud && isSupabaseConfigured) {
+      const added = await seedCloudDefaultCatalog(cloud.householdId);
+      await refreshCloudState(cloud);
+      pushToast(
+        added > 0 ? `+${added} artículos` : 'Catálogo al día',
+        { emoji: '🛒', tone: 'success' }
+      );
+      return;
+    }
+
+    const cur = stateRef.current;
+    const existingNames = new Set(cur.shopping.map((i) => i.name.toLowerCase().trim()));
+    let added = 0;
+    for (const tpl of DEFAULT_SHOPPING_CATALOG) {
+      if (existingNames.has(tpl.name.toLowerCase().trim())) continue;
+      dispatch({
+        type: 'ADD_SHOPPING_ITEM',
+        item: {
+          id: tpl.clientId,
+          name: tpl.name,
+          emoji: tpl.emoji,
+          category: tpl.category,
+          note: tpl.note,
+          inCart: false,
+          addedBy: cur.activeUserId,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+      added++;
+    }
+    pushToast(added > 0 ? `+${added} artículos` : 'Catálogo al día', {
+      emoji: '🛒',
+      tone: 'success',
+    });
+  }, [pushToast, refreshCloudState]);
 
   const toggleShoppingItem = useCallback(
     (id: string) => {
@@ -1985,6 +2300,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       partnerUser,
       backendMode,
       isSupabaseEnabled: isSupabaseConfigured,
+      isGoogleAuthEnabled,
       syncStatus,
       pendingSyncCount,
       needsHouseholdSetup,
@@ -2015,6 +2331,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       saveQuestionAnswer,
       markQuestionPromptSeen,
       setMood,
+      seedDefaultShoppingCatalog,
       toggleShoppingItem,
       addShoppingItem,
       updateShoppingItem,
@@ -2057,6 +2374,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       activeUser,
       partnerUser,
       backendMode,
+      isGoogleAuthEnabled,
       syncStatus,
       pendingSyncCount,
       needsHouseholdSetup,
@@ -2087,6 +2405,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       saveQuestionAnswer,
       markQuestionPromptSeen,
       setMood,
+      seedDefaultShoppingCatalog,
       toggleShoppingItem,
       addShoppingItem,
       updateShoppingItem,

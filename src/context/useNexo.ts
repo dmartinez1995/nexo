@@ -40,6 +40,13 @@ export interface MigrationResult {
   error?: string;
 }
 
+export interface HouseholdSetupInput {
+  hasPets?: boolean;
+  petName?: string;
+  hasKids?: boolean;
+  kidName?: string;
+}
+
 export interface NexoContextValue {
   state: NexoState;
   t: TranslationPack;
@@ -48,6 +55,7 @@ export interface NexoContextValue {
   partnerUser: NexoState['users'][UserId];
   backendMode: CloudBackendMode;
   isSupabaseEnabled: boolean;
+  isGoogleAuthEnabled: boolean;
   syncStatus: CloudSyncStatus;
   pendingSyncCount: number;
   needsHouseholdSetup: boolean;
@@ -66,7 +74,7 @@ export interface NexoContextValue {
     householdName?: string;
     identifier: string;
     password: string;
-  }) => Promise<AuthResult>;
+  } & HouseholdSetupInput) => Promise<AuthResult>;
   joinWithInviteCode: (input: {
     name: string;
     inviteCode: string;
@@ -75,14 +83,14 @@ export interface NexoContextValue {
   }) => Promise<AuthResult>;
   loginWithGoogle: (
     mode: 'login' | 'admin' | 'join',
-    opts?: { name?: string; householdName?: string; inviteCode?: string }
+    opts?: { name?: string; householdName?: string; inviteCode?: string } & HouseholdSetupInput
   ) => Promise<AuthResult>;
   completeCloudHouseholdSetup: (input: {
     mode: 'admin' | 'join';
     name: string;
     householdName?: string;
     inviteCode?: string;
-  }) => Promise<AuthResult>;
+  } & HouseholdSetupInput) => Promise<AuthResult>;
   requestPasswordReset: (email: string) => Promise<AuthResult>;
   enterDemo: () => void;
   logout: () => Promise<void>;
@@ -97,10 +105,12 @@ export interface NexoContextValue {
     userId: UserId,
     questionId: string,
     category: QuestionCategory,
-    answer: string
+    answer: string,
+    selectedOptions?: string[]
   ) => void;
   markQuestionPromptSeen: (userId: UserId) => void;
-  setMood: (userId: UserId, moodId: MoodId, note: string) => void;
+  setMood: (userId: UserId, moodIds: MoodId[], note: string) => void;
+  seedDefaultShoppingCatalog: () => Promise<void>;
   toggleShoppingItem: (id: string) => void;
   addShoppingItem: (input: {
     name: string;

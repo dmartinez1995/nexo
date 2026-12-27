@@ -1,6 +1,6 @@
 import type { Locale, QuestionCategory } from '../types/nexo';
 
-export type QuestionInputType = 'single_choice' | 'text';
+export type QuestionInputType = 'single_choice' | 'multi_choice' | 'text';
 
 export interface BankQuestion {
   id: string;
@@ -49,9 +49,9 @@ export const QUESTION_BANK: BankQuestion[] = [
     category: 'rutina',
     emoji: '👶',
     text: {
-      'es-VE': '¿Tienen bebés o hijos en casa?',
-      'es-ES': '¿Tenéis bebés o hijos en casa?',
-      en: 'Do you have babies or kids at home?',
+      'es-VE': '¿Tienen hijos en casa?',
+      'es-ES': '¿Tenéis hijos en casa?',
+      en: 'Do you have kids at home?',
     },
     options: {
       'es-VE': ['Sí, bebé', 'Sí, niños', 'En camino', 'No por ahora'],
@@ -62,7 +62,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   // --- SELECCIÓN SIMPLE (rápidas) ---
   {
     id: 'sc-love-lang',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'romance',
     emoji: '💛',
     text: {
@@ -78,7 +78,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-ideal-plan',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'suenos',
     emoji: '🌆',
     text: {
@@ -94,7 +94,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-sweet-vs-salty',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'comida',
     emoji: '🍿',
     text: {
@@ -110,7 +110,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-coffee-tea',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'comida',
     emoji: '☕',
     text: {
@@ -126,7 +126,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-trip-vibe',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'suenos',
     emoji: '✈️',
     text: {
@@ -142,7 +142,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-bad-day',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'romance',
     emoji: '🫂',
     text: {
@@ -158,7 +158,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-movie-genre',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'trivia',
     emoji: '🎬',
     text: {
@@ -206,7 +206,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-surprise-type',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'gustos',
     emoji: '🎁',
     text: {
@@ -222,7 +222,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-gift-color',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'gustos',
     emoji: '🎨',
     text: {
@@ -238,7 +238,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-flowers',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'gustos',
     emoji: '💐',
     text: {
@@ -254,7 +254,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-chocolate',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'comida',
     emoji: '🍫',
     text: {
@@ -270,7 +270,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-breakfast',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'comida',
     emoji: '🫓',
     text: {
@@ -286,7 +286,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-fast-food',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'comida',
     emoji: '🍕',
     text: {
@@ -318,7 +318,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-season',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'trivia',
     emoji: '🌤️',
     text: {
@@ -350,7 +350,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-chore-hate',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'rutina',
     emoji: '🧹',
     text: {
@@ -366,7 +366,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-music-car',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'trivia',
     emoji: '🎶',
     text: {
@@ -382,7 +382,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-jewelry',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'gustos',
     emoji: '✨',
     text: {
@@ -446,7 +446,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-ice-cream',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'comida',
     emoji: '🍦',
     text: {
@@ -462,7 +462,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-drink-night',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'comida',
     emoji: '🍷',
     text: {
@@ -478,7 +478,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-massage',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'romance',
     emoji: '💆',
     text: {
@@ -526,7 +526,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-dream-home',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'suenos',
     emoji: '🏡',
     text: {
@@ -542,7 +542,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-clothing-style',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'gustos',
     emoji: '👕',
     text: {
@@ -558,7 +558,7 @@ export const QUESTION_BANK: BankQuestion[] = [
   },
   {
     id: 'sc-anniversary-style',
-    type: 'single_choice',
+    type: 'multi_choice',
     category: 'romance',
     emoji: '🎉',
     text: {

@@ -63,8 +63,25 @@ export function normalizeState(raw: unknown): NexoState {
   const rawQA = isRecord(raw.questionAnswers) ? raw.questionAnswers : {};
 
   const rawMoods = isRecord(raw.moods) ? raw.moods : {};
-  const moodA = isRecord(rawMoods.A) ? { ...fallback.moods.A, ...rawMoods.A } : fallback.moods.A;
-  const moodB = isRecord(rawMoods.B) ? { ...fallback.moods.B, ...rawMoods.B } : fallback.moods.B;
+  const normalizeMood = (fallbackMood: NexoState['moods']['A'], src: unknown) => {
+    if (!isRecord(src)) return fallbackMood;
+    const moodId =
+      typeof src.moodId === 'string' && src.moodId.trim() ? src.moodId.trim() : fallbackMood.moodId;
+    const rawIds = Array.isArray(src.moodIds)
+      ? src.moodIds.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+    const moodIds = rawIds.length > 0 ? Array.from(new Set(rawIds)) : [moodId];
+    return {
+      ...fallbackMood,
+      ...src,
+      moodId: moodIds[0],
+      moodIds,
+      note: typeof src.note === 'string' ? src.note : fallbackMood.note,
+      updatedAt: typeof src.updatedAt === 'string' ? src.updatedAt : fallbackMood.updatedAt,
+    };
+  };
+  const moodA = normalizeMood(fallback.moods.A, rawMoods.A);
+  const moodB = normalizeMood(fallback.moods.B, rawMoods.B);
 
   const defaultSplit =
     typeof rawSettings.defaultSplitPercentA === 'number' &&

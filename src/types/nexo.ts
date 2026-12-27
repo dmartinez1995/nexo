@@ -66,6 +66,7 @@ export type QuestionCategory =
 export interface QuestionAnswer {
   questionId: string;
   answer: string;
+  selectedOptions?: string[];
   category: QuestionCategory;
   updatedAt: string;
 }
@@ -140,7 +141,7 @@ export interface Expense {
   note?: string;
 }
 
-export type MoodId =
+export type BuiltInMoodId =
   | 'energia'
   | 'cansado'
   | 'estresado'
@@ -148,8 +149,11 @@ export type MoodId =
   | 'plan'
   | 'espacio';
 
+export type MoodId = string;
+
 export interface UserMood {
   moodId: MoodId;
+  moodIds: MoodId[];
   note: string;
   updatedAt: string;
 }

@@ -32,6 +32,7 @@ export function AuthScreen() {
     setLocale,
     state,
     isSupabaseEnabled,
+    isGoogleAuthEnabled,
     needsHouseholdSetup,
     cloudUserEmail,
     loginWithCredentials,
@@ -52,6 +53,10 @@ export function AuthScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [inviteCode, setInviteCode] = useState('');
+  const [hasPets, setHasPets] = useState(false);
+  const [petName, setPetName] = useState('');
+  const [hasKids, setHasKids] = useState(false);
+  const [kidName, setKidName] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
@@ -64,6 +69,8 @@ export function AuthScreen() {
   const [resetErr, setResetErr] = useState('');
   const [privacyOpen, setPrivacyOpen] = useState(false);
 
+  const googleBlocked = isSupabaseEnabled && !isGoogleAuthEnabled;
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -74,7 +81,16 @@ export function AuthScreen() {
       if (mode === 'login') {
         res = await loginWithCredentials(email, password);
       } else if (mode === 'admin') {
-        res = await registerAdmin({ name, householdName, identifier: email, password });
+        res = await registerAdmin({
+          name,
+          householdName,
+          identifier: email,
+          password,
+          hasPets,
+          petName,
+          hasKids,
+          kidName,
+        });
       } else {
         res = await joinWithInviteCode({ name, inviteCode, identifier: email, password });
       }
@@ -93,11 +109,20 @@ export function AuthScreen() {
   };
 
   const handleGoogle = async () => {
+    if (googleBlocked) return;
     setError('');
     setInfoMsg('');
     setBusy(true);
     try {
-      const res = await loginWithGoogle(mode, { name, householdName, inviteCode });
+      const res = await loginWithGoogle(mode, {
+        name,
+        householdName,
+        inviteCode,
+        hasPets,
+        petName,
+        hasKids,
+        kidName,
+      });
       if (!res.ok) setError(res.error ?? t.auth.errBadCode);
     } finally {
       setBusy(false);
@@ -114,6 +139,10 @@ export function AuthScreen() {
         name,
         householdName,
         inviteCode,
+        hasPets,
+        petName,
+        hasKids,
+        kidName,
       });
       if (!res.ok) setError(res.error ?? t.auth.errBadCode);
     } finally {
@@ -202,17 +231,98 @@ export function AuthScreen() {
             />
           </div>
           {setupMode === 'admin' ? (
-            <div>
-              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
-                {t.auth.householdLabel}
-              </label>
-              <input
-                type="text"
-                value={householdName}
-                onChange={(e) => setHouseholdName(e.target.value)}
-                placeholder={t.auth.householdPlaceholder}
-                className="w-full h-11 px-3.5 rounded-2xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
-              />
+            <div className="space-y-3">
+              <div>
+                <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+                  {t.auth.householdLabel}
+                </label>
+                <input
+                  type="text"
+                  value={householdName}
+                  onChange={(e) => setHouseholdName(e.target.value)}
+                  placeholder={t.auth.householdPlaceholder}
+                  className="w-full h-11 px-3.5 rounded-2xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
+                />
+              </div>
+
+              <div className="rounded-2xl bg-cream/80 dark:bg-night-elevated/80 border border-line/70 dark:border-night-line p-3 space-y-2.5">
+                <p className="text-[11.5px] font-bold text-ink dark:text-[#F4EFEA]">
+                  {isEn ? 'Who lives at home?' : '¿Quién vive en casa?'}
+                </p>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-semibold text-ink dark:text-[#E7E0D8]">
+                      🐾 {isEn ? 'Pets?' : '¿Tienen mascotas?'}
+                    </span>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setHasPets(false)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                          !hasPets ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink border-transparent' : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft'
+                        }`}
+                      >
+                        No
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHasPets(true)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                          hasPets ? 'bg-sky text-white border-sky' : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft'
+                        }`}
+                      >
+                        {isEn ? 'Yes' : 'Sí'}
+                      </button>
+                    </div>
+                  </div>
+                  {hasPets && (
+                    <input
+                      type="text"
+                      value={petName}
+                      onChange={(e) => setPetName(e.target.value)}
+                      placeholder={isEn ? 'Pet name (optional)' : 'Nombre (ej: Benito)'}
+                      className="w-full h-9 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
+                    />
+                  )}
+                </div>
+
+                <div className="space-y-2 pt-1 border-t border-line/60 dark:border-night-line">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[12px] font-semibold text-ink dark:text-[#E7E0D8]">
+                      👶 {isEn ? 'Kids?' : '¿Tienen hijos?'}
+                    </span>
+                    <div className="flex gap-1">
+                      <button
+                        type="button"
+                        onClick={() => setHasKids(false)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                          !hasKids ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink border-transparent' : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft'
+                        }`}
+                      >
+                        No
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setHasKids(true)}
+                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                          hasKids ? 'bg-amber text-white border-amber' : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft'
+                        }`}
+                      >
+                        {isEn ? 'Yes' : 'Sí'}
+                      </button>
+                    </div>
+                  </div>
+                  {hasKids && (
+                    <input
+                      type="text"
+                      value={kidName}
+                      onChange={(e) => setKidName(e.target.value)}
+                      placeholder={isEn ? 'Child name (optional)' : 'Nombre (opcional)'}
+                      className="w-full h-9 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
+                    />
+                  )}
+                </div>
+              </div>
             </div>
           ) : (
             <div>
@@ -327,16 +437,35 @@ export function AuthScreen() {
         </div>
 
         <div className="rounded-[28px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-5 shadow-xs space-y-3.5">
-          {/* Botón Continuar con Google */}
-          <button
-            id="auth-google-btn"
-            type="button"
-            onClick={handleGoogle}
-            className="w-full h-11 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line hover:border-ink/25 text-ink dark:text-[#F4EFEA] font-bold text-[13.5px] flex items-center justify-center gap-2.5 shadow-xs active:scale-[0.99] transition-all"
-          >
-            <GoogleGlyph />
-            <span>{isEn ? 'Continue with Google' : 'Continuar con Google'}</span>
-          </button>
+          {/* Botón Continuar con Google (deshabilitado con aviso claro si no está activo en Supabase) */}
+          <div className="space-y-1">
+            <button
+              id="auth-google-btn"
+              type="button"
+              disabled={googleBlocked}
+              onClick={() => void handleGoogle()}
+              className={`w-full h-11 rounded-2xl border font-bold text-[13.5px] flex items-center justify-center gap-2.5 transition-all ${
+                googleBlocked
+                  ? 'bg-cream/60 dark:bg-night-elevated/50 border-line/70 dark:border-night-line text-ink-soft/75 cursor-not-allowed'
+                  : 'bg-white dark:bg-night-elevated border-line dark:border-night-line hover:border-ink/25 text-ink dark:text-[#F4EFEA] shadow-xs active:scale-[0.99]'
+              }`}
+            >
+              <GoogleGlyph />
+              <span>{isEn ? 'Continue with Google' : 'Continuar con Google'}</span>
+              {googleBlocked && (
+                <span className="px-2 py-0.5 rounded-full bg-cream-deep dark:bg-night-surface text-[10px] font-bold text-ink-soft">
+                  {isEn ? 'Soon' : 'Próximamente'}
+                </span>
+              )}
+            </button>
+            {googleBlocked && (
+              <p className="text-[10.5px] text-ink-soft/80 dark:text-[#9C9288] text-center">
+                {isEn
+                  ? 'Not enabled in Supabase yet — use email & password below.'
+                  : 'Google aún no está activado en Supabase. Usa tu correo y contraseña.'}
+              </p>
+            )}
+          </div>
 
           <div className="flex items-center gap-3">
             <span className="h-px flex-1 bg-line dark:bg-night-line" />
@@ -394,17 +523,107 @@ export function AuthScreen() {
             )}
 
             {mode === 'admin' && (
-              <div>
-                <label className="block text-[11.5px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1">
-                  {t.auth.householdLabel}
-                </label>
-                <input
-                  type="text"
-                  value={householdName}
-                  onChange={(e) => setHouseholdName(e.target.value)}
-                  placeholder={t.auth.householdPlaceholder}
-                  className="w-full h-11 px-3.5 rounded-2xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
-                />
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-[11.5px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1">
+                    {t.auth.householdLabel}
+                  </label>
+                  <input
+                    type="text"
+                    value={householdName}
+                    onChange={(e) => setHouseholdName(e.target.value)}
+                    placeholder={t.auth.householdPlaceholder}
+                    className="w-full h-11 px-3.5 rounded-2xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
+                  />
+                </div>
+
+                {/* Preguntas claras de hogar: Mascotas e Hijos */}
+                <div
+                  id="auth-household-questions"
+                  className="rounded-2xl bg-cream/80 dark:bg-night-elevated/80 border border-line/70 dark:border-night-line p-3 space-y-2.5"
+                >
+                  <p className="text-[11.5px] font-bold text-ink dark:text-[#F4EFEA]">
+                    {isEn ? 'Who lives at home?' : '¿Quién vive en casa?'}
+                  </p>
+
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-semibold text-ink dark:text-[#E7E0D8]">
+                        🐾 {isEn ? 'Do you have pets?' : '¿Tienen mascotas?'}
+                      </span>
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setHasPets(false)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                            !hasPets ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink border-transparent' : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft'
+                          }`}
+                        >
+                          No
+                        </button>
+                        <button
+                          id="auth-pets-yes-btn"
+                          type="button"
+                          onClick={() => setHasPets(true)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                            hasPets ? 'bg-sky text-white border-sky' : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft'
+                          }`}
+                        >
+                          {isEn ? 'Yes' : 'Sí'}
+                        </button>
+                      </div>
+                    </div>
+                    {hasPets && (
+                      <input
+                        id="auth-pet-name-input"
+                        type="text"
+                        value={petName}
+                        onChange={(e) => setPetName(e.target.value)}
+                        placeholder={isEn ? 'Pet name (optional)' : 'Nombre (ej: Benito)'}
+                        className="w-full h-9 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
+                      />
+                    )}
+                  </div>
+
+                  <div className="space-y-2 pt-1.5 border-t border-line/60 dark:border-night-line">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-semibold text-ink dark:text-[#E7E0D8]">
+                        👶 {isEn ? 'Do you have kids?' : '¿Tienen hijos?'}
+                      </span>
+                      <div className="flex gap-1">
+                        <button
+                          type="button"
+                          onClick={() => setHasKids(false)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                            !hasKids ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink border-transparent' : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft'
+                          }`}
+                        >
+                          No
+                        </button>
+                        <button
+                          id="auth-kids-yes-btn"
+                          type="button"
+                          onClick={() => setHasKids(true)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border ${
+                            hasKids ? 'bg-amber text-white border-amber' : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft'
+                          }`}
+                        >
+                          {isEn ? 'Yes' : 'Sí'}
+                        </button>
+                      </div>
+                    </div>
+                    {hasKids && (
+                      <input
+                        id="auth-kid-name-input"
+                        type="text"
+                        value={kidName}
+                        onChange={(e) => setKidName(e.target.value)}
+                        placeholder={isEn ? 'Child name (optional)' : 'Nombre (opcional)'}
+                        className="w-full h-9 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
+                      />
+                    )}
+                  </div>
+                </div>
               </div>
             )}
 

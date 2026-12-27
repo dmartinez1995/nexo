@@ -81,7 +81,7 @@ export function HouseholdSettingsCard() {
       <div>
         <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
           <PawPrint className="w-4 h-4 text-sky" />
-          {isEn ? 'Family, Baby & Pets' : 'Familia, Bebés y Mascotas'}
+          {isEn ? 'Family & Pets' : 'Familia y Mascotas'}
         </h3>
         <p className="text-[11.5px] text-ink-soft dark:text-[#A89F95] mt-0.5">
           {isEn
@@ -157,12 +157,12 @@ export function HouseholdSettingsCard() {
         )}
       </div>
 
-      {/* Bebés / Hijos */}
+      {/* Hijos */}
       <div className="rounded-2xl bg-amber-soft/65 dark:bg-amber/10 border border-amber/25 p-3.5 space-y-2.5">
         <label className="flex items-center justify-between gap-2 cursor-pointer">
           <span className="text-[13px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-1.5">
             <Baby className="w-4 h-4 text-[#B67A19] dark:text-[#F2C97D]" />
-            {isEn ? 'We have baby / kids' : 'Tenemos bebés o hijos'}
+            {isEn ? 'We have kids' : 'Tenemos hijos'}
           </span>
           <input
             type="checkbox"
@@ -200,12 +200,12 @@ export function HouseholdSettingsCard() {
                 type="text"
                 value={kidName}
                 onChange={(e) => setKidName(e.target.value)}
-                placeholder={isEn ? 'Add baby / kid name...' : 'Añadir nombre...'}
+                placeholder={isEn ? 'Child name...' : 'Nombre de tu hijo/a...'}
                 className="flex-1 h-9 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
               />
               <button
                 type="submit"
-                aria-label="Añadir bebé o hijo"
+                aria-label="Añadir hijo o hija"
                 className="w-9 h-9 rounded-xl bg-amber text-white flex items-center justify-center shrink-0"
               >
                 <Plus className="w-4 h-4" />
@@ -218,7 +218,7 @@ export function HouseholdSettingsCard() {
               className="text-[11px] font-bold text-[#9E6B18] dark:text-[#F2C97D] flex items-center gap-1 hover:underline"
             >
               <ShoppingBag className="w-3 h-3" />
-              {isEn ? 'Add baby staples to list' : 'Agregar básicos de bebé al mercado'}
+              {isEn ? 'Add kids staples to list' : 'Agregar básicos infantiles al mercado'}
             </button>
           </div>
         )}

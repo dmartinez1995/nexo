@@ -23,12 +23,15 @@ const ALL_CATEGORIES = Object.keys(CATEGORY_EMOJI) as ShoppingCategory[];
 export function ShoppingView() {
   const {
     t,
+    locale,
     state,
     toggleShoppingItem,
     addShoppingItem,
     updateShoppingItem,
     deleteShoppingItem,
+    seedDefaultShoppingCatalog,
   } = useNexo();
+  const isEn = locale === 'en';
 
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ShoppingCategory | 'all'>('all');
@@ -289,6 +292,21 @@ export function ShoppingView() {
           <span className="w-8 h-8 rounded-full bg-terracotta text-white flex items-center justify-center shrink-0">
             <Plus className="w-4 h-4" />
           </span>
+        </button>
+      )}
+
+      {state.shopping.length < 10 && !trimmedQuery && (
+        <button
+          id="seed-default-catalog-btn"
+          type="button"
+          onClick={() => void seedDefaultShoppingCatalog()}
+          className="w-full flex items-center justify-between gap-2 px-4 py-3 rounded-2xl bg-sage-soft/80 dark:bg-sage/20 border border-sage/30 text-sage dark:text-[#9FD0C1] text-[12.5px] font-bold active:scale-[0.99] transition-transform"
+        >
+          <span className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 shrink-0" />
+            {isEn ? 'Load starter grocery catalog (+45)' : 'Cargar catálogo básico (+45)'}
+          </span>
+          <Plus className="w-4 h-4 shrink-0" />
         </button>
       )}
 

@@ -156,11 +156,13 @@ export function createInitialState(): NexoState {
     moods: {
       A: {
         moodId: 'plan',
+        moodIds: ['plan', 'hambre'],
         note: 'Me provoca hacer unas arepitas ricas hoy.',
         updatedAt: new Date(now.getTime() - 40 * 60 * 1000).toISOString(),
       },
       B: {
         moodId: 'mimoso',
+        moodIds: ['mimoso', 'cansado'],
         note: 'Día largo, hoy toca peli, manta y cafecito.',
         updatedAt: new Date(now.getTime() - 18 * 60 * 1000).toISOString(),
       },
@@ -805,7 +807,7 @@ export function createInitialState(): NexoState {
         periodLength: 5,
         privacy: {
           shareSymptoms: true,
-          shareNotes: false,
+          shareNotes: true,
         },
         periodHistory: [
           { id: 'ph-1', startDate: addDays(now, -103), lengthDays: 29 },

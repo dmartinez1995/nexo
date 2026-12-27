@@ -4,7 +4,9 @@ import {
   Footprints,
   Gift,
   MessageCircleHeart,
+  Pencil,
   Plus,
+  Search,
   Shirt,
   Sparkles,
   Utensils,
@@ -17,20 +19,23 @@ import {
   QUESTION_CATEGORY_LABELS,
   type BankQuestion,
 } from '../../data/questionBank';
-import type { UserId } from '../../types/nexo';
+import type { QuestionAnswer, UserId } from '../../types/nexo';
 import { QuestionFlowModal } from '../questions/QuestionFlowModal';
 
 export function FavoritesView() {
-  const { t, locale, state, updateUserFavorites } = useNexo();
+  const { t, locale, backendMode, state, updateUserFavorites } = useNexo();
   const [selectedUserId, setSelectedUserId] = useState<UserId>(state.activeUserId === 'A' ? 'B' : 'A');
   const [newGift, setNewGift] = useState('');
 
   const [questionOpen, setQuestionOpen] = useState(false);
   const [questionList, setQuestionList] = useState<BankQuestion[]>([]);
+  const [editingEntry, setEditingEntry] = useState<QuestionAnswer | null>(null);
+  const [answerQuery, setAnswerQuery] = useState('');
 
   const user = state.users[selectedUserId];
   const fav = user.favorites;
   const answers = state.questionAnswers[selectedUserId] ?? [];
+  const canEditAnswers = backendMode === 'local' || selectedUserId === state.activeUserId;
 
   const [editing, setEditing] = useState(false);
   const [clothingSize, setClothingSize] = useState(fav.clothingSize);
@@ -256,39 +261,80 @@ export function FavoritesView() {
           </span>
         </div>
 
+        {answers.length >= 5 && (
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-ink-soft absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={answerQuery}
+              onChange={(e) => setAnswerQuery(e.target.value)}
+              placeholder={locale === 'en' ? 'Search answers...' : 'Buscar respuesta o pregunta...'}
+              className="w-full h-9 pl-8 pr-3 rounded-xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[12px] text-ink dark:text-[#F4EFEA]"
+            />
+          </div>
+        )}
+
         {answers.length === 0 ? (
           <p className="text-[12.5px] text-ink-soft text-center py-2">
             {t.nosotros.noAnswersYet}
           </p>
         ) : (
           <div className="space-y-2">
-            {answers.map((entry) => {
-              const q = questionMap.get(entry.questionId);
-              return (
-                <div
-                  key={entry.questionId}
-                  className="rounded-2xl bg-cream dark:bg-night-elevated p-3 space-y-1"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10.5px] font-bold text-terracotta">
-                      {q?.emoji ?? '💬'} {QUESTION_CATEGORY_LABELS[entry.category][locale]}
-                    </span>
+            {answers
+              .filter((entry) => {
+                const qText = questionMap.get(entry.questionId)?.text[locale] ?? '';
+                const clean = answerQuery.trim().toLowerCase();
+                if (!clean) return true;
+                return (
+                  entry.answer.toLowerCase().includes(clean) ||
+                  qText.toLowerCase().includes(clean) ||
+                  QUESTION_CATEGORY_LABELS[entry.category][locale].toLowerCase().includes(clean)
+                );
+              })
+              .map((entry) => {
+                const q = questionMap.get(entry.questionId);
+                return (
+                  <div
+                    key={entry.questionId}
+                    className="rounded-2xl bg-cream dark:bg-night-elevated p-3 space-y-1"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[10.5px] font-bold text-terracotta">
+                        {q?.emoji ?? '💬'} {QUESTION_CATEGORY_LABELS[entry.category][locale]}
+                      </span>
+                      {canEditAnswers && q && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditingEntry(entry);
+                            setQuestionOpen(true);
+                          }}
+                          aria-label={t.common.edit}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white dark:bg-night-surface border border-line dark:border-night-line text-[10.5px] font-bold text-ink-soft hover:text-terracotta transition-colors"
+                        >
+                          <Pencil className="w-2.5 h-2.5" />
+                          {t.common.edit}
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11.5px] font-semibold text-ink-soft dark:text-[#B6ACA2] leading-snug">
+                      {q ? q.text[locale] : entry.questionId}
+                    </p>
+                    <p className="text-[13px] font-bold text-ink dark:text-[#F4EFEA] leading-snug">
+                      “{entry.answer}”
+                    </p>
                   </div>
-                  <p className="text-[11.5px] font-semibold text-ink-soft dark:text-[#B6ACA2] leading-snug">
-                    {q ? q.text[locale] : entry.questionId}
-                  </p>
-                  <p className="text-[13px] font-bold text-ink dark:text-[#F4EFEA] leading-snug">
-                    “{entry.answer}”
-                  </p>
-                </div>
-              );
-            })}
+                );
+              })}
           </div>
         )}
 
         <button
           type="button"
-          onClick={openAnswerRandom}
+          onClick={() => {
+            setEditingEntry(null);
+            openAnswerRandom();
+          }}
           className="w-full h-10 rounded-xl bg-rose-soft dark:bg-rose/20 text-rose font-bold text-[12.5px] flex items-center justify-center gap-1.5"
         >
           <Plus className="w-4 h-4" />
@@ -347,9 +393,16 @@ export function FavoritesView() {
 
       <QuestionFlowModal
         open={questionOpen}
-        onClose={() => setQuestionOpen(false)}
-        initialQuestion={questionList[0] ?? null}
-        mode="continuous"
+        onClose={() => {
+          setQuestionOpen(false);
+          setEditingEntry(null);
+        }}
+        initialQuestion={
+          editingEntry ? questionMap.get(editingEntry.questionId) ?? null : questionList[0] ?? null
+        }
+        mode={editingEntry ? 'edit' : 'continuous'}
+        editingAnswer={editingEntry?.answer}
+        editingSelectedOptions={editingEntry?.selectedOptions}
       />
     </div>
   );

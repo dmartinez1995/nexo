@@ -157,14 +157,38 @@
   animation: nexo-pulse-soft 2.8s ease-in-out infinite;
 }
 
+@keyframes nexo-feedback-flash {
+  0% {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.86);
+  }
+  20% {
+    opacity: 1;
+    transform: translateY(0) scale(1.06);
+  }
+  75% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.95);
+  }
+}
+
 .animate-nexo-confetti {
   animation: nexo-confetti-fall var(--dur, 1.4s) cubic-bezier(0.16, 0.84, 0.44, 1) var(--delay, 0s) forwards;
+}
+
+.animate-nexo-feedback-flash {
+  animation: nexo-feedback-flash 650ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .animate-nexo-float,
   .animate-nexo-pulse-soft,
   .animate-nexo-confetti,
+  .animate-nexo-feedback-flash,
   .animate-nexo-bounce-in,
   .animate-nexo-pop {
     animation: none !important;

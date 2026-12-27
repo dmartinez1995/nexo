@@ -22,9 +22,25 @@ const CATEGORY_EMOJI: Record<MatchCategory, string> = {
 const MATCH_KEYS = Object.keys(CATEGORY_EMOJI) as MatchCategory[];
 const MATCH_EMOJIS = ['🫓', '🧀', '🌮', '🍣', '🍕', '🍝', '🍷', '🎬', '🎲', '🍦', '🥞', '🏡', '🕯️', '🌿', '🎤', '🧺'];
 
+const AXIS_LOCK_THRESHOLD = 16;
+const COMMIT_DISTANCE = 135;
+const FLICK_MIN_DISTANCE = 95;
+const FLICK_MIN_VELOCITY = 0.65; // px/ms
+
+function triggerHaptic(vote: 'like' | 'pass') {
+  try {
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      navigator.vibrate(vote === 'like' ? 18 : [12, 24, 12]);
+    }
+  } catch {
+    // No todos los navegadores permiten vibración
+  }
+}
+
 export function MatchDeck() {
   const {
     t,
+    locale,
     state,
     activeUser,
     partnerUser,
@@ -34,6 +50,7 @@ export function MatchDeck() {
     addMatchIdea,
   } = useNexo();
 
+  const isEn = locale === 'en';
   const [filter, setFilter] = useState<MatchCategory | 'all'>('all');
   const [matchedModalIdea, setMatchedModalIdea] = useState<MatchIdea | null>(null);
   const [showConfetti, setShowConfetti] = useState(false);
@@ -46,7 +63,17 @@ export function MatchDeck() {
 
   const [dragX, setDragX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
+  const [exitDir, setExitDir] = useState<'like' | 'pass' | null>(null);
+  const [feedbackBanner, setFeedbackBanner] = useState<{
+    id: number;
+    vote: 'like' | 'pass';
+  } | null>(null);
+
   const startXRef = useRef<number | null>(null);
+  const startYRef = useRef<number | null>(null);
+  const startTimeRef = useRef<number>(0);
+  const axisLockRef = useRef<'x' | 'y' | null>(null);
+  const votingLockRef = useRef(false);
 
   const activeId = state.activeUserId;
 
@@ -66,40 +93,93 @@ export function MatchDeck() {
   const currentCard = pendingCards[0] ?? null;
 
   const handleVote = (idea: MatchIdea, vote: 'like' | 'pass') => {
-    setDragX(0);
+    if (votingLockRef.current) return;
+    votingLockRef.current = true;
     setIsDragging(false);
-    const res = voteMatchIdea(idea.id, vote);
-    if (res.matched && res.idea) {
-      setMatchedModalIdea({
-        ...res.idea,
-        votes: { ...res.idea.votes, [activeId]: 'like' },
-      });
-      setShowConfetti(true);
-      window.setTimeout(() => setShowConfetti(false), 1800);
-    }
+    setDragX(0);
+    setExitDir(vote);
+    setFeedbackBanner({ id: Date.now(), vote });
+    triggerHaptic(vote);
+
+    window.setTimeout(() => {
+      const res = voteMatchIdea(idea.id, vote);
+      setExitDir(null);
+      votingLockRef.current = false;
+      if (res.matched && res.idea) {
+        setMatchedModalIdea({
+          ...res.idea,
+          votes: { ...res.idea.votes, [activeId]: 'like' },
+        });
+        setShowConfetti(true);
+        window.setTimeout(() => setShowConfetti(false), 1800);
+      }
+    }, 360);
+
+    window.setTimeout(() => {
+      setFeedbackBanner((cur) => (cur?.vote === vote ? null : cur));
+    }, 700);
   };
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!currentCard) return;
+    if (!currentCard || votingLockRef.current) return;
     startXRef.current = e.clientX;
-    setIsDragging(true);
-    e.currentTarget.setPointerCapture(e.pointerId);
+    startYRef.current = e.clientY;
+    startTimeRef.current = performance.now();
+    axisLockRef.current = null;
+    setIsDragging(false);
   };
 
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (!isDragging || startXRef.current === null) return;
-    setDragX(e.clientX - startXRef.current);
+    if (startXRef.current === null || startYRef.current === null || votingLockRef.current) return;
+    const dx = e.clientX - startXRef.current;
+    const dy = e.clientY - startYRef.current;
+
+    if (axisLockRef.current === 'y') return;
+
+    if (axisLockRef.current === null) {
+      if (Math.abs(dy) > 14 && Math.abs(dy) >= Math.abs(dx)) {
+        axisLockRef.current = 'y';
+        return;
+      }
+      if (Math.abs(dx) > AXIS_LOCK_THRESHOLD && Math.abs(dx) > Math.abs(dy) * 1.45) {
+        axisLockRef.current = 'x';
+        setIsDragging(true);
+        try {
+          e.currentTarget.setPointerCapture(e.pointerId);
+        } catch {
+          // Ignorar si ya fue liberado
+        }
+      } else {
+        return;
+      }
+    }
+
+    setDragX(dx * 0.85);
   };
 
   const handlePointerUp = () => {
-    if (!isDragging || !currentCard) return;
+    if (startXRef.current === null || votingLockRef.current) return;
     const delta = dragX;
+    const elapsed = Math.max(16, performance.now() - startTimeRef.current);
+    const velocity = Math.abs(delta) / elapsed;
+    const wasLockedX = axisLockRef.current === 'x';
+
     startXRef.current = null;
+    startYRef.current = null;
+    axisLockRef.current = null;
     setIsDragging(false);
-    if (delta > 85) {
-      handleVote(currentCard, 'like');
-    } else if (delta < -85) {
-      handleVote(currentCard, 'pass');
+
+    if (!wasLockedX || !currentCard) {
+      setDragX(0);
+      return;
+    }
+
+    const shouldCommit =
+      Math.abs(delta) >= COMMIT_DISTANCE ||
+      (Math.abs(delta) >= FLICK_MIN_DISTANCE && velocity >= FLICK_MIN_VELOCITY);
+
+    if (shouldCommit) {
+      handleVote(currentCard, delta > 0 ? 'like' : 'pass');
     } else {
       setDragX(0);
     }
@@ -131,13 +211,32 @@ export function MatchDeck() {
     }
   };
 
-  const rotation = Math.max(-14, Math.min(14, dragX / 16));
-  const likeOpacity = Math.min(1, Math.max(0, dragX / 80));
-  const passOpacity = Math.min(1, Math.max(0, -dragX / 80));
+  const dragProgress = Math.min(1, Math.abs(dragX) / COMMIT_DISTANCE);
+  const likeOpacity = exitDir === 'like' ? 1 : Math.min(1, Math.max(0, dragX / 100));
+  const passOpacity = exitDir === 'pass' ? 1 : Math.min(1, Math.max(0, -dragX / 100));
+
+  const cardTransform =
+    exitDir === 'like'
+      ? 'translateX(135%) rotate(22deg) scale(0.95)'
+      : exitDir === 'pass'
+      ? 'translateX(-135%) rotate(-22deg) scale(0.95)'
+      : `translateX(${dragX}px) rotate(${Math.max(-14, Math.min(14, dragX / 16))}deg)`;
+
+  const cardBorderTone =
+    exitDir === 'like'
+      ? 'ring-4 ring-emerald-500 border-emerald-500'
+      : exitDir === 'pass'
+      ? 'ring-4 ring-red-500 border-red-500'
+      : dragX > 24
+      ? 'border-emerald-400'
+      : dragX < -24
+      ? 'border-red-400'
+      : 'border-line dark:border-night-line';
 
   return (
     <div className="space-y-4">
       <ConfettiBurst active={showConfetti} />
+
       <div className="flex items-center justify-between gap-2">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
           <button
@@ -186,8 +285,27 @@ export function MatchDeck() {
       </p>
 
       {currentCard ? (
-        <div className="space-y-4 max-w-[420px] mx-auto w-full">
-          <div className="relative h-[290px] flex items-center justify-center touch-pan-y">
+        <div className="space-y-4 max-w-[420px] mx-auto w-full relative">
+          {/* Píldora llamativa de confirmación verde/roja */}
+          {feedbackBanner && (
+            <div
+              key={feedbackBanner.id}
+              id="match-feedback-pill"
+              className={`pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full text-[13px] font-extrabold text-white shadow-lg animate-nexo-feedback-flash whitespace-nowrap ${
+                feedbackBanner.vote === 'like' ? 'bg-emerald-500' : 'bg-red-500'
+              }`}
+            >
+              {feedbackBanner.vote === 'like'
+                ? isEn
+                  ? '💚 Accepted!'
+                  : '💚 ¡Aceptado!'
+                : isEn
+                ? '✕ Passed'
+                : '✕ Descartado'}
+            </div>
+          )}
+
+          <div className="relative h-[300px] flex items-center justify-center touch-pan-y">
             {pendingCards[1] && (
               <div
                 aria-hidden="true"
@@ -201,20 +319,48 @@ export function MatchDeck() {
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
               style={{
-                transform: `translateX(${dragX}px) rotate(${rotation}deg)`,
-                transition: isDragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+                transform: cardTransform,
+                opacity: exitDir ? 0 : 1,
+                transition: isDragging
+                  ? 'none'
+                  : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease, border-color 180ms ease',
               }}
-              className="relative w-full h-full rounded-[30px] bg-white dark:bg-night-surface border border-line dark:border-night-line shadow-md p-6 flex flex-col items-center justify-between text-center select-none cursor-grab active:cursor-grabbing"
+              className={`relative w-full h-full rounded-[30px] bg-white dark:bg-night-surface border-2 shadow-md p-6 flex flex-col items-center justify-between text-center select-none cursor-grab active:cursor-grabbing overflow-hidden ${cardBorderTone}`}
             >
+              {/* Overlay verde al aceptar / rojo al rechazar */}
+              {(exitDir === 'like' || dragX > 18) && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-emerald-500/20 flex items-center justify-center transition-opacity"
+                  style={{ opacity: exitDir === 'like' ? 1 : dragProgress * 0.85 }}
+                >
+                  <span className="px-5 py-2.5 rounded-2xl border-4 border-emerald-500 bg-white/95 dark:bg-night-surface/95 text-emerald-600 font-black text-[22px] tracking-wider -rotate-12 shadow-xl">
+                    💚 {t.nosotros.likeStamp}
+                  </span>
+                </div>
+              )}
+
+              {(exitDir === 'pass' || dragX < -18) && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 bg-red-500/20 flex items-center justify-center transition-opacity"
+                  style={{ opacity: exitDir === 'pass' ? 1 : dragProgress * 0.85 }}
+                >
+                  <span className="px-5 py-2.5 rounded-2xl border-4 border-red-500 bg-white/95 dark:bg-night-surface/95 text-red-600 font-black text-[22px] tracking-wider rotate-12 shadow-xl">
+                    ✕ {t.nosotros.passStamp}
+                  </span>
+                </div>
+              )}
+
               <span
                 style={{ opacity: likeOpacity }}
-                className="absolute top-5 left-5 px-3 py-1 rounded-xl border-2 border-sage text-sage font-extrabold text-[13px] tracking-wider -rotate-12 pointer-events-none"
+                className="sr-only"
               >
                 {t.nosotros.likeStamp}
               </span>
               <span
                 style={{ opacity: passOpacity }}
-                className="absolute top-5 right-5 px-3 py-1 rounded-xl border-2 border-ink-soft text-ink-soft font-extrabold text-[13px] tracking-wider rotate-12 pointer-events-none"
+                className="sr-only"
               >
                 {t.nosotros.passStamp}
               </span>
@@ -242,15 +388,15 @@ export function MatchDeck() {
             </div>
           </div>
 
-          <div className="flex items-center justify-center gap-6">
+          <div className="flex items-center justify-center gap-7">
             <button
               id="match-pass-btn"
               type="button"
               onClick={() => handleVote(currentCard, 'pass')}
               aria-label={t.nosotros.passStamp}
-              className="w-16 h-16 rounded-full bg-white dark:bg-night-surface border border-line dark:border-night-line text-ink-soft dark:text-[#C4B9AD] shadow-sm flex items-center justify-center hover:text-ink active:scale-90 transition-all"
+              className="w-16 h-16 rounded-full bg-red-50 dark:bg-red-950/40 border-2 border-red-300 dark:border-red-700/70 text-red-600 dark:text-red-300 shadow-sm flex items-center justify-center hover:bg-red-500 hover:text-white active:scale-90 transition-all"
             >
-              <X className="w-7 h-7" strokeWidth={2.5} />
+              <X className="w-7 h-7" strokeWidth={2.8} />
             </button>
 
             <button
@@ -258,11 +404,16 @@ export function MatchDeck() {
               type="button"
               onClick={() => handleVote(currentCard, 'like')}
               aria-label={t.nosotros.likeStamp}
-              className="w-16 h-16 rounded-full bg-rose text-white shadow-md flex items-center justify-center active:scale-90 transition-all"
+              className="w-16 h-16 rounded-full bg-emerald-500 border-2 border-emerald-500 text-white shadow-md shadow-emerald-500/30 flex items-center justify-center hover:bg-emerald-600 active:scale-90 transition-all"
             >
               <Heart className="w-7 h-7 fill-current" />
             </button>
           </div>
+          <p className="text-[11px] text-ink-soft/80 dark:text-[#9C9288] text-center">
+            {isEn
+              ? 'Tap the buttons or swipe firmly left / right'
+              : 'Pulsa los botones o desliza con firmeza a izquierda / derecha'}
+          </p>
         </div>
       ) : (
         <div className="rounded-[28px] bg-white dark:bg-night-surface border border-dashed border-line dark:border-night-line p-8 text-center space-y-3">
@@ -354,7 +505,7 @@ export function MatchDeck() {
               <span className="w-24 h-24 rounded-full bg-rose-soft dark:bg-rose/25 flex items-center justify-center text-[48px] animate-nexo-pop">
                 {matchedModalIdea.emoji}
               </span>
-              <span className="absolute -bottom-1 -right-1 w-9 h-9 rounded-full bg-rose text-white flex items-center justify-center shadow-md">
+              <span className="absolute -bottom-1 -right-1 w-9 h-9 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-md">
                 <Heart className="w-4 h-4 fill-current" />
               </span>
             </div>
@@ -382,7 +533,7 @@ export function MatchDeck() {
                   saveMatchToBucket(matchedModalIdea);
                   setMatchedModalIdea(null);
                 }}
-                className="flex-1 h-11 rounded-2xl bg-rose text-white font-bold text-[13.5px] flex items-center justify-center gap-1.5"
+                className="flex-1 h-11 rounded-2xl bg-emerald-500 text-white font-bold text-[13.5px] flex items-center justify-center gap-1.5"
               >
                 <BookmarkPlus className="w-4 h-4" />
                 Bucket List

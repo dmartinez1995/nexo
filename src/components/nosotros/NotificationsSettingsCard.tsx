@@ -102,7 +102,7 @@ export function NotificationsSettingsCard() {
               },
               {
                 key: 'careReminders',
-                label: isEn ? 'Pets & kids reminders' : 'Cuidados (Benito / peques)',
+                label: isEn ? 'Pets & kids reminders' : 'Cuidados (mascotas e hijos)',
                 emoji: '🐾',
               },
               {

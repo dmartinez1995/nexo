@@ -126,6 +126,7 @@ export interface MoodRow {
   household_id: string;
   slot: UserId;
   mood_id: MoodId;
+  mood_ids?: string[] | null;
   note: string;
   updated_at: string;
 }
@@ -136,6 +137,7 @@ export interface QuestionAnswerRow {
   question_id: string;
   category: QuestionCategory;
   answer: string;
+  selected_options?: string[] | null;
   updated_at: string;
 }
 
@@ -389,8 +391,14 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
   for (const m of bundle.moods) moodMap.set(m.slot, m);
   const buildMood = (slot: UserId) => {
     const row = moodMap.get(slot);
+    const primary = row?.mood_id ?? ('energia' as MoodId);
+    const rawIds = Array.isArray(row?.mood_ids)
+      ? row.mood_ids.filter((id): id is string => typeof id === 'string' && id.trim().length > 0)
+      : [];
+    const moodIds = rawIds.length > 0 ? Array.from(new Set(rawIds)) : [primary];
     return {
-      moodId: row?.mood_id ?? ('energia' as MoodId),
+      moodId: moodIds[0],
+      moodIds,
       note: row?.note ?? '',
       updatedAt: row?.updated_at ?? moodNow,
     };
@@ -403,6 +411,10 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
       questionId: qa.question_id,
       category: qa.category,
       answer: qa.answer,
+      selectedOptions:
+        Array.isArray(qa.selected_options) && qa.selected_options.length > 0
+          ? qa.selected_options
+          : undefined,
       updatedAt: qa.updated_at,
     };
     if (qa.slot === 'A') qaA.push(entry);
@@ -543,7 +555,7 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
         periodLength: Number(cc?.period_length ?? 5),
         privacy: {
           shareSymptoms: cc?.share_symptoms ?? true,
-          shareNotes: cc?.share_notes ?? false,
+          shareNotes: cc?.share_notes ?? true,
         },
         dailyLogs,
         periodHistory,
@@ -555,6 +567,31 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
 // ---------------------------------------------------------------------------
 // Operaciones de sesión, hogar y RPCs seguras
 // ---------------------------------------------------------------------------
+export async function checkGoogleProviderEnabled(): Promise<boolean> {
+  const url = (import.meta.env.VITE_SUPABASE_URL ?? '').trim();
+  const key = (import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
+  if (!url || !key) return false;
+  try {
+    const res = await fetch(`${url}/auth/v1/settings`, {
+      headers: { apikey: key },
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { external?: { google?: boolean } };
+    return Boolean(data?.external?.google);
+  } catch {
+    return false;
+  }
+}
+
+export async function seedCloudDefaultCatalog(householdId: string): Promise<number> {
+  if (!supabase) return 0;
+  const { data, error } = await supabase.rpc('seed_default_shopping_catalog', {
+    p_household_id: householdId,
+  });
+  if (error) return 0;
+  return typeof data === 'number' ? data : 0;
+}
+
 export async function getCloudSessionContext(): Promise<CloudSessionContext | null> {
   if (!supabase) return null;
   const { data: sessionData } = await supabase.auth.getSession();
@@ -1201,6 +1238,9 @@ export async function migrateLocalStateToCloud(
       household_id: householdId,
       slot,
       mood_id: localState.moods[slot].moodId,
+      mood_ids: localState.moods[slot].moodIds?.length
+        ? localState.moods[slot].moodIds
+        : [localState.moods[slot].moodId],
       note: localState.moods[slot].note,
     }));
     await supabase.from('moods').upsert(moodRows, { onConflict: 'household_id,slot' });
@@ -1212,6 +1252,7 @@ export async function migrateLocalStateToCloud(
         question_id: qa.questionId,
         category: qa.category,
         answer: qa.answer,
+        selected_options: qa.selectedOptions ?? [],
       }))
     );
     if (qaRows.length > 0) {
