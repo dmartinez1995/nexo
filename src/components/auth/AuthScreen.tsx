@@ -11,6 +11,8 @@ import {
 import { useNexo } from '../../context/useNexo';
 import { LOCALE_OPTIONS } from '../../i18n/translations';
 import { Modal } from '../ui/Modal';
+import { NexoLogo } from '../ui/NexoLogo';
+import { SegmentedControl } from '../ui/SegmentedControl';
 
 type AuthMode = 'login' | 'admin' | 'join';
 
@@ -165,48 +167,31 @@ export function AuthScreen() {
     return (
       <div className="min-h-dvh w-full max-w-[460px] sm:max-w-[500px] mx-auto bg-cream dark:bg-night safe-px safe-pt safe-pb py-8 flex flex-col justify-center gap-5 shadow-[0_0_50px_rgba(31,29,27,0.08)]">
         <div className="text-center space-y-2">
-          <div className="w-14 h-14 mx-auto rounded-[20px] bg-white dark:bg-night-surface border border-line dark:border-night-line shadow-sm flex items-center justify-center">
-            <ShieldCheck className="w-7 h-7 text-sage" />
+          <div className="w-16 h-16 mx-auto rounded-[22px] bg-white dark:bg-night-surface border border-line dark:border-night-line shadow-sm flex items-center justify-center">
+            <NexoLogo size={40} />
           </div>
-          <h1 className="text-[22px] font-extrabold text-ink dark:text-[#F4EFEA]">
+          <h1 className="text-[22px] font-extrabold text-ink dark:text-night-ink">
             {isEn ? 'Set up your home' : 'Configura tu hogar'}
           </h1>
-          <p className="text-[12.5px] text-ink-soft dark:text-[#A89F95]">
+          <p className="text-[12.5px] text-ink-soft dark:text-night-muted">
             {cloudUserEmail ? `${cloudUserEmail} · ` : ''}
             {isEn ? '1 home per account' : '1 hogar por cuenta'}
           </p>
         </div>
 
-        <div className="flex p-1 rounded-2xl bg-cream-deep dark:bg-night-elevated border border-line/60 dark:border-night-line/60">
-          <button
-            type="button"
-            onClick={() => {
-              setSetupMode('admin');
-              setError('');
-            }}
-            className={`flex-1 py-2 rounded-xl text-[12.5px] font-bold ${
-              setupMode === 'admin'
-                ? 'bg-white dark:bg-night-surface text-ink dark:text-[#F4EFEA] shadow-xs'
-                : 'text-ink-soft'
-            }`}
-          >
-            {t.auth.createAdminTab}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setSetupMode('join');
-              setError('');
-            }}
-            className={`flex-1 py-2 rounded-xl text-[12.5px] font-bold ${
-              setupMode === 'join'
-                ? 'bg-white dark:bg-night-surface text-ink dark:text-[#F4EFEA] shadow-xs'
-                : 'text-ink-soft'
-            }`}
-          >
-            {t.auth.joinCodeTab}
-          </button>
-        </div>
+        <SegmentedControl<'admin' | 'join'>
+          ariaLabel={isEn ? 'Home setup' : 'Configuración del hogar'}
+          compact
+          value={setupMode}
+          onChange={(next) => {
+            setSetupMode(next);
+            setError('');
+          }}
+          options={[
+            { id: 'admin', label: t.auth.createAdminTab },
+            { id: 'join', label: t.auth.joinCodeTab },
+          ]}
+        />
 
         <form
           onSubmit={handleCompleteSetup}
@@ -396,45 +381,31 @@ export function AuthScreen() {
       <div className="my-auto py-5 space-y-4">
         <div className="text-center space-y-2">
           <div className="w-16 h-16 mx-auto rounded-[22px] bg-white dark:bg-night-surface border border-line dark:border-night-line shadow-sm flex items-center justify-center animate-nexo-float">
-            <span className="inline-flex -space-x-2.5">
-              <span className="w-7 h-7 rounded-full bg-terracotta/90" />
-              <span className="w-7 h-7 rounded-full bg-sage/90" />
-            </span>
+            <NexoLogo size={42} />
           </div>
-          <h1 className="text-[28px] font-extrabold tracking-tight text-ink dark:text-[#F4EFEA] leading-none">
+          <h1 className="text-[28px] font-extrabold tracking-tight text-ink dark:text-night-ink leading-none">
             Nexo
           </h1>
-          <p className="text-[13.5px] text-ink-soft dark:text-[#A89F95] max-w-[300px] mx-auto leading-snug">
+          <p className="text-[13.5px] text-ink-soft dark:text-night-muted max-w-[300px] mx-auto leading-snug">
             {t.auth.tagline}
           </p>
         </div>
 
-        {/* Selector de modo */}
-        <div className="flex p-1 rounded-2xl bg-cream-deep dark:bg-night-elevated border border-line/60 dark:border-night-line/60">
-          {(
-            [
-              { id: 'login', label: t.auth.loginTab },
-              { id: 'admin', label: t.auth.createAdminTab },
-              { id: 'join', label: t.auth.joinCodeTab },
-            ] as { id: AuthMode; label: string }[]
-          ).map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => {
-                setMode(tab.id);
-                setError('');
-              }}
-              className={`flex-1 py-2 px-2 rounded-xl text-[12px] font-bold transition-all ${
-                mode === tab.id
-                  ? 'bg-white dark:bg-night-surface text-ink dark:text-[#F4EFEA] shadow-xs'
-                  : 'text-ink-soft dark:text-[#A89F95]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-        </div>
+        {/* Selector de modo unificado */}
+        <SegmentedControl<AuthMode>
+          ariaLabel={isEn ? 'Authentication mode' : 'Modo de acceso'}
+          compact
+          value={mode}
+          onChange={(next) => {
+            setMode(next);
+            setError('');
+          }}
+          options={[
+            { id: 'login', label: t.auth.loginTab },
+            { id: 'admin', label: t.auth.createAdminTab },
+            { id: 'join', label: t.auth.joinCodeTab },
+          ]}
+        />
 
         <div className="rounded-[28px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-5 shadow-xs space-y-3.5">
           {/* Botón Continuar con Google (deshabilitado con aviso claro si no está activo en Supabase) */}

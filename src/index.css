@@ -4,34 +4,48 @@
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, sans-serif;
 
-  --color-cream: #FAF8F5;
-  --color-cream-deep: #F1ECE4;
-  --color-ink: #1F1D1B;
-  --color-ink-soft: #78716C;
-  --color-line: #E9E3D9;
+  /* Superficies cálidas y texto (WCAG AA) */
+  --color-cream: #FAF7F2;
+  --color-cream-deep: #F2ECE2;
+  --color-ink: #1D1B18;
+  --color-ink-soft: #605951;
+  --color-line: #E6DFD3;
 
-  --color-terracotta: #E06848;
+  /* Terracota principal (>= 4.79:1 en blanco, crema y soft) */
+  --color-terracotta: #B54429;
   --color-terracotta-soft: #FDECE6;
-  --color-sage: #4E907F;
-  --color-sage-soft: #E5F4EF;
-  --color-amber: #DF9B2C;
-  --color-amber-soft: #FDF2DA;
-  --color-rose-soft: #FCE9EE;
-  --color-rose: #D25D74;
-  --color-sky-soft: #E8F2FC;
-  --color-sky: #4682B4;
+  --color-terracotta-light: #F39B82;
 
-  --color-night: #141210;
-  --color-night-surface: #1E1B18;
-  --color-night-elevated: #27231F;
-  --color-night-line: #322C26;
+  /* Verde salvia secundario (>= 4.71:1 en blanco y soft) */
+  --color-sage: #387565;
+  --color-sage-soft: #E4F3EE;
+  --color-sage-light: #88CEB9;
+
+  /* Acentos semánticos (todos >= 4.62:1 en blanco y soft) */
+  --color-amber: #9A610C;
+  --color-amber-soft: #FDF2DA;
+  --color-amber-light: #F2C777;
+  --color-rose: #B23A54;
+  --color-rose-soft: #FCE9EE;
+  --color-rose-light: #F29AB0;
+  --color-sky: #2E6796;
+  --color-sky-soft: #E8F2FC;
+  --color-sky-light: #8EC1EC;
+
+  /* Modo oscuro cálido coherente */
+  --color-night: #12100E;
+  --color-night-surface: #1B1815;
+  --color-night-elevated: #25211D;
+  --color-night-line: #342E28;
+  --color-night-ink: #F5F0EA;
+  --color-night-muted: #B6ADA3;
 }
 
 @layer base {
   html,
   body {
     font-family: var(--font-sans);
-    background: linear-gradient(160deg, #F6EFE5 0%, #EFEAE2 45%, #F2EAE4 100%);
+    background: linear-gradient(160deg, #F5EFE4 0%, #EEE8DE 48%, #F2EAE3 100%);
     color: var(--color-ink);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
@@ -40,14 +54,33 @@
 
   html.dark,
   html.dark body {
-    background: #0E0C0A;
-    color: #F4EFEA;
+    background: #0D0B09;
+    color: var(--color-night-ink);
   }
 
   button,
   [role="button"] {
     cursor: pointer;
     -webkit-tap-highlight-color: transparent;
+  }
+
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible,
+  [role="button"]:focus-visible {
+    outline: 2px solid var(--color-terracotta);
+    outline-offset: 2px;
+  }
+
+  html.dark button:focus-visible,
+  html.dark a:focus-visible,
+  html.dark input:focus-visible,
+  html.dark select:focus-visible,
+  html.dark textarea:focus-visible,
+  html.dark [role="button"]:focus-visible {
+    outline-color: var(--color-terracotta-light);
   }
 
   input,

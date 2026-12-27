@@ -4,6 +4,7 @@ import {
   Bell,
   CalendarHeart,
   Check,
+  ChevronRight,
   Heart,
   MessageCircleHeart,
   Pencil,
@@ -29,6 +30,7 @@ import {
 import { formatCountdownText } from '../i18n/translations';
 import type { CasaSubTab, MainTab, QuestionAnswer, UserId } from '../types/nexo';
 import { formatRelativeTimeEs, getCountdownDays } from '../utils/dates';
+import { getShortName } from '../utils/names';
 import { CareTasksCard } from '../components/inicio/CareTasksCard';
 import { CycleModule } from '../components/inicio/CycleModule';
 import { QuestionFlowModal } from '../components/questions/QuestionFlowModal';
@@ -203,35 +205,37 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
   const greetingText = t.inicio[greeting];
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-4 sm:space-y-5">
       {/* Saludo cálido */}
       <section className="px-1 pt-0.5">
-        <p className="text-[12px] font-semibold capitalize text-ink-soft dark:text-[#9C9288]">
+        <p className="text-[12px] font-semibold capitalize text-ink-soft dark:text-night-muted">
           {todayFormatted}
         </p>
-        <h2 className="text-[24px] font-extrabold tracking-tight text-ink dark:text-[#F4EFEA] leading-tight mt-0.5">
-          {greetingText}, {activeUser.name} {activeUser.avatarEmoji}
+        <h2 className="text-[24px] font-extrabold tracking-tight text-ink dark:text-night-ink leading-tight mt-0.5">
+          {greetingText}, {getShortName(activeUser.name, 14)} {activeUser.avatarEmoji}
         </h2>
-        <p className="text-[13px] text-ink-soft dark:text-[#A89F95] mt-0.5">
-          {t.inicio.subtitle} {partnerUser.name} · {activeUser.name}.
+        <p className="text-[13px] text-ink-soft dark:text-night-muted mt-0.5">
+          {t.inicio.subtitle} {getShortName(partnerUser.name)} · {getShortName(activeUser.name)}.
         </p>
       </section>
 
-      {/* Grid adaptativo: 1 columna en móvil vertical, 2 columnas en tablet / horizontal */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-        <div className="space-y-4">
+      {/* Grid adaptativo: 1 columna en móvil vertical, 2 columnas en tablet / escritorio */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 items-start">
+        <div className="space-y-4 sm:space-y-5">
           {/* Termómetro de Estado de Ánimo (Selección múltiple + buscador + custom) */}
-          <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 shadow-xs space-y-3">
+          <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line/85 dark:border-night-line p-4 sm:p-5 shadow-[0_2px_10px_rgba(29,27,24,0.035)] space-y-3.5">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
-                <Heart className="w-4 h-4 text-rose" />
+              <h3 className="text-[14.5px] font-bold text-ink dark:text-night-ink flex items-center gap-2">
+                <span className="w-7 h-7 rounded-xl bg-rose-soft dark:bg-rose/20 text-rose dark:text-rose-light flex items-center justify-center shrink-0">
+                  <Heart className="w-3.5 h-3.5" />
+                </span>
                 {t.inicio.moodTitle}
               </h3>
               <button
                 id="mood-edit-btn"
                 type="button"
                 onClick={openMoodModal}
-                className="text-[12px] font-bold text-terracotta px-2.5 py-1 rounded-full bg-terracotta-soft dark:bg-terracotta/20 active:scale-95 transition-transform"
+                className="text-[11.5px] font-bold text-terracotta dark:text-terracotta-light px-2.5 py-1 rounded-full bg-terracotta-soft dark:bg-terracotta/20 hover:bg-terracotta/15 active:scale-95 transition-all shrink-0"
               >
                 {t.inicio.changeMyMood}
               </button>
@@ -249,20 +253,21 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
                     key={uid}
                     type="button"
                     onClick={isMe ? openMoodModal : undefined}
-                    className={`text-left rounded-2xl p-2.5 border transition-all flex flex-col justify-between min-h-[124px] ${
+                    title={u.name}
+                    className={`text-left rounded-2xl p-2.5 sm:p-3 border transition-all flex flex-col justify-between min-h-[124px] ${
                       isMe
-                        ? 'bg-cream dark:bg-night-elevated border-terracotta/30 active:scale-[0.98]'
+                        ? 'bg-cream dark:bg-night-elevated border-terracotta/30 hover:border-terracotta/55 active:scale-[0.98]'
                         : 'bg-cream/60 dark:bg-night-elevated/60 border-line/80 dark:border-night-line cursor-default'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1 w-full">
                       <span className="flex items-center gap-1 min-w-0">
-                        <span className="text-[16px] leading-none">{u.avatarEmoji}</span>
-                        <span className="text-[12.5px] font-bold text-ink dark:text-[#F4EFEA] truncate">
-                          {u.name}
+                        <span className="text-[15px] leading-none shrink-0">{u.avatarEmoji}</span>
+                        <span className="text-[12.5px] font-bold text-ink dark:text-night-ink truncate">
+                          {getShortName(u.name, 11)}
                         </span>
                       </span>
-                      <span className="text-[10px] text-ink-soft dark:text-[#9C9288] shrink-0">
+                      <span className="text-[10px] text-ink-soft dark:text-night-muted shrink-0 tabular-nums">
                         {formatRelativeTimeEs(entry.updatedAt)
                           .replace('Hace ', '')
                           .replace('Ahora mismo', 'Ahora')}
@@ -285,11 +290,11 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
                         })}
                       </div>
                       {entry.note ? (
-                        <p className="text-[11px] text-ink-soft dark:text-[#BEB4A9] line-clamp-2 leading-snug">
+                        <p className="text-[11px] text-ink-soft dark:text-night-muted line-clamp-2 leading-snug">
                           “{entry.note}”
                         </p>
                       ) : (
-                        <p className="text-[10.5px] italic text-ink-soft/65">
+                        <p className="text-[10.5px] italic text-ink-soft/80 dark:text-night-muted/80">
                           {isMe ? t.inicio.noNoteMe : t.inicio.noNotePartner}
                         </p>
                       )}
@@ -299,55 +304,125 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
               })}
             </div>
 
-            {/* Barra rápida de selección múltiple + buscador */}
-            <div className="flex gap-1.5 overflow-x-auto no-scrollbar pt-0.5 -mx-1 px-1">
-              {QUICK_MOOD_IDS.map((id) => {
-                const meta = resolveMoodDisplay(id, locale);
-                const active = activeMoodIds.includes(id);
-                return (
-                  <button
-                    key={id}
-                    type="button"
-                    onClick={() => toggleQuickMood(id)}
-                    className={`shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11.5px] font-semibold border transition-all active:scale-95 ${
-                      active
-                        ? `${meta.bgClass} ${meta.activeRing}`
-                        : 'bg-cream dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-[#B6ACA2]'
-                    }`}
-                  >
-                    <span>{meta.emoji}</span>
-                    <span>{meta.label}</span>
-                  </button>
-                );
-              })}
-
-              <button
-                id="mood-search-more-btn"
-                type="button"
-                onClick={openMoodModal}
-                className="shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11.5px] font-bold border border-dashed border-terracotta/50 text-terracotta bg-terracotta-soft/60 dark:bg-terracotta/15 active:scale-95"
-              >
-                <Search className="w-3 h-3" />
-                {isEn ? 'More moods' : 'Más / Buscar'}
-              </button>
+            {/* Barra rápida de selección múltiple con pista visual de scroll + botón siempre visible */}
+            <div className="space-y-1.5 pt-0.5">
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-[10.5px] font-semibold text-ink-soft dark:text-night-muted">
+                  {isEn ? 'Quick tap · multi-select' : 'Toque rápido · elige varios'}
+                </span>
+                <button
+                  id="mood-search-more-btn"
+                  type="button"
+                  onClick={openMoodModal}
+                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold border border-dashed border-terracotta/55 text-terracotta dark:text-terracotta-light bg-terracotta-soft/70 dark:bg-terracotta/18 hover:bg-terracotta-soft active:scale-95 transition-all shrink-0"
+                >
+                  <Search className="w-3 h-3" />
+                  {isEn ? 'Search / +20' : 'Buscar / +20'}
+                </button>
+              </div>
+              <div className="relative">
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5 pr-8">
+                  {QUICK_MOOD_IDS.map((id) => {
+                    const meta = resolveMoodDisplay(id, locale);
+                    const active = activeMoodIds.includes(id);
+                    return (
+                      <button
+                        key={id}
+                        type="button"
+                        onClick={() => toggleQuickMood(id)}
+                        className={`shrink-0 flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11.5px] font-semibold border transition-all active:scale-95 ${
+                          active
+                            ? `${meta.bgClass} ${meta.activeRing}`
+                            : 'bg-cream dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-night-muted hover:border-terracotta/45 hover:text-ink dark:hover:text-night-ink'
+                        }`}
+                      >
+                        <span>{meta.emoji}</span>
+                        <span>{meta.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-0 top-0 bottom-0.5 w-8 bg-gradient-to-l from-white dark:from-night-surface to-transparent flex items-center justify-end"
+                >
+                  <ChevronRight className="w-3.5 h-3.5 text-ink-soft/60 dark:text-night-muted/60" />
+                </div>
+              </div>
             </div>
           </section>
 
-          {/* Tarjeta periódica: Pregunta rápida (sin mostrar total del banco) */}
+          {/* Resumen rápido (sube de prioridad antes de la pregunta periódica) */}
+          <section className="grid grid-cols-2 gap-3 sm:gap-3.5">
+            <button
+              type="button"
+              onClick={() => onNavigateCasa('compra')}
+              className="text-left rounded-[24px] bg-white dark:bg-night-surface border border-line/85 dark:border-night-line hover:border-terracotta/45 p-4 shadow-[0_2px_10px_rgba(29,27,24,0.035)] active:scale-[0.98] transition-all flex flex-col justify-between min-h-[118px]"
+            >
+              <div className="flex items-center justify-between">
+                <span className="w-9 h-9 rounded-2xl bg-terracotta-soft dark:bg-terracotta/20 text-terracotta dark:text-terracotta-light flex items-center justify-center">
+                  <ShoppingBasket className="w-[19px] h-[19px]" />
+                </span>
+                <ArrowRight className="w-4 h-4 text-ink-soft dark:text-night-muted" />
+              </div>
+              <div className="mt-3">
+                <p className="text-[24px] font-extrabold text-ink dark:text-night-ink leading-none tabular-nums">
+                  {cartCount}
+                </p>
+                <p className="text-[12px] font-semibold text-ink-soft dark:text-night-muted mt-1 leading-tight">
+                  {cartCount === 1 ? t.inicio.cartCardSingular : t.inicio.cartCardPlural}
+                </p>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => onNavigateTab('planes')}
+              className="text-left rounded-[24px] bg-white dark:bg-night-surface border border-line/85 dark:border-night-line hover:border-sage/45 p-4 shadow-[0_2px_10px_rgba(29,27,24,0.035)] active:scale-[0.98] transition-all flex flex-col justify-between min-h-[118px]"
+            >
+              <div className="flex items-center justify-between">
+                <span className="w-9 h-9 rounded-2xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light flex items-center justify-center text-[17px]">
+                  {nextDate ? nextDate.item.emoji : <CalendarHeart className="w-[19px] h-[19px]" />}
+                </span>
+                <ArrowRight className="w-4 h-4 text-ink-soft dark:text-night-muted" />
+              </div>
+              <div className="mt-3 min-w-0">
+                {nextDate ? (
+                  <>
+                    <p className="text-[13px] font-extrabold text-sage dark:text-sage-light leading-none">
+                      {formatCountdownText(nextDate.days, locale)}
+                    </p>
+                    <p className="text-[12.5px] font-bold text-ink dark:text-night-ink mt-1 leading-tight line-clamp-2">
+                      {nextDate.item.title}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[13px] font-bold text-ink dark:text-night-ink">
+                      {t.inicio.noDatesTitle}
+                    </p>
+                    <p className="text-[11.5px] text-ink-soft dark:text-night-muted mt-1">{t.inicio.noDatesSub}</p>
+                  </>
+                )}
+              </div>
+            </button>
+          </section>
+
+          {/* Tarjeta periódica calmada: armoniza con el resto del Dashboard */}
           {suggestedQuestion && (
-            <section className="rounded-[26px] bg-amber-soft/70 dark:bg-amber/12 border border-amber/30 p-4 space-y-2.5">
+            <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line/85 dark:border-night-line border-l-4 border-l-amber p-4 sm:p-5 shadow-[0_2px_10px_rgba(29,27,24,0.035)] space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-[#946212] dark:text-[#F4CB80]">
+                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-amber dark:text-amber-light">
                   <MessageCircleHeart className="w-4 h-4" />
                   {t.inicio.questionCardTitle}
                 </span>
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/75 dark:bg-black/25 text-[10px] font-bold text-[#946212] dark:text-[#F4CB80]">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-soft dark:bg-amber/20 text-[10.5px] font-bold text-amber dark:text-amber-light">
                   <Bell className="w-2.5 h-2.5" />
                   {QUESTION_CATEGORY_LABELS[suggestedQuestion.category][locale]}
                 </span>
               </div>
 
-              <p className="text-[14px] font-bold text-ink dark:text-[#F4EFEA] leading-snug">
+              <p className="text-[14px] font-bold text-ink dark:text-night-ink leading-snug">
                 {suggestedQuestion.emoji} {suggestedQuestion.text[locale]}
               </p>
 
@@ -359,14 +434,14 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
                     setEditingEntry(null);
                     setQuestionOpen(true);
                   }}
-                  className="h-9 px-4 rounded-xl bg-amber text-white text-[12.5px] font-bold active:scale-95 transition-transform"
+                  className="h-9 px-4 rounded-xl bg-amber text-white text-[12.5px] font-bold hover:brightness-95 active:scale-95 transition-all"
                 >
                   {t.inicio.answerBtn}
                 </button>
                 <button
                   type="button"
                   onClick={() => setPromptSeed((s) => s + 1)}
-                  className="h-9 px-3 rounded-xl bg-white/75 dark:bg-black/20 text-ink dark:text-[#F4EFEA] text-[12px] font-semibold"
+                  className="h-9 px-3 rounded-xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-night-ink hover:bg-line/70 dark:hover:bg-night-line text-[12px] font-semibold transition-colors"
                 >
                   {t.inicio.anotherQuestion}
                 </button>
@@ -375,7 +450,7 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
                     id="inicio-review-answers-btn"
                     type="button"
                     onClick={() => setAnswersListOpen(true)}
-                    className="h-9 px-3 rounded-xl bg-white/75 dark:bg-black/20 text-[#946212] dark:text-[#F4CB80] text-[12px] font-bold"
+                    className="h-9 px-3 rounded-xl bg-amber-soft/80 dark:bg-amber/20 text-amber dark:text-amber-light text-[12px] font-bold hover:bg-amber-soft transition-colors"
                   >
                     {isEn ? `My answers (${myAnswers.length})` : `Mis respuestas (${myAnswers.length})`}
                   </button>
@@ -384,67 +459,11 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
             </section>
           )}
 
-          {/* Resumen rápido */}
-          <section className="grid grid-cols-2 gap-3">
-            <button
-              type="button"
-              onClick={() => onNavigateCasa('compra')}
-              className="text-left rounded-[24px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 shadow-xs active:scale-[0.98] transition-transform flex flex-col justify-between min-h-[120px]"
-            >
-              <div className="flex items-center justify-between">
-                <span className="w-9 h-9 rounded-2xl bg-terracotta-soft dark:bg-terracotta/20 text-terracotta flex items-center justify-center">
-                  <ShoppingBasket className="w-[19px] h-[19px]" />
-                </span>
-                <ArrowRight className="w-4 h-4 text-ink-soft" />
-              </div>
-              <div className="mt-3">
-                <p className="text-[24px] font-extrabold text-ink dark:text-[#F4EFEA] leading-none tabular-nums">
-                  {cartCount}
-                </p>
-                <p className="text-[12px] font-semibold text-ink-soft dark:text-[#A89F95] mt-1 leading-tight">
-                  {cartCount === 1 ? t.inicio.cartCardSingular : t.inicio.cartCardPlural}
-                </p>
-              </div>
-            </button>
-
-            <button
-              type="button"
-              onClick={() => onNavigateTab('planes')}
-              className="text-left rounded-[24px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 shadow-xs active:scale-[0.98] transition-transform flex flex-col justify-between min-h-[120px]"
-            >
-              <div className="flex items-center justify-between">
-                <span className="w-9 h-9 rounded-2xl bg-sage-soft dark:bg-sage/20 text-sage flex items-center justify-center text-[17px]">
-                  {nextDate ? nextDate.item.emoji : <CalendarHeart className="w-[19px] h-[19px]" />}
-                </span>
-                <ArrowRight className="w-4 h-4 text-ink-soft" />
-              </div>
-              <div className="mt-3 min-w-0">
-                {nextDate ? (
-                  <>
-                    <p className="text-[13px] font-extrabold text-sage dark:text-[#9FD0C1] leading-none">
-                      {formatCountdownText(nextDate.days, locale)}
-                    </p>
-                    <p className="text-[12.5px] font-bold text-ink dark:text-[#F4EFEA] mt-1 leading-tight line-clamp-2">
-                      {nextDate.item.title}
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <p className="text-[13px] font-bold text-ink dark:text-[#F4EFEA]">
-                      {t.inicio.noDatesTitle}
-                    </p>
-                    <p className="text-[11.5px] text-ink-soft mt-1">{t.inicio.noDatesSub}</p>
-                  </>
-                )}
-              </div>
-            </button>
-          </section>
-
           {/* Cuidados diarios (mascotas / hijos) */}
           <CareTasksCard />
         </div>
 
-        {/* Columna derecha en tablet/horizontal: Módulo completo del Ciclo */}
+        {/* Columna derecha en tablet/escritorio: Módulo completo del Ciclo */}
         <div>
           <CycleModule />
         </div>

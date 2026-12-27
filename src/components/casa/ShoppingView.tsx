@@ -4,6 +4,7 @@ import { useNexo } from '../../context/useNexo';
 import { DEFAULT_SHOPPING_CATALOG } from '../../data/defaultCatalog';
 import type { ShoppingCategory, ShoppingItem } from '../../types/nexo';
 import { suggestProductMeta } from '../../utils/shoppingMatcher';
+import { FilterPillBar } from '../ui/FilterPillBar';
 import { IconPicker } from '../ui/IconPicker';
 import { Modal } from '../ui/Modal';
 import { ProductGlyph } from '../ui/ProductGlyph';
@@ -264,10 +265,10 @@ export function ShoppingView() {
             handleTileTap(item);
           }
         }}
-        className={`relative flex flex-col items-center justify-between text-center rounded-[22px] p-3 min-h-[118px] transition-all active:scale-[0.93] select-none border animate-nexo-pop ${
+        className={`relative flex flex-col items-center justify-between text-center rounded-[22px] p-2.5 sm:p-3 min-h-[116px] transition-all hover:-translate-y-0.5 active:scale-[0.94] select-none border animate-nexo-pop ${
           isCart
-            ? 'bg-gradient-to-b from-terracotta-soft to-[#FADFD6] dark:from-terracotta/25 dark:to-terracotta/15 border-terracotta/30 dark:border-terracotta/40 shadow-[0_3px_12px_rgba(224,104,72,0.14)]'
-            : 'bg-white dark:bg-night-surface border-line dark:border-night-line hover:border-sage/50 hover:shadow-xs'
+            ? 'bg-gradient-to-b from-terracotta-soft to-[#FADFD6] dark:from-terracotta/25 dark:to-terracotta/15 border-terracotta/35 dark:border-terracotta/45 shadow-[0_3px_12px_rgba(181,68,41,0.12)]'
+            : 'bg-white dark:bg-night-surface border-line/85 dark:border-night-line hover:border-terracotta/45 hover:shadow-xs'
         }`}
       >
         {isCart ? (
@@ -281,7 +282,7 @@ export function ShoppingView() {
         ) : (
           <span
             aria-hidden="true"
-            className="absolute top-2 left-2 w-5 h-5 rounded-full bg-sage-soft dark:bg-sage/20 text-sage flex items-center justify-center"
+            className="absolute top-2 left-2 w-5 h-5 rounded-full bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light flex items-center justify-center"
           >
             <Check className="w-3 h-3" strokeWidth={2.5} />
           </span>
@@ -293,8 +294,8 @@ export function ShoppingView() {
           aria-label={`${t.common.edit} ${item.name}`}
           className={`absolute top-1.5 right-1.5 w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
             isCart
-              ? 'text-terracotta/80 hover:bg-white/70 dark:hover:bg-black/25'
-              : 'text-ink-soft/70 hover:bg-cream-deep dark:hover:bg-night-elevated'
+              ? 'text-terracotta/85 hover:bg-white/75 dark:text-terracotta-light dark:hover:bg-black/25'
+              : 'text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink hover:bg-cream-deep dark:hover:bg-night-elevated'
           }`}
         >
           <Pencil className="w-3 h-3" />
@@ -306,8 +307,8 @@ export function ShoppingView() {
 
         <div className="w-full">
           <p
-            className={`text-[12.5px] font-bold leading-tight line-clamp-2 ${
-              isCart ? 'text-[#5A2619] dark:text-[#FCE7DF]' : 'text-ink dark:text-[#F4EFEA]'
+            className={`text-[12.5px] font-bold leading-snug line-clamp-2 ${
+              isCart ? 'text-[#5A2619] dark:text-[#FCE7DF]' : 'text-ink dark:text-night-ink'
             }`}
           >
             {item.name}
@@ -316,8 +317,8 @@ export function ShoppingView() {
             <p
               className={`mt-1 text-[10.5px] font-medium truncate px-1.5 py-0.5 rounded-full inline-block max-w-full ${
                 isCart
-                  ? 'bg-white/70 dark:bg-black/25 text-terracotta dark:text-[#F7B9A6]'
-                  : 'bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-[#B6ACA2]'
+                  ? 'bg-white/75 dark:bg-black/30 text-terracotta dark:text-terracotta-light'
+                  : 'bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-night-muted'
               }`}
             >
               {item.note}
@@ -332,7 +333,7 @@ export function ShoppingView() {
     <div className="space-y-4">
       <div className="flex items-center gap-2">
         <div className="relative flex-1">
-          <Search className="w-4 h-4 text-ink-soft dark:text-[#9C9288] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          <Search className="w-4 h-4 text-ink-soft dark:text-night-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
             id="shopping-search-input"
             type="text"
@@ -343,14 +344,14 @@ export function ShoppingView() {
                 ? 'Search groceries, pharmacy, home...'
                 : 'Buscar mercado, farmacia, hogar...'
             }
-            className="w-full h-11 pl-10 pr-9 rounded-2xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[13.5px] text-ink dark:text-[#F4EFEA] placeholder:text-ink-soft/70 focus:outline-none focus:ring-2 focus:ring-terracotta/30 focus:border-terracotta/50"
+            className="w-full h-11 pl-10 pr-9 rounded-2xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[13.5px] text-ink dark:text-night-ink placeholder:text-ink-soft/75 dark:placeholder:text-night-muted/75 focus:outline-none focus:ring-2 focus:ring-terracotta/30 focus:border-terracotta/50"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
               aria-label="Limpiar"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-ink-soft hover:text-ink dark:hover:text-white"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink"
             >
               <X className="w-3.5 h-3.5" />
             </button>
@@ -361,7 +362,7 @@ export function ShoppingView() {
           type="button"
           onClick={() => openQuickCreate(trimmedQuery)}
           aria-label={t.casa.newProductTitle}
-          className="h-11 w-11 rounded-2xl bg-terracotta text-white flex items-center justify-center shadow-sm active:scale-95 transition-transform shrink-0"
+          className="h-11 w-11 rounded-2xl bg-terracotta text-white flex items-center justify-center shadow-sm hover:brightness-95 active:scale-95 transition-all shrink-0"
         >
           <Plus className="w-5 h-5" strokeWidth={2.4} />
         </button>
@@ -378,11 +379,11 @@ export function ShoppingView() {
               <ProductGlyph value={quickSuggestion?.emoji ?? '🛒'} size={32} />
             </span>
             <div className="min-w-0">
-              <p className="text-[13px] font-bold text-terracotta truncate">
+              <p className="text-[13px] font-bold text-terracotta dark:text-terracotta-light truncate">
                 {t.casa.quickAddTitle} «{trimmedQuery}»
               </p>
-              <p className="text-[11px] text-ink-soft dark:text-[#C5BBB0] flex items-center gap-1">
-                <Sparkles className="w-3 h-3 text-terracotta" />
+              <p className="text-[11px] text-ink-soft dark:text-night-muted flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-terracotta dark:text-terracotta-light" />
                 {t.casa.quickAddSub}
               </p>
             </div>
@@ -393,37 +394,19 @@ export function ShoppingView() {
         </button>
       )}
 
-      <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-4 px-4">
-        <button
-          type="button"
-          onClick={() => setSelectedCategory('all')}
-          className={`shrink-0 px-3 py-1.5 rounded-full text-[12px] font-semibold transition-colors border ${
-            selectedCategory === 'all'
-              ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink border-transparent'
-              : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
-          }`}
-        >
-          {t.common.all}
-        </button>
-        {ALL_CATEGORIES.map((cat) => {
-          const active = selectedCategory === cat;
-          return (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setSelectedCategory(cat)}
-              className={`shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-semibold transition-colors border ${
-                active
-                  ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink border-transparent'
-                  : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
-              }`}
-            >
-              <span>{CATEGORY_EMOJI[cat]}</span>
-              <span>{t.shoppingCategories[cat]}</span>
-            </button>
-          );
-        })}
-      </div>
+      <FilterPillBar<ShoppingCategory | 'all'>
+        ariaLabel={t.casa.categoryLabel}
+        value={selectedCategory}
+        onChange={setSelectedCategory}
+        options={[
+          { id: 'all', label: t.common.all },
+          ...ALL_CATEGORIES.map((cat) => ({
+            id: cat,
+            label: t.shoppingCategories[cat],
+            emoji: CATEGORY_EMOJI[cat],
+          })),
+        ]}
+      />
 
       <section aria-labelledby="shopping-cart-heading">
         <div className="flex items-center justify-between mb-2.5 px-0.5">

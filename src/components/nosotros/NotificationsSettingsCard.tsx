@@ -137,8 +137,8 @@ export function NotificationsSettingsCard() {
 
           {prefs.questionPrompts && (
             <div className="flex items-center justify-between gap-2 pt-1.5 border-t border-line/60 dark:border-night-line">
-              <span className="text-[11.5px] font-semibold text-ink-soft">
-                {isEn ? 'Question frequency' : 'Frecuencia preguntas'}
+              <span className="text-[11.5px] font-semibold text-ink-soft dark:text-night-muted">
+                {isEn ? 'Question frequency' : 'Frecuencia de preguntas'}
               </span>
               <div className="flex gap-1">
                 {[1, 3, 7].map((days) => (

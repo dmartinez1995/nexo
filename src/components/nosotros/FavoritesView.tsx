@@ -20,6 +20,7 @@ import {
   type BankQuestion,
 } from '../../data/questionBank';
 import type { QuestionAnswer, UserId } from '../../types/nexo';
+import { getShortName } from '../../utils/names';
 import { QuestionFlowModal } from '../questions/QuestionFlowModal';
 
 export function FavoritesView() {
@@ -103,24 +104,25 @@ export function FavoritesView() {
               key={uid}
               type="button"
               onClick={() => switchProfile(uid)}
-              className={`h-12 rounded-2xl border flex items-center justify-center gap-2 text-[13.5px] font-bold transition-all ${
+              title={u.name}
+              className={`h-12 rounded-2xl border flex items-center justify-center gap-2 px-3 text-[13.5px] font-bold transition-all ${
                 active
                   ? 'text-white border-transparent shadow-xs'
-                  : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink dark:text-[#F4EFEA]'
+                  : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink dark:text-night-ink hover:border-terracotta/40'
               }`}
               style={active ? { backgroundColor: u.accentColor } : undefined}
             >
-              <span className="text-[18px]">{u.avatarEmoji}</span>
-              <span>{u.name}</span>
+              <span className="text-[18px] shrink-0">{u.avatarEmoji}</span>
+              <span className="truncate">{getShortName(u.name)}</span>
             </button>
           );
         })}
       </div>
 
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3.5 shadow-xs">
-        <div className="flex items-center justify-between">
-          <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA]">
-            {t.nosotros.profileCardTitle} {user.name}
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="text-[14.5px] font-bold text-ink dark:text-night-ink truncate">
+            {t.nosotros.profileCardTitle} {getShortName(user.name)}
           </h3>
           {!editing && (
             <button
@@ -132,7 +134,7 @@ export function FavoritesView() {
                 setAllergiesAndPrefs(fav.allergiesAndPrefs);
                 setEditing(true);
               }}
-              className="text-[12px] font-bold text-terracotta px-2.5 py-1 rounded-full bg-terracotta-soft dark:bg-terracotta/20"
+              className="text-[12px] font-bold text-terracotta dark:text-terracotta-light px-2.5 py-1 rounded-full bg-terracotta-soft dark:bg-terracotta/20 shrink-0"
             >
               {t.common.edit}
             </button>
@@ -338,14 +340,14 @@ export function FavoritesView() {
           className="w-full h-10 rounded-xl bg-rose-soft dark:bg-rose/20 text-rose font-bold text-[12.5px] flex items-center justify-center gap-1.5"
         >
           <Plus className="w-4 h-4" />
-          {t.nosotros.answerNewQuestion} ({state.users[state.activeUserId].name})
+          {t.nosotros.answerNewQuestion} ({getShortName(state.users[state.activeUserId].name)})
         </button>
       </section>
 
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3 shadow-xs">
-        <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
-          <Gift className="w-4 h-4 text-amber" />
-          {t.nosotros.giftIdeasTitle} {user.name}
+        <h3 className="text-[14.5px] font-bold text-ink dark:text-night-ink flex items-center gap-2 truncate">
+          <Gift className="w-4 h-4 text-amber dark:text-amber-light shrink-0" />
+          {t.nosotros.giftIdeasTitle} {getShortName(user.name)}
         </h3>
 
         <form onSubmit={handleAddGift} className="flex gap-2">

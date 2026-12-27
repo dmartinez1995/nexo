@@ -86,7 +86,7 @@ export function createInitialState(): NexoState {
         roleLabel: 'Él',
         initial: 'C',
         avatarEmoji: '🧔🏻',
-        accentColor: '#5E8B7E',
+        accentColor: '#387565',
         isAdmin: true,
         onboardingDone: true,
         favorites: {
@@ -107,7 +107,7 @@ export function createInitialState(): NexoState {
         roleLabel: 'Ella',
         initial: 'D',
         avatarEmoji: '👩🏻‍🦱',
-        accentColor: '#D96B4F',
+        accentColor: '#B54429',
         isAdmin: false,
         onboardingDone: true,
         favorites: {

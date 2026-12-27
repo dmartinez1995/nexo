@@ -10,7 +10,9 @@ import {
 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import type { MatchCategory, MatchIdea } from '../../types/nexo';
+import { getShortName } from '../../utils/names';
 import { ConfettiBurst } from '../ui/ConfettiBurst';
+import { FilterPillBar } from '../ui/FilterPillBar';
 import { Modal } from '../ui/Modal';
 
 const CATEGORY_EMOJI: Record<MatchCategory, string> = {
@@ -41,6 +43,7 @@ export function MatchDeck() {
   const {
     t,
     locale,
+    backendMode,
     state,
     activeUser,
     partnerUser,
@@ -238,50 +241,40 @@ export function MatchDeck() {
       <ConfettiBurst active={showConfetti} />
 
       <div className="flex items-center justify-between gap-2">
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
-          <button
-            type="button"
-            onClick={() => setFilter('all')}
-            className={`shrink-0 px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors ${
-              filter === 'all'
-                ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink border-transparent'
-                : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
-            }`}
-          >
-            {t.common.all}
-          </button>
-          {MATCH_KEYS.map((cat) => (
-            <button
-              key={cat}
-              type="button"
-              onClick={() => setFilter(cat)}
-              className={`shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors ${
-                filter === cat
-                  ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink border-transparent'
-                  : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
-              }`}
-            >
-              <span>{CATEGORY_EMOJI[cat]}</span>
-              <span>{t.matchCategories[cat]}</span>
-            </button>
-          ))}
-        </div>
+        <FilterPillBar
+          className="flex-1 min-w-0"
+          ariaLabel={isEn ? 'Filter ideas by category' : 'Filtrar ideas por categoría'}
+          value={filter}
+          onChange={setFilter}
+          options={[
+            { id: 'all' as const, label: t.common.all },
+            ...MATCH_KEYS.map((cat) => ({
+              id: cat,
+              label: t.matchCategories[cat],
+              emoji: CATEGORY_EMOJI[cat],
+            })),
+          ]}
+        />
 
         <button
           id="match-add-btn"
           type="button"
           onClick={() => setAddModalOpen(true)}
           aria-label={t.nosotros.newProposalTitle}
-          className="h-9 w-9 rounded-full bg-terracotta text-white flex items-center justify-center shrink-0 shadow-xs active:scale-95 transition-transform"
+          className="h-9 w-9 rounded-full bg-terracotta hover:bg-[#9E3A22] text-white flex items-center justify-center shrink-0 shadow-xs active:scale-95 transition-all"
         >
           <Plus className="w-4 h-4" />
         </button>
       </div>
 
-      <p className="text-[12px] text-ink-soft dark:text-[#A89F95] text-center">
+      <p className="text-[12px] text-ink-soft dark:text-night-muted text-center">
         {t.nosotros.votingAs}{' '}
-        <strong className="text-ink dark:text-[#F4EFEA]">{activeUser.name}</strong> ·{' '}
-        {t.nosotros.switchHint}
+        <strong className="text-ink dark:text-night-ink">{getShortName(activeUser.name)}</strong> ·{' '}
+        {backendMode === 'supabase'
+          ? isEn
+            ? 'when your partner also taps Like, you get a Match!'
+            : 'cuando tu pareja también vote «Me gusta», hacen ¡Match!'
+          : t.nosotros.switchHint}
       </p>
 
       {currentCard ? (
@@ -292,7 +285,7 @@ export function MatchDeck() {
               key={feedbackBanner.id}
               id="match-feedback-pill"
               className={`pointer-events-none absolute -top-3 left-1/2 -translate-x-1/2 z-30 px-4 py-1.5 rounded-full text-[13px] font-extrabold text-white shadow-lg animate-nexo-feedback-flash whitespace-nowrap ${
-                feedbackBanner.vote === 'like' ? 'bg-emerald-500' : 'bg-red-500'
+                feedbackBanner.vote === 'like' ? 'bg-emerald-600' : 'bg-red-600'
               }`}
             >
               {feedbackBanner.vote === 'like'
@@ -325,8 +318,23 @@ export function MatchDeck() {
                   ? 'none'
                   : 'transform 340ms cubic-bezier(0.22, 1, 0.36, 1), opacity 320ms ease, border-color 180ms ease',
               }}
-              className={`relative w-full h-full rounded-[30px] bg-white dark:bg-night-surface border-2 shadow-md p-6 flex flex-col items-center justify-between text-center select-none cursor-grab active:cursor-grabbing overflow-hidden ${cardBorderTone}`}
+              className={`relative w-full h-full rounded-[30px] bg-white dark:bg-night-surface border-2 shadow-[0_8px_24px_rgba(29,27,24,0.08)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.35)] p-6 flex flex-col items-center justify-between text-center select-none cursor-grab active:cursor-grabbing overflow-hidden ${cardBorderTone}`}
             >
+              {/* Barra superior de progreso durante el arrastre */}
+              {dragX !== 0 && !exitDir && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-0 h-1.5 bg-cream-deep dark:bg-night-elevated overflow-hidden"
+                >
+                  <div
+                    className={`h-full transition-none ${
+                      dragX > 0 ? 'bg-emerald-500 ml-auto' : 'bg-red-500 mr-auto'
+                    }`}
+                    style={{ width: `${Math.round(dragProgress * 100)}%` }}
+                  />
+                </div>
+              )}
+
               {/* Overlay verde al aceptar / rojo al rechazar */}
               {(exitDir === 'like' || dragX > 18) && (
                 <div
@@ -334,7 +342,7 @@ export function MatchDeck() {
                   className="pointer-events-none absolute inset-0 bg-emerald-500/20 flex items-center justify-center transition-opacity"
                   style={{ opacity: exitDir === 'like' ? 1 : dragProgress * 0.85 }}
                 >
-                  <span className="px-5 py-2.5 rounded-2xl border-4 border-emerald-500 bg-white/95 dark:bg-night-surface/95 text-emerald-600 font-black text-[22px] tracking-wider -rotate-12 shadow-xl">
+                  <span className="px-5 py-2.5 rounded-2xl border-4 border-emerald-500 bg-white/95 dark:bg-night-surface/95 text-emerald-700 dark:text-emerald-300 font-black text-[22px] tracking-wider -rotate-12 shadow-xl">
                     💚 {t.nosotros.likeStamp}
                   </span>
                 </div>
@@ -346,26 +354,20 @@ export function MatchDeck() {
                   className="pointer-events-none absolute inset-0 bg-red-500/20 flex items-center justify-center transition-opacity"
                   style={{ opacity: exitDir === 'pass' ? 1 : dragProgress * 0.85 }}
                 >
-                  <span className="px-5 py-2.5 rounded-2xl border-4 border-red-500 bg-white/95 dark:bg-night-surface/95 text-red-600 font-black text-[22px] tracking-wider rotate-12 shadow-xl">
+                  <span className="px-5 py-2.5 rounded-2xl border-4 border-red-500 bg-white/95 dark:bg-night-surface/95 text-red-700 dark:text-red-300 font-black text-[22px] tracking-wider rotate-12 shadow-xl">
                     ✕ {t.nosotros.passStamp}
                   </span>
                 </div>
               )}
 
-              <span
-                style={{ opacity: likeOpacity }}
-                className="sr-only"
-              >
+              <span style={{ opacity: likeOpacity }} className="sr-only">
                 {t.nosotros.likeStamp}
               </span>
-              <span
-                style={{ opacity: passOpacity }}
-                className="sr-only"
-              >
+              <span style={{ opacity: passOpacity }} className="sr-only">
                 {t.nosotros.passStamp}
               </span>
 
-              <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-[#C4B9AD]">
+              <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-night-muted">
                 {CATEGORY_EMOJI[currentCard.category]} {t.matchCategories[currentCard.category]}
               </span>
 
@@ -373,43 +375,53 @@ export function MatchDeck() {
                 <span className="text-[64px] leading-none block">{currentCard.emoji}</span>
                 <h3
                   id="match-card-title"
-                  className="text-[22px] font-extrabold tracking-tight text-ink dark:text-[#F4EFEA] leading-tight"
+                  className="text-[22px] font-extrabold tracking-tight text-ink dark:text-night-ink leading-tight"
                 >
                   {currentCard.title}
                 </h3>
-                <p className="text-[13.5px] text-ink-soft dark:text-[#B6ACA2] max-w-[260px] mx-auto leading-relaxed">
+                <p className="text-[13.5px] text-ink-soft dark:text-night-muted max-w-[260px] mx-auto leading-relaxed">
                   {currentCard.description}
                 </p>
               </div>
 
-              <span className="text-[11px] font-medium text-ink-soft/75 dark:text-[#9C9288]">
+              <span className="text-[11px] font-semibold text-ink-soft dark:text-night-muted">
                 {t.nosotros.leftToVotePrefix} {pendingCards.length} {t.nosotros.leftToVoteSuffix}
               </span>
             </div>
           </div>
 
-          <div className="flex items-center justify-center gap-7">
-            <button
-              id="match-pass-btn"
-              type="button"
-              onClick={() => handleVote(currentCard, 'pass')}
-              aria-label={t.nosotros.passStamp}
-              className="w-16 h-16 rounded-full bg-red-50 dark:bg-red-950/40 border-2 border-red-300 dark:border-red-700/70 text-red-600 dark:text-red-300 shadow-sm flex items-center justify-center hover:bg-red-500 hover:text-white active:scale-90 transition-all"
-            >
-              <X className="w-7 h-7" strokeWidth={2.8} />
-            </button>
+          <div className="flex items-start justify-center gap-8">
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                id="match-pass-btn"
+                type="button"
+                onClick={() => handleVote(currentCard, 'pass')}
+                aria-label={t.nosotros.passStamp}
+                className="w-16 h-16 rounded-full bg-red-50 dark:bg-red-950/40 border-2 border-red-300 dark:border-red-700/70 text-red-700 dark:text-red-300 shadow-sm flex items-center justify-center hover:bg-red-600 hover:border-red-600 hover:text-white hover:shadow-md hover:shadow-red-500/25 active:scale-90 transition-all"
+              >
+                <X className="w-7 h-7" strokeWidth={2.8} />
+              </button>
+              <span className="text-[11.5px] font-bold text-red-700 dark:text-red-300">
+                {isEn ? 'Pass' : 'Paso'}
+              </span>
+            </div>
 
-            <button
-              id="match-like-btn"
-              type="button"
-              onClick={() => handleVote(currentCard, 'like')}
-              aria-label={t.nosotros.likeStamp}
-              className="w-16 h-16 rounded-full bg-emerald-500 border-2 border-emerald-500 text-white shadow-md shadow-emerald-500/30 flex items-center justify-center hover:bg-emerald-600 active:scale-90 transition-all"
-            >
-              <Heart className="w-7 h-7 fill-current" />
-            </button>
+            <div className="flex flex-col items-center gap-1.5">
+              <button
+                id="match-like-btn"
+                type="button"
+                onClick={() => handleVote(currentCard, 'like')}
+                aria-label={t.nosotros.likeStamp}
+                className="w-16 h-16 rounded-full bg-emerald-600 border-2 border-emerald-600 text-white shadow-md shadow-emerald-600/25 flex items-center justify-center hover:bg-emerald-700 hover:border-emerald-700 hover:shadow-lg hover:shadow-emerald-600/30 active:scale-90 transition-all"
+              >
+                <Heart className="w-7 h-7 fill-current" />
+              </button>
+              <span className="text-[11.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                {isEn ? 'Like' : 'Me gusta'}
+              </span>
+            </div>
           </div>
-          <p className="text-[11px] text-ink-soft/80 dark:text-[#9C9288] text-center">
+          <p className="text-[11px] text-ink-soft dark:text-night-muted text-center">
             {isEn
               ? 'Tap the buttons or swipe firmly left / right'
               : 'Pulsa los botones o desliza con firmeza a izquierda / derecha'}
@@ -418,24 +430,24 @@ export function MatchDeck() {
       ) : (
         <div className="rounded-[28px] bg-white dark:bg-night-surface border border-dashed border-line dark:border-night-line p-8 text-center space-y-3">
           <p className="text-[36px] leading-none">🎉</p>
-          <p className="text-[15px] font-bold text-ink dark:text-[#F4EFEA]">
+          <p className="text-[15px] font-bold text-ink dark:text-night-ink">
             {t.nosotros.allVotedTitle}
           </p>
-          <p className="text-[12.5px] text-ink-soft dark:text-[#A89F95]">
-            {t.nosotros.allVotedSub} ({partnerUser.name})
+          <p className="text-[12.5px] text-ink-soft dark:text-night-muted">
+            {t.nosotros.allVotedSub} ({getShortName(partnerUser.name)})
           </p>
           <div className="flex items-center justify-center gap-2 pt-1">
             <button
               type="button"
               onClick={handleResetMyVotes}
-              className="px-4 py-2 rounded-2xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] text-[12.5px] font-bold flex items-center gap-1.5"
+              className="px-4 py-2 rounded-2xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-night-ink text-[12.5px] font-bold flex items-center gap-1.5 hover:bg-line/70 transition-colors"
             >
               <RotateCcw className="w-3.5 h-3.5" /> {t.nosotros.reviewBtn}
             </button>
             <button
               type="button"
               onClick={() => setAddModalOpen(true)}
-              className="px-4 py-2 rounded-2xl bg-terracotta text-white text-[12.5px] font-bold flex items-center gap-1.5"
+              className="px-4 py-2 rounded-2xl bg-terracotta hover:bg-[#9E3A22] text-white text-[12.5px] font-bold flex items-center gap-1.5 transition-colors"
             >
               <Plus className="w-3.5 h-3.5" /> {t.nosotros.newIdeaBtn}
             </button>
@@ -444,16 +456,16 @@ export function MatchDeck() {
       )}
 
       <section className="pt-2 space-y-2.5">
-        <h3 className="text-[14px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2 px-0.5">
-          <Sparkles className="w-4 h-4 text-rose" />
+        <h3 className="text-[14px] font-bold text-ink dark:text-night-ink flex items-center gap-2 px-0.5">
+          <Sparkles className="w-4 h-4 text-rose dark:text-rose-light" />
           {t.nosotros.matchesHeading}
-          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-soft dark:bg-rose/20 text-rose">
+          <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-soft dark:bg-rose/20 text-rose dark:text-rose-light">
             {matchedCards.length}
           </span>
         </h3>
 
         {matchedCards.length === 0 ? (
-          <p className="text-[12.5px] text-ink-soft dark:text-[#9C9288] bg-white/60 dark:bg-night-surface/60 border border-line/70 dark:border-night-line rounded-2xl p-4 text-center">
+          <p className="text-[12.5px] text-ink-soft dark:text-night-muted bg-white/60 dark:bg-night-surface/60 border border-line/70 dark:border-night-line rounded-2xl p-4 text-center">
             {t.nosotros.matchesEmpty}
           </p>
         ) : (
@@ -467,22 +479,22 @@ export function MatchDeck() {
                   {idea.emoji}
                 </span>
                 <div className="flex-1 min-w-0">
-                  <p className="text-[13.5px] font-bold text-ink dark:text-[#F4EFEA] truncate">
+                  <p className="text-[13.5px] font-bold text-ink dark:text-night-ink truncate">
                     {idea.title}
                   </p>
-                  <p className="text-[11px] text-ink-soft dark:text-[#A89F95] truncate">
+                  <p className="text-[11px] text-ink-soft dark:text-night-muted truncate">
                     {t.matchCategories[idea.category]} · {t.nosotros.mutualMatchSub}
                   </p>
                 </div>
                 {idea.savedToBucket ? (
-                  <span className="px-2.5 py-1 rounded-full bg-sage-soft dark:bg-sage/20 text-sage text-[10.5px] font-bold flex items-center gap-1 shrink-0">
+                  <span className="px-2.5 py-1 rounded-full bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light text-[10.5px] font-bold flex items-center gap-1 shrink-0">
                     <Check className="w-3 h-3" /> {t.nosotros.savedInList}
                   </span>
                 ) : (
                   <button
                     type="button"
                     onClick={() => saveMatchToBucket(idea)}
-                    className="px-2.5 py-1.5 rounded-xl bg-terracotta-soft dark:bg-terracotta/20 text-terracotta text-[11px] font-bold flex items-center gap-1 shrink-0"
+                    className="px-2.5 py-1.5 rounded-xl bg-terracotta-soft dark:bg-terracotta/20 text-terracotta dark:text-terracotta-light text-[11px] font-bold flex items-center gap-1 shrink-0 hover:bg-terracotta hover:text-white transition-colors"
                   >
                     <BookmarkPlus className="w-3.5 h-3.5" /> {t.nosotros.saveToBucketBtn}
                   </button>
@@ -505,16 +517,19 @@ export function MatchDeck() {
               <span className="w-24 h-24 rounded-full bg-rose-soft dark:bg-rose/25 flex items-center justify-center text-[48px] animate-nexo-pop">
                 {matchedModalIdea.emoji}
               </span>
-              <span className="absolute -bottom-1 -right-1 w-9 h-9 rounded-full bg-emerald-500 text-white flex items-center justify-center shadow-md">
+              <span className="absolute -bottom-1 -right-1 w-9 h-9 rounded-full bg-emerald-600 text-white flex items-center justify-center shadow-md">
                 <Heart className="w-4 h-4 fill-current" />
               </span>
             </div>
 
-            <div>
-              <h3 className="text-[20px] font-extrabold text-ink dark:text-[#F4EFEA]">
+            <div className="space-y-1.5">
+              <p className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light text-[12px] font-bold">
+                {getShortName(activeUser.name)} 💚 {getShortName(partnerUser.name)}
+              </p>
+              <h3 className="text-[20px] font-extrabold text-ink dark:text-night-ink">
                 {matchedModalIdea.title}
               </h3>
-              <p className="text-[13px] text-ink-soft dark:text-[#B6ACA2] mt-1">
+              <p className="text-[13px] text-ink-soft dark:text-night-muted">
                 {matchedModalIdea.description}
               </p>
             </div>
@@ -523,7 +538,7 @@ export function MatchDeck() {
               <button
                 type="button"
                 onClick={() => setMatchedModalIdea(null)}
-                className="flex-1 h-11 rounded-2xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] font-semibold text-[13.5px]"
+                className="flex-1 h-11 rounded-2xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-night-ink font-semibold text-[13.5px]"
               >
                 {t.nosotros.keepVoting}
               </button>
@@ -533,7 +548,7 @@ export function MatchDeck() {
                   saveMatchToBucket(matchedModalIdea);
                   setMatchedModalIdea(null);
                 }}
-                className="flex-1 h-11 rounded-2xl bg-emerald-500 text-white font-bold text-[13.5px] flex items-center justify-center gap-1.5"
+                className="flex-1 h-11 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-[13.5px] flex items-center justify-center gap-1.5 transition-colors"
               >
                 <BookmarkPlus className="w-4 h-4" />
                 Bucket List

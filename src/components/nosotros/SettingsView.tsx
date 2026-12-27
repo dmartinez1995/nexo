@@ -70,7 +70,7 @@ export function SettingsView() {
   const handleSaveNames = () => {
     if (nameA.trim()) updateUserName('A', nameA);
     if (nameB.trim()) updateUserName('B', nameB);
-    pushToast(t.common.save, { tone: 'success' });
+    pushToast(isEn ? 'Names saved' : 'Nombres guardados', { emoji: '✨', tone: 'success' });
   };
 
   const handleCopyInvite = async () => {
@@ -94,7 +94,7 @@ export function SettingsView() {
     a.download = `nexo-copia-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    pushToast('JSON', { emoji: '💾', tone: 'success' });
+    pushToast(isEn ? 'Backup downloaded' : 'Copia descargada', { emoji: '💾', tone: 'success' });
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -574,8 +574,12 @@ export function SettingsView() {
           {isEn ? 'Delete my account and all data' : 'Eliminar mi cuenta y todos mis datos'}
         </button>
 
-        <p className="text-[11px] text-ink-soft dark:text-[#9C9288] text-center pt-1">
-          {t.nosotros.localStorageNote}
+        <p className="text-[11px] text-ink-soft dark:text-night-muted text-center pt-1">
+          {backendMode === 'supabase'
+            ? isEn
+              ? 'Synced in real time with your Supabase account (isolated per household).'
+              : 'Sincronizado en tiempo real con tu cuenta de Supabase (aislado por hogar).'
+            : t.nosotros.localStorageNote}
         </p>
       </section>
 

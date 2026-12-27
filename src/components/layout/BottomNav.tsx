@@ -26,7 +26,7 @@ export function BottomNav({ activeTab, onChange, cartCount }: BottomNavProps) {
   return (
     <nav
       aria-label="Navegación principal"
-      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] sm:max-w-[680px] lg:max-w-[820px] z-30 safe-pb safe-px bg-white/95 dark:bg-night-surface/95 backdrop-blur-md border-t border-line dark:border-night-line"
+      className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] sm:max-w-[700px] lg:max-w-[880px] z-30 safe-pb safe-px bg-white/95 dark:bg-night-surface/95 backdrop-blur-md border-t border-line dark:border-night-line"
     >
       <div className="grid grid-cols-4 px-2 pt-2">
         {NAV_ITEMS.map(({ id, Icon }) => {
@@ -38,20 +38,20 @@ export function BottomNav({ activeTab, onChange, cartCount }: BottomNavProps) {
               type="button"
               onClick={() => onChange(id)}
               aria-current={isActive ? 'page' : undefined}
-              className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl transition-colors ${
+              className={`relative flex flex-col items-center justify-center gap-1 py-1.5 rounded-2xl transition-all active:scale-95 ${
                 isActive
-                  ? 'text-terracotta'
-                  : 'text-ink-soft dark:text-[#9C9288] hover:text-ink dark:hover:text-[#F4EFEA]'
+                  ? 'text-terracotta dark:text-terracotta-light'
+                  : 'text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink'
               }`}
             >
               <span
                 className={`relative flex items-center justify-center w-11 h-7 rounded-full transition-colors ${
-                  isActive ? 'bg-terracotta-soft dark:bg-terracotta/20' : ''
+                  isActive ? 'bg-terracotta-soft dark:bg-terracotta/25' : ''
                 }`}
               >
                 <Icon className="w-[20px] h-[20px]" strokeWidth={isActive ? 2.3 : 1.9} />
                 {id === 'casa' && cartCount > 0 && (
-                  <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-terracotta text-white text-[10px] font-bold flex items-center justify-center leading-none">
+                  <span className="absolute -top-0.5 right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-terracotta text-white text-[10px] font-bold flex items-center justify-center leading-none tabular-nums">
                     {cartCount > 99 ? '99+' : cartCount}
                   </span>
                 )}

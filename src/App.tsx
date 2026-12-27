@@ -42,11 +42,11 @@ function AppShell() {
   }
 
   return (
-    <div className="min-h-dvh w-full max-w-[460px] sm:max-w-[680px] lg:max-w-[820px] mx-auto bg-cream dark:bg-night shadow-[0_0_50px_rgba(31,29,27,0.08)] dark:shadow-[0_0_60px_rgba(0,0,0,0.45)] flex flex-col relative overflow-x-hidden">
+    <div className="min-h-dvh w-full max-w-[460px] sm:max-w-[700px] lg:max-w-[880px] mx-auto bg-cream dark:bg-night shadow-[0_0_50px_rgba(29,27,24,0.08)] dark:shadow-[0_0_60px_rgba(0,0,0,0.45)] flex flex-col relative overflow-x-hidden">
       <Header activeTab={activeTab} />
       <ToastHost />
 
-      <main className="flex-1 safe-px pt-4 pb-28">
+      <main className="flex-1 safe-px pt-4 sm:pt-5 pb-28">
         {activeTab === 'inicio' && (
           <InicioPage onNavigateTab={setActiveTab} onNavigateCasa={navigateToCasa} />
         )}

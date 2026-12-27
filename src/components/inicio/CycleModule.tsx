@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import type { CyclePhaseId } from '../../types/nexo';
+import { getShortName } from '../../utils/names';
 import {
   calculateCycleStatus,
   computeCyclePatterns,
@@ -47,7 +48,7 @@ export function CycleModule() {
   const cycle = state.settings.cycle;
   const isOwner = state.activeUserId === cycle.ownerId;
   const cycleOwner = state.users[cycle.ownerId];
-  const partnerName = state.users[cycle.ownerId === 'A' ? 'B' : 'A'].name;
+  const partnerName = getShortName(state.users[cycle.ownerId === 'A' ? 'B' : 'A'].name);
 
   const [todayDate] = useState(() => new Date());
   const [todayISO] = useState(() => formatLocalISO(new Date()));
@@ -60,6 +61,7 @@ export function CycleModule() {
   const [calendarOpen, setCalendarOpen] = useState(true);
   const [patternsOpen, setPatternsOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [symptomsExpanded, setSymptomsExpanded] = useState(false);
   const [monthOffset, setMonthOffset] = useState(0); // 0..6 meses adelante
 
   // Modal de ajustes rápidos del ciclo
@@ -393,9 +395,9 @@ export function CycleModule() {
           {cycle.privacy.shareSymptoms ? (
             todayLog && todayLog.symptoms.length > 0 ? (
               <div id="partner-shared-symptoms" className="rounded-2xl bg-cream dark:bg-night-elevated p-3 space-y-2">
-                <p className="text-[11.5px] font-bold text-ink-soft dark:text-[#B6ACA2] flex items-center gap-1.5">
-                  <Eye className="w-3.5 h-3.5 text-sage" />
-                  {labels.partnerTodaySymptoms} ({cycleOwner.name})
+                <p className="text-[11.5px] font-bold text-ink-soft dark:text-night-muted flex items-center gap-1.5">
+                  <Eye className="w-3.5 h-3.5 text-sage dark:text-sage-light" />
+                  {labels.partnerTodaySymptoms} ({getShortName(cycleOwner.name)})
                 </p>
                 <div className="flex flex-wrap gap-1.5">
                   {todayLog.symptoms.map((sid) => {
@@ -458,44 +460,88 @@ export function CycleModule() {
           {/* Registro rápido de síntomas y nota (para la fecha seleccionada) */}
           <div className="rounded-2xl bg-cream/70 dark:bg-night-elevated/70 border border-line/70 dark:border-night-line p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
-              <p className="text-[12.5px] font-bold text-ink dark:text-[#F4EFEA]">
-                {labels.todayLog} · <span className="text-rose">{selectedDateISO === todayISO ? (isEn ? 'Today' : 'Hoy') : selectedDateISO}</span>
-              </p>
+              <span className="text-[12.5px] font-bold text-ink dark:text-night-ink">
+                {labels.todayLog} · <span className="text-rose dark:text-rose-light">{selectedDateISO === todayISO ? (isEn ? 'Today' : 'Hoy') : selectedDateISO}</span>
+              </span>
               <button
                 type="button"
                 onClick={() => toggleCyclePeriodDay(selectedDateISO)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-colors ${
+                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all active:scale-95 ${
                   selectedLog.isPeriodDay
-                    ? 'bg-rose text-white border-rose'
-                    : 'bg-white dark:bg-night-surface text-ink-soft border-line dark:border-night-line'
+                    ? 'bg-rose text-white border-rose shadow-xs'
+                    : 'bg-white dark:bg-night-surface text-ink-soft dark:text-night-muted border-line dark:border-night-line hover:border-rose/50'
                 }`}
               >
                 🩸 {labels.periodDay}
               </button>
             </div>
 
-            {/* 9 chips clicables de síntomas */}
-            <div className="flex flex-wrap gap-1.5">
-              {CYCLE_SYMPTOMS.map((sym) => {
-                const active = selectedLog.symptoms.includes(sym.id);
-                return (
-                  <button
-                    key={sym.id}
-                    id={`symptom-chip-${sym.id}`}
-                    type="button"
-                    onClick={() => toggleCycleSymptom(selectedDateISO, sym.id)}
-                    className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11.5px] font-semibold border transition-all active:scale-95 ${
-                      active
-                        ? 'bg-rose text-white border-rose shadow-xs'
-                        : 'bg-white dark:bg-night-surface text-ink dark:text-[#E7E0D8] border-line dark:border-night-line'
-                    }`}
-                  >
-                    <span>{sym.emoji}</span>
-                    <span>{sym.labels[locale]}</span>
-                  </button>
-                );
-              })}
-            </div>
+            {/* Chips clicables de síntomas con indicación clara de despliegue */}
+            {(() => {
+              const PREVIEW_COUNT = 6;
+              const visibleSymptoms = symptomsExpanded
+                ? CYCLE_SYMPTOMS
+                : CYCLE_SYMPTOMS.filter(
+                    (sym, idx) => idx < PREVIEW_COUNT || selectedLog.symptoms.includes(sym.id)
+                  );
+              const hiddenCount = CYCLE_SYMPTOMS.length - visibleSymptoms.length;
+              return (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-ink-soft dark:text-night-muted">
+                    <span>
+                      {isEn ? 'Tap symptoms' : 'Toca síntomas'}
+                      {selectedLog.symptoms.length > 0 && (
+                        <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-rose-soft dark:bg-rose/25 text-rose dark:text-rose-light font-bold tabular-nums">
+                          {selectedLog.symptoms.length} {isEn ? 'selected' : 'marcados'}
+                        </span>
+                      )}
+                    </span>
+                    {(hiddenCount > 0 || symptomsExpanded) && (
+                      <button
+                        id="cycle-symptoms-expand-btn"
+                        type="button"
+                        onClick={() => setSymptomsExpanded((v) => !v)}
+                        className="inline-flex items-center gap-0.5 text-terracotta dark:text-terracotta-light font-bold hover:underline"
+                      >
+                        {symptomsExpanded
+                          ? isEn
+                            ? 'Show less'
+                            : 'Ver menos'
+                          : isEn
+                          ? `+${hiddenCount} more`
+                          : `+${hiddenCount} síntomas`}
+                        {symptomsExpanded ? (
+                          <ChevronUp className="w-3 h-3" />
+                        ) : (
+                          <ChevronDown className="w-3 h-3" />
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {visibleSymptoms.map((sym) => {
+                      const active = selectedLog.symptoms.includes(sym.id);
+                      return (
+                        <button
+                          key={sym.id}
+                          id={`symptom-chip-${sym.id}`}
+                          type="button"
+                          onClick={() => toggleCycleSymptom(selectedDateISO, sym.id)}
+                          className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11.5px] font-semibold border transition-all active:scale-95 ${
+                            active
+                              ? 'bg-rose text-white border-rose shadow-xs'
+                              : 'bg-white dark:bg-night-surface text-ink dark:text-night-ink border-line dark:border-night-line hover:border-rose/45'
+                          }`}
+                        >
+                          <span>{sym.emoji}</span>
+                          <span>{sym.labels[locale]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              );
+            })()}
 
             {/* Nota breve del día */}
             <div className="flex gap-2">

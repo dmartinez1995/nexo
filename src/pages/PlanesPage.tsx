@@ -24,7 +24,9 @@ import type {
 import { buildGoogleCalendarUrl, downloadICSFile } from '../utils/calendar';
 import { checkDateCycleOverlap, predictNextCycles } from '../utils/cycle';
 import { formatFullDateEs, formatLocalISO, getCountdownDays } from '../utils/dates';
+import { getShortName } from '../utils/names';
 import { ConfettiBurst } from '../components/ui/ConfettiBurst';
+import { FilterPillBar } from '../components/ui/FilterPillBar';
 import { Modal } from '../components/ui/Modal';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 
@@ -248,7 +250,7 @@ export function PlanesPage() {
         emoji: bucketEmoji,
         ...extras,
       });
-      pushToast(t.common.save, { tone: 'success' });
+      pushToast(isEn ? 'Plan updated' : 'Plan actualizado', { emoji: '✨', tone: 'success' });
     } else {
       addBucketItem({
         title: bucketTitle,
@@ -476,76 +478,52 @@ export function PlanesPage() {
       ) : (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
-            <div className="flex p-1 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line flex-1">
-              <button
-                type="button"
-                onClick={() => setBucketStatus('pending')}
-                className={`flex-1 py-1.5 rounded-lg text-[12px] font-bold transition-colors ${
-                  bucketStatus === 'pending'
-                    ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink'
-                    : 'text-ink-soft dark:text-[#A89F95]'
-                }`}
-              >
-                {t.planes.pending} ({pendingBucketCount})
-              </button>
-              <button
-                type="button"
-                onClick={() => setBucketStatus('completed')}
-                className={`flex-1 py-1.5 rounded-lg text-[12px] font-bold transition-colors ${
-                  bucketStatus === 'completed'
-                    ? 'bg-sage text-white'
-                    : 'text-ink-soft dark:text-[#A89F95]'
-                }`}
-              >
-                {t.planes.completed} ({state.bucketList.length - pendingBucketCount})
-              </button>
+            <div className="flex-1 min-w-0">
+              <SegmentedControl<'pending' | 'completed'>
+                ariaLabel={t.planes.tabBucket}
+                compact
+                value={bucketStatus}
+                onChange={setBucketStatus}
+                options={[
+                  { id: 'pending', label: `${t.planes.pending} (${pendingBucketCount})` },
+                  {
+                    id: 'completed',
+                    label: `${t.planes.completed} (${state.bucketList.length - pendingBucketCount})`,
+                  },
+                ]}
+              />
             </div>
             <button
               id="bucket-add-btn"
               type="button"
               onClick={openNewBucket}
               aria-label={t.planes.newIdeaTitle}
-              className="h-10 w-10 rounded-xl bg-terracotta text-white flex items-center justify-center shadow-sm active:scale-95 transition-transform shrink-0"
+              className="h-10 w-10 rounded-xl bg-terracotta text-white flex items-center justify-center shadow-sm hover:brightness-95 active:scale-95 transition-all shrink-0"
             >
               <Plus className="w-5 h-5" />
             </button>
           </div>
 
-          <div className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5 -mx-4 px-4">
-            <button
-              type="button"
-              onClick={() => setBucketFilter('all')}
-              className={`shrink-0 px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors ${
-                bucketFilter === 'all'
-                  ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink border-transparent'
-                  : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
-              }`}
-            >
-              {t.common.all}
-            </button>
-            {BUCKET_KEYS.map((cat) => (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setBucketFilter(cat)}
-                className={`shrink-0 flex items-center gap-1 px-3 py-1.5 rounded-full text-[12px] font-semibold border transition-colors ${
-                  bucketFilter === cat
-                    ? 'bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink border-transparent'
-                    : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
-                }`}
-              >
-                <span>{BUCKET_EMOJIS[cat]}</span>
-                <span>{t.bucketCategories[cat]}</span>
-              </button>
-            ))}
-          </div>
+          <FilterPillBar<BucketCategory | 'all'>
+            ariaLabel={t.planes.tagLabel}
+            value={bucketFilter}
+            onChange={setBucketFilter}
+            options={[
+              { id: 'all', label: t.common.all },
+              ...BUCKET_KEYS.map((cat) => ({
+                id: cat,
+                label: t.bucketCategories[cat],
+                emoji: BUCKET_EMOJIS[cat],
+              })),
+            ]}
+          />
 
           {filteredBucket.length === 0 ? (
             <div className="rounded-3xl bg-white/70 dark:bg-night-surface/60 border border-dashed border-line dark:border-night-line p-7 text-center">
               <p className="text-[28px] mb-2 animate-nexo-float inline-block">
                 {bucketStatus === 'pending' ? '✨' : '📖'}
               </p>
-              <p className="text-[13.5px] font-semibold text-ink dark:text-[#F4EFEA]">
+              <p className="text-[13.5px] font-semibold text-ink dark:text-night-ink">
                 {bucketStatus === 'pending' ? t.planes.noPendingBucket : t.planes.noCompletedBucket}
               </p>
             </div>
@@ -558,7 +536,7 @@ export function PlanesPage() {
                 return (
                   <div
                     key={item.id}
-                    className="rounded-2xl bg-white dark:bg-night-surface border border-line dark:border-night-line p-3.5 flex items-start gap-3 animate-nexo-pop"
+                    className="rounded-2xl bg-white dark:bg-night-surface border border-line/85 dark:border-night-line hover:border-terracotta/35 p-3.5 flex items-start gap-3 transition-colors animate-nexo-pop"
                   >
                     <button
                       type="button"
@@ -583,8 +561,8 @@ export function PlanesPage() {
                         <p
                           className={`text-[13.5px] font-bold leading-snug ${
                             item.completed
-                              ? 'text-ink-soft dark:text-[#9C9288] line-through'
-                              : 'text-ink dark:text-[#F4EFEA]'
+                              ? 'text-ink-soft dark:text-night-muted line-through'
+                              : 'text-ink dark:text-night-ink'
                           }`}
                         >
                           {item.title}
@@ -592,11 +570,11 @@ export function PlanesPage() {
                       </div>
 
                       <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
-                        <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-[#B6ACA2]">
+                        <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-night-muted">
                           {t.bucketCategories[item.category]}
                         </span>
-                        <span className="text-[10.5px] text-ink-soft dark:text-[#9C9288]">
-                          {t.planes.byPrefix} {author.name}
+                        <span className="text-[10.5px] text-ink-soft dark:text-night-muted">
+                          {t.planes.byPrefix} {getShortName(author.name)}
                         </span>
                         {item.budget && (
                           <span className="text-[10.5px] font-semibold text-[#9E6B18] dark:text-[#F2C97D]">

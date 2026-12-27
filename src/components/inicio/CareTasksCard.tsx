@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Check, Clock, Plus, Trash2 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import { formatLocalISO } from '../../utils/dates';
+import { getShortName } from '../../utils/names';
 import { Modal } from '../ui/Modal';
 
 export function CareTasksCard() {
@@ -20,24 +21,30 @@ export function CareTasksCard() {
   if (!hasAny) return null;
 
   const isEn = locale === 'en';
+  const petShort = state.household.pets[0]?.name ? getShortName(state.household.pets[0].name) : '';
   const heading =
     state.household.hasPets && state.household.hasKids
       ? isEn
         ? 'Care reminders today'
         : 'Cuidados de hoy'
       : state.household.hasPets
-      ? `${state.household.pets[0]?.emoji ?? '🐾'} ${
-          state.household.pets[0]?.name
-            ? isEn
-              ? `${state.household.pets[0].name}'s care today`
-              : `Cuidado de ${state.household.pets[0].name}`
-            : isEn
-            ? 'Pet care today'
-            : 'Cuidado de mascota'
-        }`
+      ? petShort
+        ? isEn
+          ? `${petShort}'s care today`
+          : `Cuidado de ${petShort}`
+        : isEn
+        ? 'Pet care today'
+        : 'Cuidado de mascota'
       : isEn
       ? 'Kids care today'
       : 'Cuidado de los hijos';
+
+  const badgeEmoji =
+    state.household.hasPets && state.household.hasKids
+      ? '🏡'
+      : state.household.hasPets
+      ? state.household.pets[0]?.emoji ?? '🐾'
+      : '👶';
 
   const doneCount = state.careTasks.filter((c) => c.lastDoneDate === todayISO).length;
 
@@ -63,16 +70,21 @@ export function CareTasksCard() {
   return (
     <section
       id="care-tasks-card"
-      className="rounded-[26px] bg-gradient-to-br from-sky-soft/85 via-white to-sage-soft/55 dark:from-[#1B2430] dark:via-night-surface dark:to-night-surface border border-sky/20 dark:border-night-line p-4 shadow-xs space-y-3"
+      className="rounded-[26px] bg-white dark:bg-night-surface border border-line/85 dark:border-night-line p-4 sm:p-5 shadow-[0_2px_10px_rgba(29,27,24,0.035)] space-y-3"
     >
       <div className="flex items-center justify-between gap-2">
-        <div>
-          <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-1.5">
-            {heading}
-          </h3>
-          <p className="text-[11px] font-semibold text-ink-soft dark:text-[#A89F95] mt-0.5">
-            {doneCount}/{state.careTasks.length} {isEn ? 'done today' : 'hechos hoy'}
-          </p>
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="w-9 h-9 rounded-2xl bg-sky-soft dark:bg-sky/20 flex items-center justify-center text-[18px] shrink-0">
+            {badgeEmoji}
+          </span>
+          <div className="min-w-0">
+            <h3 className="text-[14.5px] font-bold text-ink dark:text-night-ink truncate">
+              {heading}
+            </h3>
+            <p className="text-[11px] font-semibold text-ink-soft dark:text-night-muted mt-0.5 tabular-nums">
+              {doneCount}/{state.careTasks.length} {isEn ? 'done today' : 'hechos hoy'}
+            </p>
+          </div>
         </div>
 
         <button
@@ -80,14 +92,14 @@ export function CareTasksCard() {
           type="button"
           onClick={() => setAddOpen(true)}
           aria-label={isEn ? 'Add reminder' : 'Agregar recordatorio'}
-          className="h-8 w-8 rounded-full bg-white dark:bg-night-elevated border border-line dark:border-night-line text-ink dark:text-[#F4EFEA] flex items-center justify-center shadow-xs active:scale-90 transition-transform"
+          className="h-8 w-8 rounded-full bg-cream dark:bg-night-elevated border border-line dark:border-night-line hover:border-terracotta/50 text-ink dark:text-night-ink flex items-center justify-center active:scale-90 transition-all shrink-0"
         >
           <Plus className="w-4 h-4" />
         </button>
       </div>
 
       {state.careTasks.length === 0 ? (
-        <p className="text-[12px] text-ink-soft text-center py-2">
+        <p className="text-[12px] text-ink-soft dark:text-night-muted text-center py-2">
           {isEn
             ? 'Add feeding, walks, or diaper reminders.'
             : 'Agrega recordatorios de comida, paseo, bolsas o pañales.'}
@@ -102,8 +114,8 @@ export function CareTasksCard() {
                 key={task.id}
                 className={`rounded-2xl px-3 py-2.5 flex items-center gap-2.5 border transition-all ${
                   done
-                    ? 'bg-sage-soft/75 dark:bg-sage/20 border-sage/30'
-                    : 'bg-white/90 dark:bg-night-elevated border-line/80 dark:border-night-line'
+                    ? 'bg-sage-soft/65 dark:bg-sage/18 border-sage/30'
+                    : 'bg-cream/65 dark:bg-night-elevated border-line/80 dark:border-night-line hover:border-line'
                 }`}
               >
                 <button
@@ -113,7 +125,7 @@ export function CareTasksCard() {
                   className={`w-7 h-7 rounded-full flex items-center justify-center border-2 shrink-0 transition-all active:scale-90 ${
                     done
                       ? 'bg-sage border-sage text-white'
-                      : 'border-line dark:border-night-line text-transparent hover:border-sage'
+                      : 'border-line dark:border-night-line bg-white dark:bg-night-surface text-transparent hover:border-sage'
                   }`}
                 >
                   <Check className="w-4 h-4" strokeWidth={3} />
@@ -126,20 +138,20 @@ export function CareTasksCard() {
                 >
                   <p
                     className={`text-[13px] font-bold leading-snug truncate ${
-                      done ? 'line-through text-ink-soft dark:text-[#A89F95]' : 'text-ink dark:text-[#F4EFEA]'
+                      done ? 'line-through text-ink-soft dark:text-night-muted' : 'text-ink dark:text-night-ink'
                     }`}
                   >
                     {task.emoji} {task.title}
                   </p>
-                  <div className="flex items-center gap-2 text-[10.5px] text-ink-soft dark:text-[#9C9288] mt-0.5">
+                  <div className="flex items-center gap-2 text-[10.5px] text-ink-soft dark:text-night-muted mt-0.5">
                     {task.timeLabel && (
-                      <span className="inline-flex items-center gap-0.5">
+                      <span className="inline-flex items-center gap-0.5 tabular-nums">
                         <Clock className="w-2.5 h-2.5" /> {task.timeLabel}
                       </span>
                     )}
                     {done && actor && (
-                      <span className="font-semibold text-sage dark:text-[#9FD0C1]">
-                        ✓ {actor.name}
+                      <span className="font-semibold text-sage dark:text-sage-light">
+                        ✓ {getShortName(actor.name)}
                       </span>
                     )}
                   </div>
@@ -149,7 +161,7 @@ export function CareTasksCard() {
                   type="button"
                   onClick={() => deleteCareTask(task.id)}
                   aria-label={t.common.delete}
-                  className="p-1 text-ink-soft/70 hover:text-rose shrink-0"
+                  className="p-1.5 rounded-lg text-ink-soft dark:text-night-muted hover:text-rose dark:hover:text-rose-light hover:bg-rose-soft/60 dark:hover:bg-rose/20 shrink-0 transition-colors"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
