@@ -1,0 +1,20 @@
+{
+  "name": "Nexo — Tu hogar en pareja",
+  "short_name": "Nexo",
+  "description": "App para parejas que conviven: lista de la compra visual, gastos compartidos, sincronización de ánimo y ciclo, planes y conexión.",
+  "lang": "es",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FAF8F5",
+  "theme_color": "#FAF8F5",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
