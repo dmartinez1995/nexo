@@ -29,14 +29,13 @@ function todayISO(): string {
 }
 
 export function FinancesView() {
-  const { state, addExpense, updateExpense, deleteExpense } = useNexo();
+  const { t, state, addExpense, updateExpense, deleteExpense } = useNexo();
 
   const currentMonth = getCurrentYearMonth();
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
   const [selectedCategory, setSelectedCategory] = useState<ExpenseCategory | 'all'>('all');
   const [settleConfirmOpen, setSettleConfirmOpen] = useState(false);
 
-  // Estado del modal añadir/editar gasto
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [title, setTitle] = useState('');
@@ -44,7 +43,7 @@ export function FinancesView() {
   const [category, setCategory] = useState<ExpenseCategory>('supermercado');
   const [paidBy, setPaidBy] = useState<UserId>(state.activeUserId);
   const [splitType, setSplitType] = useState<SplitType>('50_50');
-  const [date, setDate] = useState(todayISO());
+  const [date, setDate] = useState(() => todayISO());
   const [formError, setFormError] = useState('');
 
   const availableMonths = useMemo(() => {
@@ -102,11 +101,11 @@ export function FinancesView() {
     e.preventDefault();
     const parsedAmount = Number(amountInput.trim().replace(',', '.'));
     if (!title.trim()) {
-      setFormError('Escribe un concepto para el gasto.');
+      setFormError(t.casa.conceptPlaceholder);
       return;
     }
     if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) {
-      setFormError('Introduce un importe válido mayor que 0 €.');
+      setFormError('> 0 €');
       return;
     }
     const cleanAmount = Math.round(parsedAmount * 100) / 100;
@@ -148,7 +147,7 @@ export function FinancesView() {
   const handleSettle = () => {
     if (!balance.debtorId || !balance.creditorId || balance.amount < 0.01) return;
     addExpense({
-      title: `Liquidación de ${state.users[balance.debtorId].name} a ${state.users[balance.creditorId].name}`,
+      title: `${t.casa.settlementWord}: ${state.users[balance.debtorId].name} → ${state.users[balance.creditorId].name}`,
       amount: balance.amount,
       category: 'otros',
       paidBy: balance.debtorId,
@@ -162,12 +161,11 @@ export function FinancesView() {
 
   return (
     <div className="space-y-4">
-      {/* Tarjeta resumen superior */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-5 shadow-xs">
         <div className="flex items-start justify-between gap-3">
           <div>
             <p className="text-[11.5px] font-semibold uppercase tracking-wide text-ink-soft dark:text-[#9C9288]">
-              Balance actual
+              {t.casa.balanceTitle}
             </p>
             {balance.debtorId && balance.creditorId ? (
               <>
@@ -181,7 +179,7 @@ export function FinancesView() {
                   <span className="font-bold text-ink dark:text-[#F4EFEA]">
                     {state.users[balance.debtorId].name}
                   </span>
-                  <span>debe a</span>
+                  <span>{t.casa.owesWord}</span>
                   <span className="font-bold text-ink dark:text-[#F4EFEA]">
                     {state.users[balance.creditorId].name}
                   </span>
@@ -194,10 +192,10 @@ export function FinancesView() {
                   className="text-[24px] font-extrabold tracking-tight text-sage leading-tight mt-0.5 flex items-center gap-2"
                 >
                   <CheckCircle2 className="w-6 h-6" />
-                  Estáis en paz
+                  {t.casa.settledTitle}
                 </p>
                 <p className="text-[12.5px] text-ink-soft dark:text-[#A89F95] mt-1">
-                  Balance a 0,00 €. ¡Todo cuadrado!
+                  {t.casa.settledSub}
                 </p>
               </>
             )}
@@ -205,7 +203,7 @@ export function FinancesView() {
 
           <div className="text-right shrink-0">
             <p className="text-[11px] font-semibold uppercase tracking-wide text-ink-soft dark:text-[#9C9288]">
-              Total mes
+              {t.casa.monthTotal}
             </p>
             <p className="text-[17px] font-bold text-terracotta mt-0.5 tabular-nums">
               {formatEuro(monthlyTotal)}
@@ -224,7 +222,7 @@ export function FinancesView() {
             className="flex-1 h-11 rounded-2xl bg-terracotta text-white font-bold text-[13.5px] flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition-transform"
           >
             <Plus className="w-4 h-4" strokeWidth={2.5} />
-            Añadir gasto
+            {t.casa.addExpenseBtn}
           </button>
 
           {balance.amount >= 0.01 && (
@@ -235,31 +233,31 @@ export function FinancesView() {
               className="h-11 px-4 rounded-2xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-[#9FD0C1] font-bold text-[13px] flex items-center justify-center gap-1.5 active:scale-[0.98] transition-transform shrink-0"
             >
               <Handshake className="w-4 h-4" />
-              Saldar
+              {t.casa.settleBtn}
             </button>
           )}
         </div>
       </section>
 
-      {/* Filtros de mes y categoría */}
       <div className="space-y-2">
         <div className="flex items-center justify-between gap-2">
           <select
-            aria-label="Filtrar por mes"
+            aria-label="Mes"
             value={selectedMonth}
             onChange={(e) => setSelectedMonth(e.target.value)}
-            className="h-9 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] font-semibold text-ink dark:text-[#F4EFEA] focus:outline-none focus:ring-2 focus:ring-terracotta/30"
+            className="h-9 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12.5px] font-semibold text-ink dark:text-[#F4EFEA]"
           >
             {availableMonths.map((ym) => (
               <option key={ym} value={ym}>
                 {formatMonthLabel(ym)}
               </option>
             ))}
-            <option value="all">Todos los meses</option>
+            <option value="all">{t.casa.allMonths}</option>
           </select>
 
           <span className="text-[11.5px] font-medium text-ink-soft dark:text-[#9C9288]">
-            {filteredExpenses.length} {filteredExpenses.length === 1 ? 'movimiento' : 'movimientos'}
+            {filteredExpenses.length}{' '}
+            {filteredExpenses.length === 1 ? t.casa.movementOne : t.casa.movementMany}
           </span>
         </div>
 
@@ -273,7 +271,7 @@ export function FinancesView() {
                 : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
             }`}
           >
-            Todas
+            {t.common.all}
           </button>
           {ALL_CATEGORIES.map((cat) => {
             const meta = EXPENSE_CATEGORY_META[cat];
@@ -290,23 +288,22 @@ export function FinancesView() {
                 }`}
               >
                 <span>{meta.emoji}</span>
-                <span>{meta.label}</span>
+                <span>{t.expenseCategories[cat]}</span>
               </button>
             );
           })}
         </div>
       </div>
 
-      {/* Lista cronológica */}
       <section className="space-y-2.5">
         {filteredExpenses.length === 0 ? (
           <div className="rounded-3xl bg-white/70 dark:bg-night-surface/60 border border-dashed border-line dark:border-night-line p-7 text-center">
             <p className="text-[28px] leading-none mb-2">🧾</p>
             <p className="text-[13.5px] font-semibold text-ink dark:text-[#F4EFEA]">
-              No hay gastos en este filtro
+              {t.casa.noExpensesTitle}
             </p>
             <p className="text-[12px] text-ink-soft dark:text-[#9C9288] mt-1">
-              Añade un gasto compartido para calcular el balance automático.
+              {t.casa.noExpensesSub}
             </p>
           </div>
         ) : (
@@ -328,7 +325,7 @@ export function FinancesView() {
                       {exp.title}
                     </p>
                     <p className="text-[11px] text-sage dark:text-[#9FD0C1] font-medium">
-                      Liquidación · {formatShortDate(exp.date)}
+                      {t.casa.settlementWord} · {formatShortDate(exp.date)}
                     </p>
                   </div>
                   <div className="text-right shrink-0 flex items-center gap-2">
@@ -338,7 +335,7 @@ export function FinancesView() {
                     <button
                       type="button"
                       onClick={() => deleteExpense(exp.id)}
-                      aria-label="Eliminar liquidación"
+                      aria-label={t.common.delete}
                       className="p-1.5 rounded-lg text-ink-soft hover:text-rose hover:bg-white/60 dark:hover:bg-black/20"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -368,7 +365,7 @@ export function FinancesView() {
                       className="inline-flex items-center gap-1 font-semibold"
                       style={{ color: payer.accentColor }}
                     >
-                      Pagó {payer.name}
+                      {t.casa.paidByPrefix} {payer.name}
                     </span>
                     <span>·</span>
                     <span>
@@ -389,7 +386,7 @@ export function FinancesView() {
                     <button
                       type="button"
                       onClick={() => openEditModal(exp)}
-                      aria-label={`Editar ${exp.title}`}
+                      aria-label={`${t.common.edit} ${exp.title}`}
                       className="p-1 rounded-lg text-ink-soft hover:text-ink dark:hover:text-white hover:bg-cream-deep dark:hover:bg-night-elevated"
                     >
                       <Pencil className="w-3.5 h-3.5" />
@@ -397,7 +394,7 @@ export function FinancesView() {
                     <button
                       type="button"
                       onClick={() => deleteExpense(exp.id)}
-                      aria-label={`Borrar ${exp.title}`}
+                      aria-label={`${t.common.delete} ${exp.title}`}
                       className="p-1 rounded-lg text-ink-soft hover:text-rose hover:bg-rose-soft/60 dark:hover:bg-rose/20"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -410,12 +407,11 @@ export function FinancesView() {
         )}
       </section>
 
-      {/* Modal: Añadir / Editar gasto */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
-        title={editingExpense ? 'Editar gasto' : 'Nuevo gasto'}
-        subtitle="El balance se actualiza al instante"
+        title={editingExpense ? t.casa.editExpenseTitle : t.casa.newExpenseTitle}
+        subtitle={t.casa.expenseSub}
       >
         <form onSubmit={handleSubmit} className="space-y-4">
           {formError && (
@@ -426,22 +422,22 @@ export function FinancesView() {
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              Concepto
+              {t.casa.conceptLabel}
             </label>
             <input
               id="expense-title-input"
               type="text"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Ej: Compra semanal, cena, luz..."
-              className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA] focus:outline-none focus:ring-2 focus:ring-terracotta/30"
+              placeholder={t.casa.conceptPlaceholder}
+              className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-                Importe (€)
+                {t.casa.amountLabel}
               </label>
               <input
                 id="expense-amount-input"
@@ -450,25 +446,25 @@ export function FinancesView() {
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
                 placeholder="0,00"
-                className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[15px] font-bold text-ink dark:text-[#F4EFEA] tabular-nums focus:outline-none focus:ring-2 focus:ring-terracotta/30"
+                className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[15px] font-bold text-ink dark:text-[#F4EFEA] tabular-nums"
               />
             </div>
             <div>
               <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-                Fecha
+                {t.casa.dateLabel}
               </label>
               <input
                 type="date"
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
-                className="w-full h-11 px-3 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-[#F4EFEA] focus:outline-none focus:ring-2 focus:ring-terracotta/30"
+                className="w-full h-11 px-3 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-[#F4EFEA]"
               />
             </div>
           </div>
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              Categoría
+              {t.casa.categoryLabel}
             </label>
             <div className="grid grid-cols-3 gap-1.5">
               {ALL_CATEGORIES.map((cat) => {
@@ -485,7 +481,7 @@ export function FinancesView() {
                     }`}
                   >
                     <span className="text-[16px] leading-none">{meta.emoji}</span>
-                    <span className="truncate max-w-full">{meta.label}</span>
+                    <span className="truncate max-w-full">{t.expenseCategories[cat]}</span>
                   </button>
                 );
               })}
@@ -494,7 +490,7 @@ export function FinancesView() {
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              ¿Quién pagó?
+              {t.casa.whoPaidLabel}
             </label>
             <div className="grid grid-cols-2 gap-2">
               {(['A', 'B'] as UserId[]).map((uid) => {
@@ -522,25 +518,21 @@ export function FinancesView() {
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              Tipo de reparto
+              {t.casa.splitLabel}
             </label>
             <div className="space-y-1.5">
               {(
                 [
-                  {
-                    id: '50_50',
-                    label: '50 / 50 a partes iguales',
-                    sub: 'La mitad cada uno',
-                  },
+                  { id: '50_50', label: t.casa.splitEqual, sub: t.casa.splitEqualSub },
                   {
                     id: 'proportional',
-                    label: `Proporcional (${editingExpense && editingExpense.splitType === 'proportional' ? editingExpense.splitPercentA : pctA}% / ${100 - (editingExpense && editingExpense.splitType === 'proportional' ? editingExpense.splitPercentA : pctA)}%)`,
-                    sub: `${state.users.A.name} / ${state.users.B.name} según ajustes`,
+                    label: `${editingExpense && editingExpense.splitType === 'proportional' ? editingExpense.splitPercentA : pctA}% / ${100 - (editingExpense && editingExpense.splitType === 'proportional' ? editingExpense.splitPercentA : pctA)}%`,
+                    sub: `${state.users.A.name} / ${state.users.B.name} · ${t.casa.splitPropSub}`,
                   },
                   {
                     id: '100_other',
-                    label: `100% de ${state.users[paidBy === 'A' ? 'B' : 'A'].name}`,
-                    sub: `Lo pagó ${state.users[paidBy].name} para su pareja`,
+                    label: `100% ${state.users[paidBy === 'A' ? 'B' : 'A'].name}`,
+                    sub: t.casa.splitOtherSub,
                   },
                 ] as { id: SplitType; label: string; sub: string }[]
               ).map((opt) => (
@@ -566,17 +558,16 @@ export function FinancesView() {
             type="submit"
             className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px] shadow-sm active:scale-[0.99] transition-transform"
           >
-            {editingExpense ? 'Guardar cambios' : 'Guardar gasto'}
+            {editingExpense ? t.casa.saveChangesBtn : t.casa.saveExpenseBtn}
           </button>
         </form>
       </Modal>
 
-      {/* Modal: Confirmar saldar cuentas */}
       <Modal
         open={settleConfirmOpen}
         onClose={() => setSettleConfirmOpen(false)}
-        title="Saldar cuentas"
-        subtitle="Se registrará una liquidación y el balance quedará a 0,00 €"
+        title={t.casa.settleTitle}
+        subtitle={t.casa.settleSub}
       >
         {balance.debtorId && balance.creditorId && (
           <div className="space-y-4">
@@ -607,7 +598,7 @@ export function FinancesView() {
                 onClick={() => setSettleConfirmOpen(false)}
                 className="flex-1 h-11 rounded-2xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] font-semibold text-[13.5px]"
               >
-                Cancelar
+                {t.common.cancel}
               </button>
               <button
                 id="finance-confirm-settle-btn"
@@ -615,7 +606,7 @@ export function FinancesView() {
                 onClick={handleSettle}
                 className="flex-1 h-11 rounded-2xl bg-sage text-white font-bold text-[13.5px] shadow-sm"
               >
-                Confirmar liquidación
+                {t.casa.confirmSettleBtn}
               </button>
             </div>
           </div>

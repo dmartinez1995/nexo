@@ -1,21 +1,48 @@
-import { useState } from 'react';
-import { Gift, Plus, Shirt, Utensils, X, AlertCircle, Footprints } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import {
+  AlertCircle,
+  Footprints,
+  Gift,
+  MessageCircleHeart,
+  Plus,
+  Shirt,
+  Sparkles,
+  Utensils,
+  X,
+} from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
+import {
+  pickRandomUnanswered,
+  QUESTION_BANK,
+  QUESTION_CATEGORY_LABELS,
+  type BankQuestion,
+} from '../../data/questionBank';
 import type { UserId } from '../../types/nexo';
+import { QuestionFlowModal } from '../questions/QuestionFlowModal';
 
 export function FavoritesView() {
-  const { state, updateUserFavorites } = useNexo();
+  const { t, locale, state, updateUserFavorites } = useNexo();
   const [selectedUserId, setSelectedUserId] = useState<UserId>(state.activeUserId === 'A' ? 'B' : 'A');
   const [newGift, setNewGift] = useState('');
 
+  const [questionOpen, setQuestionOpen] = useState(false);
+  const [questionList, setQuestionList] = useState<BankQuestion[]>([]);
+
   const user = state.users[selectedUserId];
   const fav = user.favorites;
+  const answers = state.questionAnswers[selectedUserId] ?? [];
 
   const [editing, setEditing] = useState(false);
   const [clothingSize, setClothingSize] = useState(fav.clothingSize);
   const [shoeSize, setShoeSize] = useState(fav.shoeSize);
   const [deliveryOrder, setDeliveryOrder] = useState(fav.deliveryOrder);
   const [allergiesAndPrefs, setAllergiesAndPrefs] = useState(fav.allergiesAndPrefs);
+
+  const questionMap = useMemo(() => {
+    const map = new Map<string, BankQuestion>();
+    for (const q of QUESTION_BANK) map.set(q.id, q);
+    return map;
+  }, []);
 
   const switchProfile = (uid: UserId) => {
     setSelectedUserId(uid);
@@ -54,9 +81,14 @@ export function FavoritesView() {
     });
   };
 
+  const openAnswerRandom = () => {
+    const answered = new Set((state.questionAnswers[state.activeUserId] ?? []).map((a) => a.questionId));
+    setQuestionList(pickRandomUnanswered(answered, 1));
+    setQuestionOpen(true);
+  };
+
   return (
     <div className="space-y-4">
-      {/* Selector de perfil */}
       <div className="grid grid-cols-2 gap-2">
         {(['A', 'B'] as UserId[]).map((uid) => {
           const u = state.users[uid];
@@ -80,11 +112,10 @@ export function FavoritesView() {
         })}
       </div>
 
-      {/* Datos útiles */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3.5 shadow-xs">
         <div className="flex items-center justify-between">
           <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA]">
-            Ficha de {user.name}
+            {t.nosotros.profileCardTitle} {user.name}
           </h3>
           {!editing && (
             <button
@@ -98,7 +129,7 @@ export function FavoritesView() {
               }}
               className="text-[12px] font-bold text-terracotta px-2.5 py-1 rounded-full bg-terracotta-soft dark:bg-terracotta/20"
             >
-              Editar
+              {t.common.edit}
             </button>
           )}
         </div>
@@ -106,7 +137,9 @@ export function FavoritesView() {
         {editing ? (
           <form onSubmit={handleSaveProfile} className="space-y-3">
             <div>
-              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">Talla de ropa</label>
+              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+                {t.nosotros.clothing}
+              </label>
               <input
                 type="text"
                 value={clothingSize}
@@ -115,7 +148,9 @@ export function FavoritesView() {
               />
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">Talla de zapatillas</label>
+              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+                {t.nosotros.shoes}
+              </label>
               <input
                 type="text"
                 value={shoeSize}
@@ -124,7 +159,9 @@ export function FavoritesView() {
               />
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">Pedido habitual a domicilio</label>
+              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+                {t.nosotros.deliveryOrder}
+              </label>
               <textarea
                 rows={2}
                 value={deliveryOrder}
@@ -133,7 +170,9 @@ export function FavoritesView() {
               />
             </div>
             <div>
-              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">Alergias y preferencias</label>
+              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
+                {t.nosotros.allergiesPrefs}
+              </label>
               <textarea
                 rows={2}
                 value={allergiesAndPrefs}
@@ -147,13 +186,13 @@ export function FavoritesView() {
                 onClick={() => setEditing(false)}
                 className="flex-1 h-10 rounded-xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] font-semibold text-[13px]"
               >
-                Cancelar
+                {t.common.cancel}
               </button>
               <button
                 type="submit"
                 className="flex-1 h-10 rounded-xl bg-terracotta text-white font-bold text-[13px]"
               >
-                Guardar
+                {t.common.save}
               </button>
             </div>
           </form>
@@ -162,7 +201,7 @@ export function FavoritesView() {
             <div className="grid grid-cols-2 gap-2.5">
               <div className="rounded-2xl bg-cream dark:bg-night-elevated p-3">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-soft mb-1">
-                  <Shirt className="w-3.5 h-3.5" /> Ropa
+                  <Shirt className="w-3.5 h-3.5" /> {t.nosotros.clothing}
                 </div>
                 <p className="text-[12.5px] font-bold text-ink dark:text-[#F4EFEA] leading-snug">
                   {fav.clothingSize || '—'}
@@ -170,7 +209,7 @@ export function FavoritesView() {
               </div>
               <div className="rounded-2xl bg-cream dark:bg-night-elevated p-3">
                 <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-soft mb-1">
-                  <Footprints className="w-3.5 h-3.5" /> Zapatillas
+                  <Footprints className="w-3.5 h-3.5" /> {t.nosotros.shoes}
                 </div>
                 <p className="text-[12.5px] font-bold text-ink dark:text-[#F4EFEA] leading-snug">
                   {fav.shoeSize || '—'}
@@ -180,30 +219,87 @@ export function FavoritesView() {
 
             <div className="rounded-2xl bg-cream dark:bg-night-elevated p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-soft mb-1">
-                <Utensils className="w-3.5 h-3.5" /> Pedido habitual a domicilio
+                <Utensils className="w-3.5 h-3.5" /> {t.nosotros.deliveryOrder}
               </div>
               <p className="text-[13px] font-medium text-ink dark:text-[#F4EFEA] leading-relaxed">
-                {fav.deliveryOrder || 'Sin especificar'}
+                {fav.deliveryOrder || '—'}
               </p>
             </div>
 
             <div className="rounded-2xl bg-cream dark:bg-night-elevated p-3">
               <div className="flex items-center gap-1.5 text-[11px] font-semibold text-ink-soft mb-1">
-                <AlertCircle className="w-3.5 h-3.5" /> Alergias y preferencias
+                <AlertCircle className="w-3.5 h-3.5" /> {t.nosotros.allergiesPrefs}
               </div>
               <p className="text-[13px] font-medium text-ink dark:text-[#F4EFEA] leading-relaxed">
-                {fav.allergiesAndPrefs || 'Ninguna indicada'}
+                {fav.allergiesAndPrefs || '—'}
               </p>
             </div>
           </div>
         )}
       </section>
 
-      {/* Ideas de regalo mencionadas */}
+      {/* Base de respuestas e intereses (lista para consentir y futura Trivia) */}
+      <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3 shadow-xs">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
+              <MessageCircleHeart className="w-4 h-4 text-rose" />
+              {t.nosotros.answersSectionTitle}
+            </h3>
+            <p className="text-[11px] text-ink-soft dark:text-[#A89F95] mt-0.5 flex items-center gap-1">
+              <Sparkles className="w-3 h-3 text-sage" />
+              {t.nosotros.answersSectionSub}
+            </p>
+          </div>
+          <span className="px-2 py-0.5 rounded-full bg-rose-soft dark:bg-rose/20 text-rose text-[11px] font-bold shrink-0">
+            {answers.length}
+          </span>
+        </div>
+
+        {answers.length === 0 ? (
+          <p className="text-[12.5px] text-ink-soft text-center py-2">
+            {t.nosotros.noAnswersYet}
+          </p>
+        ) : (
+          <div className="space-y-2">
+            {answers.map((entry) => {
+              const q = questionMap.get(entry.questionId);
+              return (
+                <div
+                  key={entry.questionId}
+                  className="rounded-2xl bg-cream dark:bg-night-elevated p-3 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[10.5px] font-bold text-terracotta">
+                      {q?.emoji ?? '💬'} {QUESTION_CATEGORY_LABELS[entry.category][locale]}
+                    </span>
+                  </div>
+                  <p className="text-[11.5px] font-semibold text-ink-soft dark:text-[#B6ACA2] leading-snug">
+                    {q ? q.text[locale] : entry.questionId}
+                  </p>
+                  <p className="text-[13px] font-bold text-ink dark:text-[#F4EFEA] leading-snug">
+                    “{entry.answer}”
+                  </p>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        <button
+          type="button"
+          onClick={openAnswerRandom}
+          className="w-full h-10 rounded-xl bg-rose-soft dark:bg-rose/20 text-rose font-bold text-[12.5px] flex items-center justify-center gap-1.5"
+        >
+          <Plus className="w-4 h-4" />
+          {t.nosotros.answerNewQuestion} ({state.users[state.activeUserId].name})
+        </button>
+      </section>
+
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3 shadow-xs">
         <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
           <Gift className="w-4 h-4 text-amber" />
-          Ideas de regalo para {user.name}
+          {t.nosotros.giftIdeasTitle} {user.name}
         </h3>
 
         <form onSubmit={handleAddGift} className="flex gap-2">
@@ -211,12 +307,12 @@ export function FavoritesView() {
             type="text"
             value={newGift}
             onChange={(e) => setNewGift(e.target.value)}
-            placeholder="Apunta algo que haya mencionado..."
+            placeholder={t.nosotros.giftPlaceholder}
             className="flex-1 h-10 px-3.5 rounded-xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-[#F4EFEA]"
           />
           <button
             type="submit"
-            aria-label="Añadir idea de regalo"
+            aria-label={t.common.add}
             className="w-10 h-10 rounded-xl bg-terracotta text-white flex items-center justify-center shrink-0"
           >
             <Plus className="w-4 h-4" />
@@ -225,7 +321,7 @@ export function FavoritesView() {
 
         {fav.giftIdeas.length === 0 ? (
           <p className="text-[12.5px] text-ink-soft text-center py-2">
-            Todavía no hay ideas apuntadas.
+            {t.nosotros.noGiftsYet}
           </p>
         ) : (
           <ul className="space-y-2">
@@ -238,7 +334,7 @@ export function FavoritesView() {
                 <button
                   type="button"
                   onClick={() => handleRemoveGift(idx)}
-                  aria-label="Eliminar idea"
+                  aria-label={t.common.delete}
                   className="text-ink-soft hover:text-rose p-0.5 shrink-0"
                 >
                   <X className="w-3.5 h-3.5" />
@@ -248,6 +344,13 @@ export function FavoritesView() {
           </ul>
         )}
       </section>
+
+      <QuestionFlowModal
+        open={questionOpen}
+        onClose={() => setQuestionOpen(false)}
+        questions={questionList}
+        mode="single"
+      />
     </div>
   );
 }

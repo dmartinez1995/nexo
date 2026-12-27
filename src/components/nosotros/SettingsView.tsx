@@ -1,24 +1,39 @@
 import { useRef, useState } from 'react';
 import {
+  Bell,
+  Check,
+  Copy,
   Download,
   Droplets,
+  Globe2,
+  KeyRound,
+  LogOut,
   Moon,
   Percent,
+  RefreshCw,
   RotateCcw,
+  ShieldCheck,
   Sun,
   Upload,
   Users,
 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
+import { LOCALE_OPTIONS } from '../../i18n/translations';
 import type { UserId } from '../../types/nexo';
 import { Modal } from '../ui/Modal';
 
 export function SettingsView() {
   const {
+    t,
+    locale,
+    setLocale,
     state,
     updateUserName,
     updateSettings,
     updateCycle,
+    regenerateInviteCode,
+    updateAuthPreferences,
+    logout,
     exportBackup,
     importBackup,
     resetAllData,
@@ -29,11 +44,46 @@ export function SettingsView() {
   const [nameA, setNameA] = useState(state.users.A.name);
   const [nameB, setNameB] = useState(state.users.B.name);
   const [resetConfirmOpen, setResetConfirmOpen] = useState(false);
+  const [copied, setCopied] = useState(false);
+
+  const isAdmin = state.auth.adminUserId === state.activeUserId;
 
   const handleSaveNames = () => {
     if (nameA.trim()) updateUserName('A', nameA);
     if (nameB.trim()) updateUserName('B', nameB);
-    pushToast('Nombres guardados', { tone: 'success' });
+    pushToast(t.common.save, { tone: 'success' });
+  };
+
+  const handleCopyInvite = async () => {
+    const shareText = `Nexo (${state.auth.householdName}) · ${t.auth.inviteCodeLabel}: ${state.auth.inviteCode} — https://dmartinez1995.github.io/nexo/`;
+    try {
+      await navigator.clipboard.writeText(shareText);
+      setCopied(true);
+      pushToast(t.common.copied, { emoji: '📋', tone: 'success' });
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      pushToast(state.auth.inviteCode, { emoji: '🔑', tone: 'accent' });
+    }
+  };
+
+  const handleToggleBrowserNotif = async () => {
+    if (state.auth.browserNotificationsEnabled) {
+      updateAuthPreferences({ browserNotificationsEnabled: false });
+      return;
+    }
+    if (typeof Notification !== 'undefined' && Notification.requestPermission) {
+      const perm = await Notification.requestPermission().catch(() => 'denied');
+      if (perm === 'granted') {
+        updateAuthPreferences({ browserNotificationsEnabled: true });
+        pushToast(t.nosotros.remindersTitle, { emoji: '🔔', tone: 'success' });
+      } else {
+        updateAuthPreferences({ browserNotificationsEnabled: false });
+        pushToast(t.inicio.remindersLabel, { emoji: 'ℹ️', tone: 'neutral' });
+      }
+    } else {
+      updateAuthPreferences({ browserNotificationsEnabled: false });
+      pushToast(t.inicio.remindersLabel, { emoji: 'ℹ️', tone: 'neutral' });
+    }
   };
 
   const handleExport = () => {
@@ -45,7 +95,7 @@ export function SettingsView() {
     a.download = `nexo-copia-${new Date().toISOString().slice(0, 10)}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    pushToast('Copia JSON descargada', { emoji: '💾', tone: 'success' });
+    pushToast('JSON', { emoji: '💾', tone: 'success' });
   };
 
   const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -56,7 +106,7 @@ export function SettingsView() {
       try {
         importBackup(String(reader.result ?? ''));
       } catch (err) {
-        pushToast(err instanceof Error ? err.message : 'Error al importar el JSON', {
+        pushToast(err instanceof Error ? err.message : 'Error', {
           tone: 'neutral',
           emoji: '⚠️',
         });
@@ -71,6 +121,134 @@ export function SettingsView() {
 
   return (
     <div className="space-y-4">
+      {/* Idioma y región */}
+      <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3">
+        <div>
+          <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
+            <Globe2 className="w-4 h-4 text-terracotta" />
+            {t.nosotros.languageTitle}
+          </h3>
+          <p className="text-[11.5px] text-ink-soft dark:text-[#A89F95] mt-0.5">
+            {t.nosotros.languageSub}
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 gap-1.5">
+          {LOCALE_OPTIONS.map((opt) => {
+            const active = locale === opt.id;
+            return (
+              <button
+                key={opt.id}
+                id={`locale-btn-${opt.id}`}
+                type="button"
+                onClick={() => setLocale(opt.id)}
+                className={`h-11 px-3.5 rounded-2xl border flex items-center justify-between text-[13px] font-bold transition-colors ${
+                  active
+                    ? 'bg-terracotta-soft dark:bg-terracotta/25 border-terracotta text-terracotta'
+                    : 'bg-cream dark:bg-night-elevated border-line dark:border-night-line text-ink dark:text-[#F4EFEA]'
+                }`}
+              >
+                <span className="flex items-center gap-2">
+                  <span className="text-[16px]">{opt.flag}</span>
+                  <span>{opt.label}</span>
+                </span>
+                {active && <Check className="w-4 h-4" />}
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Sesión, Admin y código de invitación */}
+      <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3">
+        <div className="flex items-center justify-between">
+          <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
+            <KeyRound className="w-4 h-4 text-sage" />
+            {t.nosotros.accountSectionTitle}
+          </h3>
+          {isAdmin && (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-soft dark:bg-amber/20 text-[#9E6B18] dark:text-[#F2C97D] text-[10.5px] font-bold">
+              <ShieldCheck className="w-3 h-3" /> {t.auth.adminBadge}
+            </span>
+          )}
+        </div>
+
+        <div className="rounded-2xl bg-cream dark:bg-night-elevated p-3.5 space-y-2.5">
+          <p className="text-[11.5px] font-semibold text-ink-soft dark:text-[#B6ACA2]">
+            {t.nosotros.inviteCodeCardTitle}
+          </p>
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-mono text-[19px] font-extrabold tracking-widest text-ink dark:text-[#F4EFEA]">
+              {state.auth.inviteCode}
+            </span>
+            <button
+              type="button"
+              onClick={handleCopyInvite}
+              className="h-9 px-3 rounded-xl bg-sage text-white text-[12px] font-bold flex items-center gap-1.5"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? t.common.copied : t.nosotros.shareInviteBtn}
+            </button>
+          </div>
+          {isAdmin ? (
+            <button
+              type="button"
+              onClick={regenerateInviteCode}
+              className="text-[11.5px] font-semibold text-terracotta flex items-center gap-1 hover:underline"
+            >
+              <RefreshCw className="w-3 h-3" /> {t.nosotros.regenerateCodeBtn}
+            </button>
+          ) : (
+            <p className="text-[11px] text-ink-soft">{t.nosotros.inviteCodeHint}</p>
+          )}
+        </div>
+
+        <button
+          id="logout-btn"
+          type="button"
+          onClick={logout}
+          className="w-full h-10 rounded-xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] font-bold text-[13px] flex items-center justify-center gap-2"
+        >
+          <LogOut className="w-4 h-4" />
+          {t.nosotros.logoutBtn}
+        </button>
+      </section>
+
+      {/* Recordatorios de preguntas periódicas */}
+      <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-2.5">
+        <div className="flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <span className="w-10 h-10 rounded-2xl bg-amber-soft dark:bg-amber/20 text-[#9E6B18] dark:text-[#F2C97D] flex items-center justify-center shrink-0">
+              <Bell className="w-5 h-5" />
+            </span>
+            <div>
+              <p className="text-[14px] font-bold text-ink dark:text-[#F4EFEA]">
+                {t.nosotros.remindersTitle}
+              </p>
+              <p className="text-[11.5px] text-ink-soft dark:text-[#A89F95]">
+                {t.nosotros.remindersSub}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={state.auth.browserNotificationsEnabled}
+            onClick={handleToggleBrowserNotif}
+            className={`w-12 h-7 rounded-full transition-colors p-0.5 flex items-center shrink-0 ${
+              state.auth.browserNotificationsEnabled
+                ? 'bg-amber justify-end'
+                : 'bg-line dark:bg-night-line justify-start'
+            }`}
+          >
+            <span className="w-6 h-6 rounded-full bg-white shadow-sm block" />
+          </button>
+        </div>
+        <p className="text-[11px] text-ink-soft dark:text-[#9C9288]">
+          {t.nosotros.enableBrowserNotif}: c/{state.auth.questionFrequencyDays} {t.inicio.daysWord}
+        </p>
+      </section>
+
       {/* Apariencia */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 flex items-center justify-between gap-3">
         <div className="flex items-center gap-3">
@@ -78,9 +256,11 @@ export function SettingsView() {
             {state.settings.darkMode ? <Moon className="w-5 h-5" /> : <Sun className="w-5 h-5" />}
           </span>
           <div>
-            <p className="text-[14px] font-bold text-ink dark:text-[#F4EFEA]">Modo oscuro</p>
+            <p className="text-[14px] font-bold text-ink dark:text-[#F4EFEA]">
+              {t.nosotros.darkModeTitle}
+            </p>
             <p className="text-[11.5px] text-ink-soft dark:text-[#A89F95]">
-              {state.settings.darkMode ? 'Activado (carbón cálido)' : 'Desactivado (arena suave)'}
+              {state.settings.darkMode ? t.nosotros.darkModeOn : t.nosotros.darkModeOff}
             </p>
           </div>
         </div>
@@ -98,17 +278,17 @@ export function SettingsView() {
         </button>
       </section>
 
-      {/* Nombres de la pareja */}
+      {/* Nombres */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3">
         <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
           <Users className="w-4 h-4 text-sage" />
-          Nombres
+          {t.nosotros.namesTitle}
         </h3>
 
         <div className="grid grid-cols-2 gap-2.5">
           <div>
             <label className="block text-[11px] font-semibold text-ink-soft mb-1">
-              Usuario A ({state.users.A.roleLabel})
+              A ({t.roleA})
             </label>
             <input
               type="text"
@@ -119,7 +299,7 @@ export function SettingsView() {
           </div>
           <div>
             <label className="block text-[11px] font-semibold text-ink-soft mb-1">
-              Usuario B ({state.users.B.roleLabel})
+              B ({t.roleB})
             </label>
             <input
               type="text"
@@ -135,16 +315,16 @@ export function SettingsView() {
           onClick={handleSaveNames}
           className="w-full h-10 rounded-xl bg-ink dark:bg-[#F4EFEA] text-white dark:text-ink font-bold text-[13px]"
         >
-          Guardar nombres
+          {t.nosotros.saveNamesBtn}
         </button>
       </section>
 
-      {/* Reparto porcentual por defecto */}
+      {/* Reparto porcentual */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
             <Percent className="w-4 h-4 text-terracotta" />
-            Reparto proporcional
+            {t.nosotros.splitTitle}
           </h3>
           <span className="text-[12.5px] font-extrabold text-terracotta tabular-nums">
             {splitA}% / {splitB}%
@@ -158,7 +338,7 @@ export function SettingsView() {
           step={5}
           value={splitA}
           onChange={(e) => updateSettings({ defaultSplitPercentA: Number(e.target.value) })}
-          aria-label="Porcentaje de Usuario A"
+          aria-label={t.nosotros.splitTitle}
           className="w-full accent-terracotta"
         />
 
@@ -170,23 +350,21 @@ export function SettingsView() {
             {state.users.B.name}: <strong className="text-ink dark:text-[#F4EFEA]">{splitB}%</strong>
           </span>
         </div>
-        <p className="text-[11px] text-ink-soft dark:text-[#9C9288]">
-          Se aplica a los nuevos gastos con reparto proporcional sin alterar el histórico.
-        </p>
+        <p className="text-[11px] text-ink-soft dark:text-[#9C9288]">{t.nosotros.splitNote}</p>
       </section>
 
-      {/* Configuración del ciclo */}
+      {/* Ciclo */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
             <Droplets className="w-4 h-4 text-rose" />
-            Sincronización de ciclo
+            {t.nosotros.cycleSettingsTitle}
           </h3>
           <input
             type="checkbox"
             checked={state.settings.cycle.enabled}
             onChange={(e) => updateCycle({ enabled: e.target.checked })}
-            aria-label="Mostrar módulo de ciclo en Inicio"
+            aria-label={t.nosotros.cycleSettingsTitle}
             className="w-5 h-5 accent-rose"
           />
         </div>
@@ -195,7 +373,7 @@ export function SettingsView() {
           <div className="space-y-3 pt-1">
             <div>
               <label className="block text-[11px] font-semibold text-ink-soft mb-1">
-                Quién registra el ciclo
+                {t.nosotros.cycleOwnerLabel}
               </label>
               <div className="grid grid-cols-2 gap-2">
                 {(['A', 'B'] as UserId[]).map((uid) => (
@@ -218,7 +396,7 @@ export function SettingsView() {
             <div className="grid grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[11px] font-semibold text-ink-soft mb-1">
-                  Último periodo
+                  {t.nosotros.lastPeriodLabel}
                 </label>
                 <input
                   type="date"
@@ -229,7 +407,7 @@ export function SettingsView() {
               </div>
               <div>
                 <label className="block text-[11px] font-semibold text-ink-soft mb-1">
-                  Duración (días)
+                  {t.nosotros.cycleLengthLabel}
                 </label>
                 <input
                   type="number"
@@ -249,10 +427,10 @@ export function SettingsView() {
         )}
       </section>
 
-      {/* Datos y copia de seguridad */}
+      {/* Copia de seguridad */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-2.5">
         <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] mb-1">
-          Copia de seguridad local
+          {t.nosotros.backupTitle}
         </h3>
 
         <div className="grid grid-cols-2 gap-2.5">
@@ -262,7 +440,7 @@ export function SettingsView() {
             className="h-11 rounded-2xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-[#9FD0C1] font-bold text-[12.5px] flex items-center justify-center gap-1.5"
           >
             <Download className="w-4 h-4" />
-            Exportar JSON
+            {t.nosotros.exportJson}
           </button>
 
           <button
@@ -271,7 +449,7 @@ export function SettingsView() {
             className="h-11 rounded-2xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] font-bold text-[12.5px] flex items-center justify-center gap-1.5"
           >
             <Upload className="w-4 h-4" />
-            Importar JSON
+            {t.nosotros.importJson}
           </button>
           <input
             ref={fileInputRef}
@@ -288,19 +466,19 @@ export function SettingsView() {
           className="w-full h-11 rounded-2xl bg-rose-soft/70 dark:bg-rose/15 text-rose font-bold text-[12.5px] flex items-center justify-center gap-1.5"
         >
           <RotateCcw className="w-4 h-4" />
-          Resetear datos de prueba
+          {t.nosotros.resetDemo}
         </button>
 
         <p className="text-[11px] text-ink-soft dark:text-[#9C9288] text-center pt-1">
-          Los datos se guardan localmente en tu dispositivo (`localStorage`). Arquitectura lista para Supabase.
+          {t.nosotros.localStorageNote}
         </p>
       </section>
 
       <Modal
         open={resetConfirmOpen}
         onClose={() => setResetConfirmOpen(false)}
-        title="¿Resetear todos los datos?"
-        subtitle="Se restaurarán los datos iniciales de ejemplo de Nexo"
+        title={t.nosotros.resetConfirmTitle}
+        subtitle={t.nosotros.resetConfirmSub}
       >
         <div className="flex gap-2.5 pt-2">
           <button
@@ -308,7 +486,7 @@ export function SettingsView() {
             onClick={() => setResetConfirmOpen(false)}
             className="flex-1 h-11 rounded-2xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] font-semibold text-[13.5px]"
           >
-            Cancelar
+            {t.common.cancel}
           </button>
           <button
             type="button"
@@ -318,7 +496,7 @@ export function SettingsView() {
             }}
             className="flex-1 h-11 rounded-2xl bg-rose text-white font-bold text-[13.5px]"
           >
-            Sí, resetear
+            {t.nosotros.yesReset}
           </button>
         </div>
       </Modal>

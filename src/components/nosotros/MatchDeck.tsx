@@ -12,17 +12,18 @@ import { useNexo } from '../../context/useNexo';
 import type { MatchCategory, MatchIdea } from '../../types/nexo';
 import { Modal } from '../ui/Modal';
 
-const CATEGORY_META: Record<MatchCategory, { label: string; emoji: string }> = {
-  cenas: { label: 'Cenas', emoji: '🍽️' },
-  finde: { label: 'Finde', emoji: '🌤️' },
-  en_casa: { label: 'En casa', emoji: '🛋️' },
+const CATEGORY_EMOJI: Record<MatchCategory, string> = {
+  cenas: '🍽️',
+  finde: '🌤️',
+  en_casa: '🛋️',
 };
 
-const MATCH_KEYS = Object.keys(CATEGORY_META) as MatchCategory[];
-const MATCH_EMOJIS = ['🌮', '🍣', '🍕', '🍝', '🍷', '🎬', '🎲', '🍦', '🥞', '🏡', '🕯️', '🌿'];
+const MATCH_KEYS = Object.keys(CATEGORY_EMOJI) as MatchCategory[];
+const MATCH_EMOJIS = ['🫓', '🧀', '🌮', '🍣', '🍕', '🍝', '🍷', '🎬', '🎲', '🍦', '🥞', '🏡', '🕯️', '🌿', '🎤', '🧺'];
 
 export function MatchDeck() {
   const {
+    t,
     state,
     activeUser,
     partnerUser,
@@ -39,9 +40,8 @@ export function MatchDeck() {
   const [newTitle, setNewTitle] = useState('');
   const [newDesc, setNewDesc] = useState('');
   const [newCategory, setNewCategory] = useState<MatchCategory>('cenas');
-  const [newEmoji, setNewEmoji] = useState('🌮');
+  const [newEmoji, setNewEmoji] = useState('🫓');
 
-  // Estado para arrastre táctil/ratón tipo swipe
   const [dragX, setDragX] = useState(0);
   const [isDragging, setIsDragging] = useState(false);
   const startXRef = useRef<number | null>(null);
@@ -133,7 +133,6 @@ export function MatchDeck() {
 
   return (
     <div className="space-y-4">
-      {/* Cabecera de filtros */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
           <button
@@ -145,7 +144,7 @@ export function MatchDeck() {
                 : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
             }`}
           >
-            Todos
+            {t.common.all}
           </button>
           {MATCH_KEYS.map((cat) => (
             <button
@@ -158,8 +157,8 @@ export function MatchDeck() {
                   : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
               }`}
             >
-              <span>{CATEGORY_META[cat].emoji}</span>
-              <span>{CATEGORY_META[cat].label}</span>
+              <span>{CATEGORY_EMOJI[cat]}</span>
+              <span>{t.matchCategories[cat]}</span>
             </button>
           ))}
         </div>
@@ -168,24 +167,22 @@ export function MatchDeck() {
           id="match-add-btn"
           type="button"
           onClick={() => setAddModalOpen(true)}
-          aria-label="Añadir propuesta"
+          aria-label={t.nosotros.newProposalTitle}
           className="h-9 w-9 rounded-full bg-terracotta text-white flex items-center justify-center shrink-0 shadow-xs active:scale-95 transition-transform"
         >
           <Plus className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Nota contextual del usuario activo */}
       <p className="text-[12px] text-ink-soft dark:text-[#A89F95] text-center">
-        Votando como <strong className="text-ink dark:text-[#F4EFEA]">{activeUser.name}</strong> ·
-        cambia de vista arriba para probar el ¡Match! con {partnerUser.name}
+        {t.nosotros.votingAs}{' '}
+        <strong className="text-ink dark:text-[#F4EFEA]">{activeUser.name}</strong> ·{' '}
+        {t.nosotros.switchHint}
       </p>
 
-      {/* Mazo tipo Swipe */}
       {currentCard ? (
         <div className="space-y-4">
           <div className="relative h-[290px] flex items-center justify-center touch-pan-y">
-            {/* Tarjeta trasera decorativa */}
             {pendingCards[1] && (
               <div
                 aria-hidden="true"
@@ -193,7 +190,6 @@ export function MatchDeck() {
               />
             )}
 
-            {/* Tarjeta principal deslizable */}
             <div
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
@@ -205,22 +201,21 @@ export function MatchDeck() {
               }}
               className="relative w-full h-full rounded-[30px] bg-white dark:bg-night-surface border border-line dark:border-night-line shadow-md p-6 flex flex-col items-center justify-between text-center select-none cursor-grab active:cursor-grabbing"
             >
-              {/* Sellos de arrastre */}
               <span
                 style={{ opacity: likeOpacity }}
                 className="absolute top-5 left-5 px-3 py-1 rounded-xl border-2 border-sage text-sage font-extrabold text-[13px] tracking-wider -rotate-12 pointer-events-none"
               >
-                ME GUSTA
+                {t.nosotros.likeStamp}
               </span>
               <span
                 style={{ opacity: passOpacity }}
                 className="absolute top-5 right-5 px-3 py-1 rounded-xl border-2 border-ink-soft text-ink-soft font-extrabold text-[13px] tracking-wider rotate-12 pointer-events-none"
               >
-                PASO
+                {t.nosotros.passStamp}
               </span>
 
               <span className="px-3 py-1 rounded-full text-[11px] font-bold bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-[#C4B9AD]">
-                {CATEGORY_META[currentCard.category].emoji} {CATEGORY_META[currentCard.category].label}
+                {CATEGORY_EMOJI[currentCard.category]} {t.matchCategories[currentCard.category]}
               </span>
 
               <div className="space-y-3 my-auto">
@@ -237,18 +232,17 @@ export function MatchDeck() {
               </div>
 
               <span className="text-[11px] font-medium text-ink-soft/75 dark:text-[#9C9288]">
-                Quedan {pendingCards.length} por votar · Desliza o usa los botones
+                {t.nosotros.leftToVotePrefix} {pendingCards.length} {t.nosotros.leftToVoteSuffix}
               </span>
             </div>
           </div>
 
-          {/* Botones Paso / Me gusta */}
           <div className="flex items-center justify-center gap-6">
             <button
               id="match-pass-btn"
               type="button"
               onClick={() => handleVote(currentCard, 'pass')}
-              aria-label="Paso"
+              aria-label={t.nosotros.passStamp}
               className="w-16 h-16 rounded-full bg-white dark:bg-night-surface border border-line dark:border-night-line text-ink-soft dark:text-[#C4B9AD] shadow-sm flex items-center justify-center hover:text-ink active:scale-90 transition-all"
             >
               <X className="w-7 h-7" strokeWidth={2.5} />
@@ -258,7 +252,7 @@ export function MatchDeck() {
               id="match-like-btn"
               type="button"
               onClick={() => handleVote(currentCard, 'like')}
-              aria-label="Me gusta"
+              aria-label={t.nosotros.likeStamp}
               className="w-16 h-16 rounded-full bg-rose text-white shadow-md flex items-center justify-center active:scale-90 transition-all"
             >
               <Heart className="w-7 h-7 fill-current" />
@@ -269,10 +263,10 @@ export function MatchDeck() {
         <div className="rounded-[28px] bg-white dark:bg-night-surface border border-dashed border-line dark:border-night-line p-8 text-center space-y-3">
           <p className="text-[36px] leading-none">🎉</p>
           <p className="text-[15px] font-bold text-ink dark:text-[#F4EFEA]">
-            ¡Ya votaste todas estas ideas!
+            {t.nosotros.allVotedTitle}
           </p>
           <p className="text-[12.5px] text-ink-soft dark:text-[#A89F95]">
-            Añade propuestas nuevas o cambia a la vista de {partnerUser.name} para descubrir coincidencias.
+            {t.nosotros.allVotedSub} ({partnerUser.name})
           </p>
           <div className="flex items-center justify-center gap-2 pt-1">
             <button
@@ -280,24 +274,23 @@ export function MatchDeck() {
               onClick={handleResetMyVotes}
               className="px-4 py-2 rounded-2xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] text-[12.5px] font-bold flex items-center gap-1.5"
             >
-              <RotateCcw className="w-3.5 h-3.5" /> Repasar
+              <RotateCcw className="w-3.5 h-3.5" /> {t.nosotros.reviewBtn}
             </button>
             <button
               type="button"
               onClick={() => setAddModalOpen(true)}
               className="px-4 py-2 rounded-2xl bg-terracotta text-white text-[12.5px] font-bold flex items-center gap-1.5"
             >
-              <Plus className="w-3.5 h-3.5" /> Nueva idea
+              <Plus className="w-3.5 h-3.5" /> {t.nosotros.newIdeaBtn}
             </button>
           </div>
         </div>
       )}
 
-      {/* Matches conseguidos */}
       <section className="pt-2 space-y-2.5">
         <h3 className="text-[14px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2 px-0.5">
           <Sparkles className="w-4 h-4 text-rose" />
-          Vuestros Matches
+          {t.nosotros.matchesHeading}
           <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-soft dark:bg-rose/20 text-rose">
             {matchedCards.length}
           </span>
@@ -305,7 +298,7 @@ export function MatchDeck() {
 
         {matchedCards.length === 0 ? (
           <p className="text-[12.5px] text-ink-soft dark:text-[#9C9288] bg-white/60 dark:bg-night-surface/60 border border-line/70 dark:border-night-line rounded-2xl p-4 text-center">
-            Cuando ambos deis «Me gusta» al mismo plan, aparecerá aquí.
+            {t.nosotros.matchesEmpty}
           </p>
         ) : (
           <div className="space-y-2">
@@ -322,12 +315,12 @@ export function MatchDeck() {
                     {idea.title}
                   </p>
                   <p className="text-[11px] text-ink-soft dark:text-[#A89F95] truncate">
-                    {CATEGORY_META[idea.category].label} · Coincidencia mutua
+                    {t.matchCategories[idea.category]} · {t.nosotros.mutualMatchSub}
                   </p>
                 </div>
                 {idea.savedToBucket ? (
                   <span className="px-2.5 py-1 rounded-full bg-sage-soft dark:bg-sage/20 text-sage text-[10.5px] font-bold flex items-center gap-1 shrink-0">
-                    <Check className="w-3 h-3" /> En lista
+                    <Check className="w-3 h-3" /> {t.nosotros.savedInList}
                   </span>
                 ) : (
                   <button
@@ -335,7 +328,7 @@ export function MatchDeck() {
                     onClick={() => saveMatchToBucket(idea)}
                     className="px-2.5 py-1.5 rounded-xl bg-terracotta-soft dark:bg-terracotta/20 text-terracotta text-[11px] font-bold flex items-center gap-1 shrink-0"
                   >
-                    <BookmarkPlus className="w-3.5 h-3.5" /> Guardar
+                    <BookmarkPlus className="w-3.5 h-3.5" /> {t.nosotros.saveToBucketBtn}
                   </button>
                 )}
               </div>
@@ -344,12 +337,11 @@ export function MatchDeck() {
         )}
       </section>
 
-      {/* Modal: ¡Match! */}
       <Modal
         open={Boolean(matchedModalIdea)}
         onClose={() => setMatchedModalIdea(null)}
-        title="¡Match!"
-        subtitle={`A ${state.users.A.name} y a ${state.users.B.name} os apetece lo mismo`}
+        title={t.nosotros.matchModalTitle}
+        subtitle={t.nosotros.matchModalSub}
       >
         {matchedModalIdea && (
           <div className="text-center space-y-4 py-2">
@@ -377,7 +369,7 @@ export function MatchDeck() {
                 onClick={() => setMatchedModalIdea(null)}
                 className="flex-1 h-11 rounded-2xl bg-cream-deep dark:bg-night-elevated text-ink dark:text-[#F4EFEA] font-semibold text-[13.5px]"
               >
-                Seguir votando
+                {t.nosotros.keepVoting}
               </button>
               <button
                 type="button"
@@ -388,42 +380,41 @@ export function MatchDeck() {
                 className="flex-1 h-11 rounded-2xl bg-rose text-white font-bold text-[13.5px] flex items-center justify-center gap-1.5"
               >
                 <BookmarkPlus className="w-4 h-4" />
-                A Bucket List
+                Bucket List
               </button>
             </div>
           </div>
         )}
       </Modal>
 
-      {/* Modal: Añadir propuesta */}
       <Modal
         open={addModalOpen}
         onClose={() => setAddModalOpen(false)}
-        title="Nueva propuesta"
-        subtitle="Entrará en el mazo con tu «Me gusta»"
+        title={t.nosotros.newProposalTitle}
+        subtitle={t.nosotros.newProposalSub}
       >
         <form onSubmit={handleAddIdea} className="space-y-4">
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">Idea</label>
+            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+              {t.nosotros.proposalLabel}
+            </label>
             <input
               type="text"
               required
               value={newTitle}
               onChange={(e) => setNewTitle(e.target.value)}
-              placeholder="Ej: Noche de crepes salados"
               className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
             />
           </div>
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
-              Descripción breve (opcional)
+              {t.nosotros.descLabel}
             </label>
             <input
               type="text"
               value={newDesc}
               onChange={(e) => setNewDesc(e.target.value)}
-              placeholder="Por qué os va a encantar..."
               className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13.5px] text-ink dark:text-[#F4EFEA]"
             />
           </div>
@@ -440,8 +431,8 @@ export function MatchDeck() {
                     : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink dark:text-[#E7E0D8]'
                 }`}
               >
-                <span>{CATEGORY_META[cat].emoji}</span>
-                <span>{CATEGORY_META[cat].label}</span>
+                <span>{CATEGORY_EMOJI[cat]}</span>
+                <span>{t.matchCategories[cat]}</span>
               </button>
             ))}
           </div>
@@ -467,7 +458,7 @@ export function MatchDeck() {
             type="submit"
             className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px]"
           >
-            Añadir propuesta
+            {t.common.add}
           </button>
         </form>
       </Modal>

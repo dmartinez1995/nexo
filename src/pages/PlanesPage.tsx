@@ -1,6 +1,9 @@
 import { useMemo, useState } from 'react';
 import {
+  CalendarPlus,
   Check,
+  Download,
+  ExternalLink,
   Pencil,
   Plus,
   Repeat,
@@ -8,18 +11,15 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useNexo } from '../context/useNexo';
+import { formatCountdownText } from '../i18n/translations';
 import type {
   BucketCategory,
   BucketItem,
   ImportantDate,
   PlanesSubTab,
 } from '../types/nexo';
-import {
-  formatCountdownBadge,
-  formatFullDateEs,
-  formatLocalISO,
-  getCountdownDays,
-} from '../utils/dates';
+import { buildGoogleCalendarUrl, downloadICSFile } from '../utils/calendar';
+import { formatFullDateEs, formatLocalISO, getCountdownDays } from '../utils/dates';
 import { Modal } from '../components/ui/Modal';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
 
@@ -33,19 +33,21 @@ const DATE_TYPES: Record<ImportantDate['type'], { label: string; emoji: string }
 
 const DATE_EMOJIS = ['💛', '🎂', '✈️', '🌊', '🏔️', '🍷', '💍', '🎟️', '🏡', '🎉', '🎄', '📌'];
 
-const BUCKET_CATEGORIES: Record<BucketCategory, { label: string; emoji: string }> = {
-  restaurantes: { label: 'Restaurantes', emoji: '🍜' },
-  escapadas: { label: 'Escapadas', emoji: '🏔️' },
-  pelis_series: { label: 'Pelis y Series', emoji: '🎬' },
-  en_casa: { label: 'En casa', emoji: '🍕' },
-  aventura: { label: 'Aventura', emoji: '🌅' },
+const BUCKET_EMOJIS: Record<BucketCategory, string> = {
+  restaurantes: '🍜',
+  escapadas: '🏔️',
+  pelis_series: '🎬',
+  en_casa: '🍕',
+  aventura: '🌅',
 };
 
-const BUCKET_KEYS = Object.keys(BUCKET_CATEGORIES) as BucketCategory[];
+const BUCKET_KEYS = Object.keys(BUCKET_EMOJIS) as BucketCategory[];
 const DATE_TYPE_KEYS = Object.keys(DATE_TYPES) as ImportantDate['type'][];
 
 export function PlanesPage() {
   const {
+    t,
+    locale,
     state,
     addImportantDate,
     updateImportantDate,
@@ -68,6 +70,9 @@ export function PlanesPage() {
   const [dateRecurring, setDateRecurring] = useState(false);
   const [dateNote, setDateNote] = useState('');
 
+  // Modal de calendario (Google Calendar / Apple .ics)
+  const [calendarItem, setCalendarItem] = useState<ImportantDate | null>(null);
+
   // --- Bucket List ---
   const [bucketFilter, setBucketFilter] = useState<BucketCategory | 'all'>('all');
   const [bucketStatus, setBucketStatus] = useState<'pending' | 'completed'>('pending');
@@ -77,7 +82,6 @@ export function PlanesPage() {
   const [bucketCategory, setBucketCategory] = useState<BucketCategory>('restaurantes');
   const [bucketEmoji, setBucketEmoji] = useState('🍜');
 
-  // Modal recuerdo al completar
   const [completingItem, setCompletingItem] = useState<BucketItem | null>(null);
   const [memoryDate, setMemoryDate] = useState(() => formatLocalISO(new Date()));
   const [memoryNote, setMemoryNote] = useState('');
@@ -149,7 +153,7 @@ export function PlanesPage() {
     setEditingBucket(null);
     setBucketTitle('');
     setBucketCategory('restaurantes');
-    setBucketEmoji(BUCKET_CATEGORIES.restaurantes.emoji);
+    setBucketEmoji(BUCKET_EMOJIS.restaurantes);
     setBucketModalOpen(true);
   };
 
@@ -170,7 +174,7 @@ export function PlanesPage() {
         category: bucketCategory,
         emoji: bucketEmoji,
       });
-      pushToast('Idea actualizada', { tone: 'success' });
+      pushToast(t.common.save, { tone: 'success' });
     } else {
       addBucketItem({
         title: bucketTitle,
@@ -195,19 +199,19 @@ export function PlanesPage() {
       completedAt: memoryDate,
       memoryNote: memoryNote.trim(),
     });
-    pushToast('¡Un recuerdo más juntos!', { emoji: '✨', tone: 'success' });
+    pushToast(t.planes.completeTitle, { emoji: '✨', tone: 'success' });
     setCompletingItem(null);
   };
 
   return (
     <div className="space-y-4">
       <SegmentedControl<PlanesSubTab>
-        ariaLabel="Secciones de Planes"
+        ariaLabel={t.header.planes.title}
         value={subTab}
         onChange={setSubTab}
         options={[
-          { id: 'fechas', label: 'Fechas clave' },
-          { id: 'bucket', label: 'Bucket List', badge: pendingBucketCount },
+          { id: 'fechas', label: t.planes.tabFechas },
+          { id: 'bucket', label: t.planes.tabBucket, badge: pendingBucketCount },
         ]}
       />
 
@@ -220,18 +224,16 @@ export function PlanesPage() {
             className="w-full h-11 rounded-2xl bg-terracotta text-white font-bold text-[13.5px] flex items-center justify-center gap-1.5 shadow-sm active:scale-[0.98] transition-transform"
           >
             <Plus className="w-4 h-4" strokeWidth={2.5} />
-            Añadir fecha importante
+            {t.planes.addDateBtn}
           </button>
 
           {sortedDates.length === 0 ? (
             <div className="rounded-3xl bg-white/70 dark:bg-night-surface/60 border border-dashed border-line dark:border-night-line p-7 text-center">
               <p className="text-[28px] mb-2">📅</p>
               <p className="text-[13.5px] font-semibold text-ink dark:text-[#F4EFEA]">
-                Sin cuentas atrás todavía
+                {t.planes.noDatesTitle}
               </p>
-              <p className="text-[12px] text-ink-soft mt-1">
-                Guarda vuestro aniversario, cumpleaños o próximo viaje.
-              </p>
+              <p className="text-[12px] text-ink-soft mt-1">{t.planes.noDatesSub}</p>
             </div>
           ) : (
             <div className="space-y-2.5">
@@ -267,7 +269,7 @@ export function PlanesPage() {
                                 : 'bg-sage-soft dark:bg-sage/20 text-sage dark:text-[#9FD0C1]'
                             }`}
                           >
-                            {formatCountdownBadge(days)}
+                            {formatCountdownText(days, locale)}
                           </span>
                         </div>
 
@@ -275,7 +277,7 @@ export function PlanesPage() {
                           <span>{formatFullDateEs(item.date)}</span>
                           {item.recurringYearly && (
                             <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-sage dark:text-[#9FD0C1]">
-                              <Repeat className="w-3 h-3" /> Anual
+                              <Repeat className="w-3 h-3" /> {t.planes.yearly}
                             </span>
                           )}
                         </p>
@@ -288,21 +290,32 @@ export function PlanesPage() {
                       </div>
                     </div>
 
-                    <div className="flex items-center justify-end gap-1 mt-2 pt-2 border-t border-line/50 dark:border-night-line/60">
+                    <div className="flex items-center justify-between gap-2 mt-2.5 pt-2.5 border-t border-line/50 dark:border-night-line/60">
                       <button
                         type="button"
-                        onClick={() => openEditDate(item)}
-                        className="px-2.5 py-1 rounded-xl text-[11.5px] font-semibold text-ink-soft hover:text-ink dark:hover:text-white flex items-center gap-1"
+                        onClick={() => setCalendarItem(item)}
+                        className="px-3 py-1.5 rounded-xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-[#9FD0C1] text-[11.5px] font-bold flex items-center gap-1.5 active:scale-95 transition-transform"
                       >
-                        <Pencil className="w-3.5 h-3.5" /> Editar
+                        <CalendarPlus className="w-3.5 h-3.5" />
+                        {t.planes.addToCalendar}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => deleteImportantDate(item.id)}
-                        className="px-2.5 py-1 rounded-xl text-[11.5px] font-semibold text-ink-soft hover:text-rose flex items-center gap-1"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" /> Borrar
-                      </button>
+
+                      <div className="flex items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => openEditDate(item)}
+                          className="px-2.5 py-1 rounded-xl text-[11.5px] font-semibold text-ink-soft hover:text-ink dark:hover:text-white flex items-center gap-1"
+                        >
+                          <Pencil className="w-3.5 h-3.5" /> {t.common.edit}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteImportantDate(item.id)}
+                          className="px-2.5 py-1 rounded-xl text-[11.5px] font-semibold text-ink-soft hover:text-rose flex items-center gap-1"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" /> {t.common.delete}
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );
@@ -323,7 +336,7 @@ export function PlanesPage() {
                     : 'text-ink-soft dark:text-[#A89F95]'
                 }`}
               >
-                Pendientes ({pendingBucketCount})
+                {t.planes.pending} ({pendingBucketCount})
               </button>
               <button
                 type="button"
@@ -334,14 +347,14 @@ export function PlanesPage() {
                     : 'text-ink-soft dark:text-[#A89F95]'
                 }`}
               >
-                Hechos ({state.bucketList.length - pendingBucketCount})
+                {t.planes.completed} ({state.bucketList.length - pendingBucketCount})
               </button>
             </div>
             <button
               id="bucket-add-btn"
               type="button"
               onClick={openNewBucket}
-              aria-label="Nueva idea"
+              aria-label={t.planes.newIdeaTitle}
               className="h-10 w-10 rounded-xl bg-terracotta text-white flex items-center justify-center shadow-sm active:scale-95 transition-transform shrink-0"
             >
               <Plus className="w-5 h-5" />
@@ -358,7 +371,7 @@ export function PlanesPage() {
                   : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
               }`}
             >
-              Todas
+              {t.common.all}
             </button>
             {BUCKET_KEYS.map((cat) => (
               <button
@@ -371,8 +384,8 @@ export function PlanesPage() {
                     : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
                 }`}
               >
-                <span>{BUCKET_CATEGORIES[cat].emoji}</span>
-                <span>{BUCKET_CATEGORIES[cat].label}</span>
+                <span>{BUCKET_EMOJIS[cat]}</span>
+                <span>{t.bucketCategories[cat]}</span>
               </button>
             ))}
           </div>
@@ -381,15 +394,12 @@ export function PlanesPage() {
             <div className="rounded-3xl bg-white/70 dark:bg-night-surface/60 border border-dashed border-line dark:border-night-line p-7 text-center">
               <p className="text-[28px] mb-2">{bucketStatus === 'pending' ? '✨' : '📖'}</p>
               <p className="text-[13.5px] font-semibold text-ink dark:text-[#F4EFEA]">
-                {bucketStatus === 'pending'
-                  ? 'No hay ideas pendientes aquí'
-                  : 'Todavía no hay recuerdos completados'}
+                {bucketStatus === 'pending' ? t.planes.noPendingBucket : t.planes.noCompletedBucket}
               </p>
             </div>
           ) : (
             <div className="space-y-2.5">
               {filteredBucket.map((item) => {
-                const cat = BUCKET_CATEGORIES[item.category];
                 const author = state.users[item.createdBy];
                 return (
                   <div
@@ -403,7 +413,7 @@ export function PlanesPage() {
                           ? updateBucketItem(item.id, { completed: false })
                           : openCompleteModal(item)
                       }
-                      aria-label={item.completed ? 'Marcar como pendiente' : 'Marcar como hecho'}
+                      aria-label={item.completed ? 'Undo' : 'Complete'}
                       className={`mt-0.5 w-7 h-7 rounded-full border-2 flex items-center justify-center shrink-0 transition-colors ${
                         item.completed
                           ? 'bg-sage border-sage text-white'
@@ -429,10 +439,10 @@ export function PlanesPage() {
 
                       <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                         <span className="px-2 py-0.5 rounded-full text-[10.5px] font-semibold bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-[#B6ACA2]">
-                          {cat.label}
+                          {t.bucketCategories[item.category]}
                         </span>
                         <span className="text-[10.5px] text-ink-soft dark:text-[#9C9288]">
-                          Por {author.name}
+                          {t.planes.byPrefix} {author.name}
                         </span>
                         {item.completedAt && item.completed && (
                           <span className="text-[10.5px] font-semibold text-sage dark:text-[#9FD0C1]">
@@ -452,7 +462,7 @@ export function PlanesPage() {
                       <button
                         type="button"
                         onClick={() => openEditBucket(item)}
-                        aria-label="Editar idea"
+                        aria-label={t.common.edit}
                         className="p-1.5 rounded-lg text-ink-soft hover:text-ink dark:hover:text-white"
                       >
                         <Pencil className="w-3.5 h-3.5" />
@@ -460,7 +470,7 @@ export function PlanesPage() {
                       <button
                         type="button"
                         onClick={() => deleteBucketItem(item.id)}
-                        aria-label="Eliminar idea"
+                        aria-label={t.common.delete}
                         className="p-1.5 rounded-lg text-ink-soft hover:text-rose"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -474,28 +484,71 @@ export function PlanesPage() {
         </div>
       )}
 
+      {/* Modal: Agregar al calendario */}
+      <Modal
+        open={Boolean(calendarItem)}
+        onClose={() => setCalendarItem(null)}
+        title={t.planes.addToCalendar}
+        subtitle={calendarItem?.title}
+      >
+        {calendarItem && (
+          <div className="space-y-2.5">
+            <a
+              href={buildGoogleCalendarUrl(calendarItem)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={() => {
+                pushToast(t.planes.calendarAddedToast, { emoji: '📅', tone: 'success' });
+                setCalendarItem(null);
+              }}
+              className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px] flex items-center justify-center gap-2 shadow-sm"
+            >
+              <ExternalLink className="w-4 h-4" />
+              {t.planes.googleCalendar}
+            </a>
+
+            <button
+              type="button"
+              onClick={() => {
+                downloadICSFile(calendarItem);
+                pushToast(t.planes.calendarAddedToast, { emoji: '📲', tone: 'success' });
+                setCalendarItem(null);
+              }}
+              className="w-full h-12 rounded-2xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-[#9FD0C1] font-bold text-[14px] flex items-center justify-center gap-2"
+            >
+              <Download className="w-4 h-4" />
+              {t.planes.appleIcsCalendar}
+            </button>
+          </div>
+        )}
+      </Modal>
+
       {/* Modal: Fecha clave */}
       <Modal
         open={dateModalOpen}
         onClose={() => setDateModalOpen(false)}
-        title={editingDate ? 'Editar fecha' : 'Nueva fecha clave'}
+        title={editingDate ? t.planes.editDateTitle : t.planes.newDateTitle}
       >
         <form onSubmit={handleSaveDate} className="space-y-4">
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">Título</label>
+            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+              {t.planes.titleLabel}
+            </label>
             <input
               type="text"
               required
               value={dateTitle}
               onChange={(e) => setDateTitle(e.target.value)}
-              placeholder="Ej: Aniversario, viaje a Lisboa..."
+              placeholder="Ej: Aniversario, viaje..."
               className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
             />
           </div>
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">Fecha</label>
+              <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+                {t.casa.dateLabel}
+              </label>
               <input
                 type="date"
                 required
@@ -505,7 +558,9 @@ export function PlanesPage() {
               />
             </div>
             <div>
-              <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">Tipo</label>
+              <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+                {t.planes.typeLabel}
+              </label>
               <select
                 value={dateType}
                 onChange={(e) => {
@@ -524,30 +579,29 @@ export function PlanesPage() {
             </div>
           </div>
 
-          <div>
-            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">Icono</label>
-            <div className="grid grid-cols-6 gap-1.5">
-              {DATE_EMOJIS.map((em) => (
-                <button
-                  key={em}
-                  type="button"
-                  onClick={() => setDateEmoji(em)}
-                  className={`h-10 rounded-xl text-[20px] border ${
-                    dateEmoji === em
-                      ? 'bg-terracotta-soft border-terracotta'
-                      : 'bg-white dark:bg-night-elevated border-line dark:border-night-line'
-                  }`}
-                >
-                  {em}
-                </button>
-              ))}
-            </div>
+          <div className="grid grid-cols-6 gap-1.5">
+            {DATE_EMOJIS.map((em) => (
+              <button
+                key={em}
+                type="button"
+                onClick={() => setDateEmoji(em)}
+                className={`h-10 rounded-xl text-[20px] border ${
+                  dateEmoji === em
+                    ? 'bg-terracotta-soft border-terracotta'
+                    : 'bg-white dark:bg-night-elevated border-line dark:border-night-line'
+                }`}
+              >
+                {em}
+              </button>
+            ))}
           </div>
 
           <label className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line cursor-pointer">
             <div>
-              <p className="text-[13px] font-bold text-ink dark:text-[#F4EFEA]">Repetir cada año</p>
-              <p className="text-[11px] text-ink-soft">Ideal para aniversarios y cumpleaños</p>
+              <p className="text-[13px] font-bold text-ink dark:text-[#F4EFEA]">
+                {t.planes.repeatYearlyTitle}
+              </p>
+              <p className="text-[11px] text-ink-soft">{t.planes.repeatYearlySub}</p>
             </div>
             <input
               type="checkbox"
@@ -558,12 +612,13 @@ export function PlanesPage() {
           </label>
 
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">Nota (opcional)</label>
+            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+              {t.inicio.noteLabel}
+            </label>
             <input
               type="text"
               value={dateNote}
               onChange={(e) => setDateNote(e.target.value)}
-              placeholder="Ej: Reservar mesa con antelación"
               className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13.5px] text-ink dark:text-[#F4EFEA]"
             />
           </div>
@@ -572,32 +627,35 @@ export function PlanesPage() {
             type="submit"
             className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px]"
           >
-            {editingDate ? 'Guardar cambios' : 'Guardar fecha'}
+            {t.common.save}
           </button>
         </form>
       </Modal>
 
-      {/* Modal: Idea de Bucket List */}
+      {/* Modal: Idea Bucket List */}
       <Modal
         open={bucketModalOpen}
         onClose={() => setBucketModalOpen(false)}
-        title={editingBucket ? 'Editar idea' : 'Nueva idea de plan'}
+        title={editingBucket ? t.planes.editIdeaTitle : t.planes.newIdeaTitle}
       >
         <form onSubmit={handleSaveBucket} className="space-y-4">
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">Plan o deseo</label>
+            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+              {t.planes.ideaLabel}
+            </label>
             <input
               type="text"
               required
               value={bucketTitle}
               onChange={(e) => setBucketTitle(e.target.value)}
-              placeholder="Ej: Ver auroras boreales, probar brunch nuevo..."
               className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
             />
           </div>
 
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">Etiqueta</label>
+            <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
+              {t.planes.tagLabel}
+            </label>
             <div className="grid grid-cols-2 gap-1.5">
               {BUCKET_KEYS.map((cat) => (
                 <button
@@ -605,7 +663,7 @@ export function PlanesPage() {
                   type="button"
                   onClick={() => {
                     setBucketCategory(cat);
-                    setBucketEmoji(BUCKET_CATEGORIES[cat].emoji);
+                    setBucketEmoji(BUCKET_EMOJIS[cat]);
                   }}
                   className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-[12.5px] font-medium ${
                     bucketCategory === cat
@@ -613,8 +671,8 @@ export function PlanesPage() {
                       : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink dark:text-[#E7E0D8]'
                   }`}
                 >
-                  <span>{BUCKET_CATEGORIES[cat].emoji}</span>
-                  <span>{BUCKET_CATEGORIES[cat].label}</span>
+                  <span>{BUCKET_EMOJIS[cat]}</span>
+                  <span>{t.bucketCategories[cat]}</span>
                 </button>
               ))}
             </div>
@@ -624,22 +682,22 @@ export function PlanesPage() {
             type="submit"
             className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px]"
           >
-            {editingBucket ? 'Guardar cambios' : 'Añadir a Bucket List'}
+            {editingBucket ? t.common.save : t.planes.addToBucketBtn}
           </button>
         </form>
       </Modal>
 
-      {/* Modal: Guardar recuerdo al completar */}
+      {/* Modal: Guardar recuerdo */}
       <Modal
         open={Boolean(completingItem)}
         onClose={() => setCompletingItem(null)}
-        title="¡Plan completado!"
+        title={t.planes.completeTitle}
         subtitle={completingItem?.title}
       >
         <form onSubmit={handleCompleteBucket} className="space-y-4">
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
-              ¿Cuándo lo hicisteis?
+              {t.planes.whenDidYou}
             </label>
             <input
               type="date"
@@ -652,13 +710,13 @@ export function PlanesPage() {
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft mb-1.5">
-              Nota o recuerdo (opcional)
+              {t.planes.memoryLabel}
             </label>
             <textarea
               rows={3}
               value={memoryNote}
               onChange={(e) => setMemoryNote(e.target.value)}
-              placeholder="Qué es lo que más os gustó..."
+              placeholder={t.planes.memoryPlaceholder}
               className="w-full p-3 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13.5px] text-ink dark:text-[#F4EFEA] resize-none"
             />
           </div>
@@ -667,7 +725,7 @@ export function PlanesPage() {
             type="submit"
             className="w-full h-12 rounded-2xl bg-sage text-white font-bold text-[14px]"
           >
-            Guardar recuerdo
+            {t.planes.saveMemoryBtn}
           </button>
         </form>
       </Modal>

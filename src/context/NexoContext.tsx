@@ -6,19 +6,26 @@ import {
   useState,
   type ReactNode,
 } from 'react';
+import { getT } from '../i18n/translations';
 import { storage } from '../services/storage';
-import { NexoContext, type NexoContextValue } from './useNexo';
+import { generateInviteCode, hashPassword, normalizeIdentifier, validatePassword } from '../utils/auth';
+import { formatLocalISO } from '../utils/dates';
+import { NexoContext, type AuthResult, type NexoContextValue } from './useNexo';
 import type {
+  AccountRecord,
   AppSettings,
+  AuthState,
   BucketCategory,
   BucketItem,
   CycleConfig,
   Expense,
   ImportantDate,
+  Locale,
   MatchCategory,
   MatchIdea,
   MoodId,
   NexoState,
+  QuestionCategory,
   ShoppingCategory,
   ShoppingItem,
   ToastMessage,
@@ -32,6 +39,17 @@ function createId(prefix: string): string {
 
 type Action =
   | { type: 'SET_ACTIVE_USER'; userId: UserId }
+  | { type: 'SET_AUTH'; patch: Partial<AuthState> }
+  | { type: 'UPSERT_ACCOUNT'; account: AccountRecord; userName: string; onboardingDone?: boolean }
+  | { type: 'SET_ONBOARDING_DONE'; userId: UserId }
+  | {
+      type: 'SAVE_QA';
+      userId: UserId;
+      questionId: string;
+      category: QuestionCategory;
+      answer: string;
+    }
+  | { type: 'MARK_QA_PROMPT_SEEN'; userId: UserId; dateISO: string }
   | { type: 'SET_MOOD'; userId: UserId; moodId: MoodId; note: string }
   | { type: 'TOGGLE_SHOPPING_ITEM'; id: string; userId: UserId }
   | { type: 'ADD_SHOPPING_ITEM'; item: ShoppingItem }
@@ -60,6 +78,88 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
   switch (action.type) {
     case 'SET_ACTIVE_USER':
       return { ...state, activeUserId: action.userId };
+
+    case 'SET_AUTH':
+      return { ...state, auth: { ...state.auth, ...action.patch } };
+
+    case 'UPSERT_ACCOUNT': {
+      const { account, userName, onboardingDone } = action;
+      const existingIdx = state.auth.accounts.findIndex(
+        (a) => a.userId === account.userId || a.identifier === account.identifier
+      );
+      const nextAccounts =
+        existingIdx >= 0
+          ? state.auth.accounts.map((a, idx) => (idx === existingIdx ? account : a))
+          : [...state.auth.accounts, account];
+      const cleanName = userName.trim() || state.users[account.userId].name;
+      return {
+        ...state,
+        activeUserId: account.userId,
+        auth: {
+          ...state.auth,
+          isAuthenticated: true,
+          adminUserId: account.isAdmin ? account.userId : state.auth.adminUserId,
+          accounts: nextAccounts,
+        },
+        users: {
+          ...state.users,
+          [account.userId]: {
+            ...state.users[account.userId],
+            name: cleanName,
+            initial: cleanName.charAt(0).toUpperCase(),
+            email: account.email ?? state.users[account.userId].email,
+            phone: account.phone ?? state.users[account.userId].phone,
+            isAdmin: account.isAdmin,
+            onboardingDone: onboardingDone ?? false,
+          },
+        },
+      };
+    }
+
+    case 'SET_ONBOARDING_DONE':
+      return {
+        ...state,
+        users: {
+          ...state.users,
+          [action.userId]: {
+            ...state.users[action.userId],
+            onboardingDone: true,
+          },
+        },
+      };
+
+    case 'SAVE_QA': {
+      const current = state.questionAnswers[action.userId] ?? [];
+      const entry = {
+        questionId: action.questionId,
+        category: action.category,
+        answer: action.answer.trim(),
+        updatedAt: new Date().toISOString(),
+      };
+      const exists = current.some((q) => q.questionId === action.questionId);
+      const nextList = exists
+        ? current.map((q) => (q.questionId === action.questionId ? entry : q))
+        : [entry, ...current];
+      return {
+        ...state,
+        questionAnswers: {
+          ...state.questionAnswers,
+          [action.userId]: nextList,
+        },
+      };
+    }
+
+    case 'MARK_QA_PROMPT_SEEN':
+      return {
+        ...state,
+        auth: {
+          ...state.auth,
+          lastQuestionPromptByUser: {
+            ...state.auth.lastQuestionPromptByUser,
+            [action.userId]: action.dateISO,
+          },
+        },
+      };
 
     case 'SET_MOOD':
       return {
@@ -90,10 +190,7 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       };
 
     case 'ADD_SHOPPING_ITEM':
-      return {
-        ...state,
-        shopping: [action.item, ...state.shopping],
-      };
+      return { ...state, shopping: [action.item, ...state.shopping] };
 
     case 'UPDATE_SHOPPING_ITEM':
       return {
@@ -106,16 +203,10 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       };
 
     case 'DELETE_SHOPPING_ITEM':
-      return {
-        ...state,
-        shopping: state.shopping.filter((item) => item.id !== action.id),
-      };
+      return { ...state, shopping: state.shopping.filter((item) => item.id !== action.id) };
 
     case 'ADD_EXPENSE':
-      return {
-        ...state,
-        expenses: [action.expense, ...state.expenses],
-      };
+      return { ...state, expenses: [action.expense, ...state.expenses] };
 
     case 'UPDATE_EXPENSE':
       return {
@@ -126,16 +217,10 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       };
 
     case 'DELETE_EXPENSE':
-      return {
-        ...state,
-        expenses: state.expenses.filter((exp) => exp.id !== action.id),
-      };
+      return { ...state, expenses: state.expenses.filter((exp) => exp.id !== action.id) };
 
     case 'ADD_DATE':
-      return {
-        ...state,
-        importantDates: [...state.importantDates, action.item],
-      };
+      return { ...state, importantDates: [...state.importantDates, action.item] };
 
     case 'UPDATE_DATE':
       return {
@@ -146,16 +231,10 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       };
 
     case 'DELETE_DATE':
-      return {
-        ...state,
-        importantDates: state.importantDates.filter((d) => d.id !== action.id),
-      };
+      return { ...state, importantDates: state.importantDates.filter((d) => d.id !== action.id) };
 
     case 'ADD_BUCKET':
-      return {
-        ...state,
-        bucketList: [action.item, ...state.bucketList],
-      };
+      return { ...state, bucketList: [action.item, ...state.bucketList] };
 
     case 'UPDATE_BUCKET':
       return {
@@ -166,10 +245,7 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       };
 
     case 'DELETE_BUCKET':
-      return {
-        ...state,
-        bucketList: state.bucketList.filter((b) => b.id !== action.id),
-      };
+      return { ...state, bucketList: state.bucketList.filter((b) => b.id !== action.id) };
 
     case 'VOTE_MATCH':
       return {
@@ -206,10 +282,7 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       };
 
     case 'ADD_MATCH_IDEA':
-      return {
-        ...state,
-        matchIdeas: [action.item, ...state.matchIdeas],
-      };
+      return { ...state, matchIdeas: [action.item, ...state.matchIdeas] };
 
     case 'UPDATE_USER_NAME': {
       const clean = action.name.trim();
@@ -243,23 +316,14 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       };
 
     case 'UPDATE_SETTINGS':
-      return {
-        ...state,
-        settings: {
-          ...state.settings,
-          ...action.patch,
-        },
-      };
+      return { ...state, settings: { ...state.settings, ...action.patch } };
 
     case 'UPDATE_CYCLE':
       return {
         ...state,
         settings: {
           ...state.settings,
-          cycle: {
-            ...state.settings.cycle,
-            ...action.patch,
-          },
+          cycle: { ...state.settings.cycle, ...action.patch },
         },
       };
 
@@ -275,12 +339,13 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   const [state, dispatch] = useReducer(nexoReducer, undefined, () => storage.load());
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
-  // Persistir automáticamente cada cambio en localStorage
+  const locale = state.settings.locale;
+  const t = useMemo(() => getT(locale), [locale]);
+
   useEffect(() => {
     storage.save(state);
   }, [state]);
 
-  // Aplicar modo oscuro a <html>
   useEffect(() => {
     const root = document.documentElement;
     if (state.settings.darkMode) {
@@ -290,8 +355,12 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     }
   }, [state.settings.darkMode]);
 
+  useEffect(() => {
+    document.documentElement.lang = locale === 'en' ? 'en' : 'es';
+  }, [locale]);
+
   const dismissToast = useCallback((id: string) => {
-    setToasts((prev) => prev.filter((t) => t.id !== id));
+    setToasts((prev) => prev.filter((item) => item.id !== id));
   }, []);
 
   const pushToast = useCallback(
@@ -300,7 +369,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       const next: ToastMessage = { id, text, emoji: opts?.emoji, tone: opts?.tone ?? 'neutral' };
       setToasts((prev) => [...prev.slice(-2), next]);
       window.setTimeout(() => {
-        setToasts((prev) => prev.filter((t) => t.id !== id));
+        setToasts((prev) => prev.filter((item) => item.id !== id));
       }, 2800);
     },
     []
@@ -310,25 +379,178 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     (userId: UserId) => {
       dispatch({ type: 'SET_ACTIVE_USER', userId });
       const user = state.users[userId];
-      pushToast(`Vista cambiada a ${user.name} (${user.roleLabel})`, {
+      const role = userId === 'A' ? t.roleA : t.roleB;
+      pushToast(`${t.viewRolePrefix}: ${user.name} (${role})`, {
         emoji: user.avatarEmoji,
         tone: 'accent',
       });
     },
-    [pushToast, state.users]
+    [pushToast, state.users, t.roleA, t.roleB, t.viewRolePrefix]
   );
 
   const toggleActiveUser = useCallback(() => {
-    const next: UserId = state.activeUserId === 'A' ? 'B' : 'A';
-    setActiveUser(next);
+    setActiveUser(state.activeUserId === 'A' ? 'B' : 'A');
   }, [setActiveUser, state.activeUserId]);
+
+  const setLocale = useCallback((nextLocale: Locale) => {
+    dispatch({ type: 'UPDATE_SETTINGS', patch: { locale: nextLocale } });
+  }, []);
+
+  const loginWithCredentials = useCallback(
+    async (identifier: string, password: string): Promise<AuthResult> => {
+      const norm = normalizeIdentifier(identifier);
+      if (norm.kind === 'invalid') return { ok: false, error: t.auth.errInvalidId };
+      if (!validatePassword(password)) return { ok: false, error: t.auth.errShortPass };
+
+      const hash = await hashPassword(password);
+      const match = state.auth.accounts.find(
+        (acc) => acc.identifier === norm.clean && acc.passwordHash === hash
+      );
+      if (!match) return { ok: false, error: t.auth.errWrongCreds };
+
+      dispatch({ type: 'SET_ACTIVE_USER', userId: match.userId });
+      dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: true } });
+      pushToast(`¡${state.users[match.userId].name}!`, {
+        emoji: state.users[match.userId].avatarEmoji,
+        tone: 'success',
+      });
+      return { ok: true };
+    },
+    [pushToast, state.auth.accounts, state.users, t.auth]
+  );
+
+  const registerAdmin = useCallback(
+    async (input: {
+      name: string;
+      householdName?: string;
+      identifier: string;
+      password: string;
+    }): Promise<AuthResult> => {
+      if (!input.name.trim()) return { ok: false, error: t.auth.errNameRequired };
+      const norm = normalizeIdentifier(input.identifier);
+      if (norm.kind === 'invalid') return { ok: false, error: t.auth.errInvalidId };
+      if (!validatePassword(input.password)) return { ok: false, error: t.auth.errShortPass };
+
+      const passwordHash = await hashPassword(input.password);
+      const inviteCode = generateInviteCode();
+      const account: AccountRecord = {
+        userId: 'A',
+        identifier: norm.clean,
+        email: norm.kind === 'email' ? norm.clean : undefined,
+        phone: norm.kind === 'phone' ? norm.clean : undefined,
+        passwordHash,
+        isAdmin: true,
+        createdAt: new Date().toISOString(),
+      };
+
+      dispatch({
+        type: 'SET_AUTH',
+        patch: {
+          householdName: input.householdName?.trim() || state.auth.householdName,
+          inviteCode,
+          inviteCodeCreatedAt: new Date().toISOString(),
+        },
+      });
+      dispatch({
+        type: 'UPSERT_ACCOUNT',
+        account,
+        userName: input.name,
+        onboardingDone: false,
+      });
+      pushToast(`${t.auth.adminBadge}: ${inviteCode}`, { emoji: '🔑', tone: 'success' });
+      return { ok: true };
+    },
+    [pushToast, state.auth.householdName, t.auth]
+  );
+
+  const joinWithInviteCode = useCallback(
+    async (input: {
+      name: string;
+      inviteCode: string;
+      identifier: string;
+      password: string;
+    }): Promise<AuthResult> => {
+      if (!input.name.trim()) return { ok: false, error: t.auth.errNameRequired };
+      const cleanCode = input.inviteCode.trim().toUpperCase();
+      if (!cleanCode || cleanCode !== state.auth.inviteCode.toUpperCase()) {
+        return { ok: false, error: t.auth.errBadCode };
+      }
+      const norm = normalizeIdentifier(input.identifier);
+      if (norm.kind === 'invalid') return { ok: false, error: t.auth.errInvalidId };
+      if (!validatePassword(input.password)) return { ok: false, error: t.auth.errShortPass };
+
+      const passwordHash = await hashPassword(input.password);
+      const account: AccountRecord = {
+        userId: 'B',
+        identifier: norm.clean,
+        email: norm.kind === 'email' ? norm.clean : undefined,
+        phone: norm.kind === 'phone' ? norm.clean : undefined,
+        passwordHash,
+        isAdmin: false,
+        createdAt: new Date().toISOString(),
+      };
+      dispatch({
+        type: 'UPSERT_ACCOUNT',
+        account,
+        userName: input.name,
+        onboardingDone: false,
+      });
+      pushToast(input.name, { emoji: '💛', tone: 'success' });
+      return { ok: true };
+    },
+    [pushToast, state.auth.inviteCode, t.auth]
+  );
+
+  const enterDemo = useCallback(() => {
+    dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: true } });
+    pushToast('Nexo Beta', { emoji: '✨', tone: 'accent' });
+  }, [pushToast]);
+
+  const logout = useCallback(() => {
+    dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: false } });
+  }, []);
+
+  const regenerateInviteCode = useCallback(() => {
+    const nextCode = generateInviteCode();
+    dispatch({
+      type: 'SET_AUTH',
+      patch: { inviteCode: nextCode, inviteCodeCreatedAt: new Date().toISOString() },
+    });
+    pushToast(`${nextCode}`, { emoji: '🔄', tone: 'success' });
+    return nextCode;
+  }, [pushToast]);
+
+  const setOnboardingDone = useCallback((userId: UserId) => {
+    dispatch({ type: 'SET_ONBOARDING_DONE', userId });
+  }, []);
+
+  const saveQuestionAnswer = useCallback(
+    (userId: UserId, questionId: string, category: QuestionCategory, answer: string) => {
+      if (!answer.trim()) return;
+      dispatch({ type: 'SAVE_QA', userId, questionId, category, answer });
+      dispatch({ type: 'MARK_QA_PROMPT_SEEN', userId, dateISO: formatLocalISO(new Date()) });
+      pushToast(t.common.save, { emoji: '💡', tone: 'success' });
+    },
+    [pushToast, t.common.save]
+  );
+
+  const markQuestionPromptSeen = useCallback((userId: UserId) => {
+    dispatch({ type: 'MARK_QA_PROMPT_SEEN', userId, dateISO: formatLocalISO(new Date()) });
+  }, []);
+
+  const updateAuthPreferences = useCallback(
+    (patch: Partial<Pick<AuthState, 'browserNotificationsEnabled' | 'questionFrequencyDays' | 'householdName'>>) => {
+      dispatch({ type: 'SET_AUTH', patch });
+    },
+    []
+  );
 
   const setMood = useCallback(
     (userId: UserId, moodId: MoodId, note: string) => {
       dispatch({ type: 'SET_MOOD', userId, moodId, note: note.trim() });
-      pushToast('Estado de ánimo actualizado', { emoji: '✨', tone: 'success' });
+      pushToast(t.inicio.saveMood, { emoji: '✨', tone: 'success' });
     },
-    [pushToast]
+    [pushToast, t.inicio.saveMood]
   );
 
   const toggleShoppingItem = useCallback(
@@ -338,15 +560,9 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'TOGGLE_SHOPPING_ITEM', id, userId: state.activeUserId });
       const actor = state.users[state.activeUserId].name;
       if (!target.inCart) {
-        pushToast(`${actor} añadió ${target.name} a la lista`, {
-          emoji: target.emoji,
-          tone: 'accent',
-        });
+        pushToast(`${actor}: ${target.name}`, { emoji: target.emoji, tone: 'accent' });
       } else {
-        pushToast(`${target.name} movido a despensa`, {
-          emoji: '✓',
-          tone: 'success',
-        });
+        pushToast(`${target.name}`, { emoji: '✓', tone: 'success' });
       }
     },
     [pushToast, state.activeUserId, state.shopping, state.users]
@@ -372,7 +588,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       };
       dispatch({ type: 'ADD_SHOPPING_ITEM', item });
       const actor = state.users[state.activeUserId].name;
-      pushToast(`${actor} añadió ${item.name}`, { emoji: item.emoji, tone: 'accent' });
+      pushToast(`${actor}: ${item.name}`, { emoji: item.emoji, tone: 'accent' });
     },
     [pushToast, state.activeUserId, state.users]
   );
@@ -387,9 +603,9 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   const deleteShoppingItem = useCallback(
     (id: string) => {
       dispatch({ type: 'DELETE_SHOPPING_ITEM', id });
-      pushToast('Producto eliminado', { tone: 'neutral' });
+      pushToast(t.common.delete, { tone: 'neutral' });
     },
-    [pushToast]
+    [pushToast, t.common.delete]
   );
 
   const addExpense = useCallback(
@@ -401,27 +617,33 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       };
       dispatch({ type: 'ADD_EXPENSE', expense });
       pushToast(
-        input.isSettlement ? '¡Cuentas saldadas!' : `Gasto guardado: ${input.title}`,
+        input.isSettlement ? t.casa.settledTitle : `${input.title}`,
         { emoji: input.isSettlement ? '🤝' : '💶', tone: 'success' }
       );
     },
-    [pushToast]
+    [pushToast, t.casa.settledTitle]
   );
 
-  const updateExpense = useCallback((id: string, patch: Partial<Omit<Expense, 'id'>>) => {
-    dispatch({ type: 'UPDATE_EXPENSE', id, patch });
-    pushToast('Gasto actualizado', { tone: 'success' });
-  }, [pushToast]);
+  const updateExpense = useCallback(
+    (id: string, patch: Partial<Omit<Expense, 'id'>>) => {
+      dispatch({ type: 'UPDATE_EXPENSE', id, patch });
+      pushToast(t.common.save, { tone: 'success' });
+    },
+    [pushToast, t.common.save]
+  );
 
-  const deleteExpense = useCallback((id: string) => {
-    dispatch({ type: 'DELETE_EXPENSE', id });
-    pushToast('Gasto eliminado', { tone: 'neutral' });
-  }, [pushToast]);
+  const deleteExpense = useCallback(
+    (id: string) => {
+      dispatch({ type: 'DELETE_EXPENSE', id });
+      pushToast(t.common.delete, { tone: 'neutral' });
+    },
+    [pushToast, t.common.delete]
+  );
 
   const addImportantDate = useCallback(
     (input: Omit<ImportantDate, 'id'>) => {
       dispatch({ type: 'ADD_DATE', item: { ...input, id: createId('date') } });
-      pushToast('Fecha añadida', { emoji: input.emoji, tone: 'success' });
+      pushToast(input.title, { emoji: input.emoji, tone: 'success' });
     },
     [pushToast]
   );
@@ -429,15 +651,18 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   const updateImportantDate = useCallback(
     (id: string, patch: Partial<Omit<ImportantDate, 'id'>>) => {
       dispatch({ type: 'UPDATE_DATE', id, patch });
-      pushToast('Fecha actualizada', { tone: 'success' });
+      pushToast(t.common.save, { tone: 'success' });
     },
-    [pushToast]
+    [pushToast, t.common.save]
   );
 
-  const deleteImportantDate = useCallback((id: string) => {
-    dispatch({ type: 'DELETE_DATE', id });
-    pushToast('Fecha eliminada', { tone: 'neutral' });
-  }, [pushToast]);
+  const deleteImportantDate = useCallback(
+    (id: string) => {
+      dispatch({ type: 'DELETE_DATE', id });
+      pushToast(t.common.delete, { tone: 'neutral' });
+    },
+    [pushToast, t.common.delete]
+  );
 
   const addBucketItem = useCallback(
     (input: { title: string; category: BucketCategory; emoji: string }) => {
@@ -453,7 +678,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
           createdAt: new Date().toISOString(),
         },
       });
-      pushToast('Idea añadida a la Bucket List', { emoji: input.emoji, tone: 'success' });
+      pushToast(input.title, { emoji: input.emoji, tone: 'success' });
     },
     [pushToast, state.activeUserId]
   );
@@ -462,10 +687,13 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'UPDATE_BUCKET', id, patch });
   }, []);
 
-  const deleteBucketItem = useCallback((id: string) => {
-    dispatch({ type: 'DELETE_BUCKET', id });
-    pushToast('Idea eliminada', { tone: 'neutral' });
-  }, [pushToast]);
+  const deleteBucketItem = useCallback(
+    (id: string) => {
+      dispatch({ type: 'DELETE_BUCKET', id });
+      pushToast(t.common.delete, { tone: 'neutral' });
+    },
+    [pushToast, t.common.delete]
+  );
 
   const voteMatchIdea = useCallback(
     (id: string, vote: 'like' | 'pass'): { matched: boolean; idea?: MatchIdea } => {
@@ -508,7 +736,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         },
       });
       dispatch({ type: 'MARK_MATCH_SAVED', id: idea.id });
-      pushToast('¡Match guardado en Bucket List!', { emoji: '💛', tone: 'success' });
+      pushToast(idea.title, { emoji: '💛', tone: 'success' });
     },
     [pushToast, state.activeUserId]
   );
@@ -518,13 +746,13 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       const item: MatchIdea = {
         id: createId('m'),
         title: input.title.trim(),
-        description: input.description.trim() || 'Una idea propuesta para disfrutar juntos.',
+        description: input.description.trim() || 'Una idea para disfrutar juntos.',
         category: input.category,
         emoji: input.emoji,
         votes: { [state.activeUserId]: 'like' },
       };
       dispatch({ type: 'ADD_MATCH_IDEA', item });
-      pushToast('Propuesta añadida con tu «Me gusta»', { emoji: input.emoji, tone: 'accent' });
+      pushToast(item.title, { emoji: item.emoji, tone: 'accent' });
     },
     [pushToast, state.activeUserId]
   );
@@ -533,19 +761,25 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     dispatch({ type: 'UPDATE_USER_NAME', userId, name });
   }, []);
 
-  const updateUserFavorites = useCallback((userId: UserId, patch: Partial<UserFavorites>) => {
-    dispatch({ type: 'UPDATE_USER_FAVORITES', userId, patch });
-    pushToast('Favoritos guardados', { emoji: '💛', tone: 'success' });
-  }, [pushToast]);
+  const updateUserFavorites = useCallback(
+    (userId: UserId, patch: Partial<UserFavorites>) => {
+      dispatch({ type: 'UPDATE_USER_FAVORITES', userId, patch });
+      pushToast(t.common.save, { emoji: '💛', tone: 'success' });
+    },
+    [pushToast, t.common.save]
+  );
 
   const updateSettings = useCallback((patch: Partial<Omit<AppSettings, 'cycle'>>) => {
     dispatch({ type: 'UPDATE_SETTINGS', patch });
   }, []);
 
-  const updateCycle = useCallback((patch: Partial<CycleConfig>) => {
-    dispatch({ type: 'UPDATE_CYCLE', patch });
-    pushToast('Ciclo actualizado', { emoji: '🌙', tone: 'success' });
-  }, [pushToast]);
+  const updateCycle = useCallback(
+    (patch: Partial<CycleConfig>) => {
+      dispatch({ type: 'UPDATE_CYCLE', patch });
+      pushToast(t.inicio.cycleTitle, { emoji: '🌙', tone: 'success' });
+    },
+    [pushToast, t.inicio.cycleTitle]
+  );
 
   const exportBackup = useCallback(() => storage.exportJson(state), [state]);
 
@@ -553,7 +787,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     (raw: string) => {
       const next = storage.importJson(raw);
       dispatch({ type: 'REPLACE_STATE', state: next });
-      pushToast('Copia de seguridad restaurada', { emoji: '📦', tone: 'success' });
+      pushToast('OK', { emoji: '📦', tone: 'success' });
     },
     [pushToast]
   );
@@ -561,7 +795,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   const resetAllData = useCallback(() => {
     const fresh = storage.reset();
     dispatch({ type: 'REPLACE_STATE', state: fresh });
-    pushToast('Datos de prueba restaurados', { emoji: '🔄', tone: 'neutral' });
+    pushToast('Reset', { emoji: '🔄', tone: 'neutral' });
   }, [pushToast]);
 
   const activeUser = state.users[state.activeUserId];
@@ -570,6 +804,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   const value = useMemo<NexoContextValue>(
     () => ({
       state,
+      t,
+      locale,
       activeUser,
       partnerUser,
       toasts,
@@ -577,6 +813,17 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       dismissToast,
       setActiveUser,
       toggleActiveUser,
+      setLocale,
+      loginWithCredentials,
+      registerAdmin,
+      joinWithInviteCode,
+      enterDemo,
+      logout,
+      regenerateInviteCode,
+      setOnboardingDone,
+      saveQuestionAnswer,
+      markQuestionPromptSeen,
+      updateAuthPreferences,
       setMood,
       toggleShoppingItem,
       addShoppingItem,
@@ -605,6 +852,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     }),
     [
       state,
+      t,
+      locale,
       activeUser,
       partnerUser,
       toasts,
@@ -612,6 +861,17 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       dismissToast,
       setActiveUser,
       toggleActiveUser,
+      setLocale,
+      loginWithCredentials,
+      registerAdmin,
+      joinWithInviteCode,
+      enterDemo,
+      logout,
+      regenerateInviteCode,
+      setOnboardingDone,
+      saveQuestionAnswer,
+      markQuestionPromptSeen,
+      updateAuthPreferences,
       setMood,
       toggleShoppingItem,
       addShoppingItem,

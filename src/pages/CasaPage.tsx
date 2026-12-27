@@ -10,18 +10,18 @@ interface CasaPageProps {
 }
 
 export function CasaPage({ subTab, onSubTabChange }: CasaPageProps) {
-  const { state } = useNexo();
+  const { t, state } = useNexo();
   const cartCount = state.shopping.filter((i) => i.inCart).length;
 
   return (
     <div className="space-y-4">
       <SegmentedControl<CasaSubTab>
-        ariaLabel="Secciones de Casa"
+        ariaLabel={t.header.casa.title}
         value={subTab}
         onChange={onSubTabChange}
         options={[
-          { id: 'compra', label: 'Compra', badge: cartCount },
-          { id: 'finanzas', label: 'Finanzas' },
+          { id: 'compra', label: t.casa.tabCompra, badge: cartCount },
+          { id: 'finanzas', label: t.casa.tabFinanzas },
         ]}
       />
 

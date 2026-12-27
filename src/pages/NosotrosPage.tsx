@@ -7,7 +7,7 @@ import { useNexo } from '../context/useNexo';
 import type { NosotrosSubTab } from '../types/nexo';
 
 export function NosotrosPage() {
-  const { state } = useNexo();
+  const { t, state } = useNexo();
   const [subTab, setSubTab] = useState<NosotrosSubTab>('match');
 
   const matchCount = state.matchIdeas.filter(
@@ -17,13 +17,13 @@ export function NosotrosPage() {
   return (
     <div className="space-y-4">
       <SegmentedControl<NosotrosSubTab>
-        ariaLabel="Secciones de Nosotros"
+        ariaLabel={t.header.nosotros.title}
         value={subTab}
         onChange={setSubTab}
         options={[
-          { id: 'match', label: 'Match', badge: matchCount },
-          { id: 'favoritos', label: 'Favoritos' },
-          { id: 'ajustes', label: 'Ajustes' },
+          { id: 'match', label: t.nosotros.tabMatch, badge: matchCount },
+          { id: 'favoritos', label: t.nosotros.tabFavoritos },
+          { id: 'ajustes', label: t.nosotros.tabAjustes },
         ]}
       />
 

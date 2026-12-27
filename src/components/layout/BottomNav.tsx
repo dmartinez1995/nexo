@@ -1,17 +1,17 @@
 import { CalendarHeart, HeartHandshake, Home, ShoppingBag, type LucideIcon } from 'lucide-react';
+import { useNexo } from '../../context/useNexo';
 import type { MainTab } from '../../types/nexo';
 
 interface NavItem {
   id: MainTab;
-  label: string;
   Icon: LucideIcon;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { id: 'inicio', label: 'Inicio', Icon: Home },
-  { id: 'casa', label: 'Casa', Icon: ShoppingBag },
-  { id: 'planes', label: 'Planes', Icon: CalendarHeart },
-  { id: 'nosotros', label: 'Nosotros', Icon: HeartHandshake },
+  { id: 'inicio', Icon: Home },
+  { id: 'casa', Icon: ShoppingBag },
+  { id: 'planes', Icon: CalendarHeart },
+  { id: 'nosotros', Icon: HeartHandshake },
 ];
 
 interface BottomNavProps {
@@ -21,13 +21,15 @@ interface BottomNavProps {
 }
 
 export function BottomNav({ activeTab, onChange, cartCount }: BottomNavProps) {
+  const { t } = useNexo();
+
   return (
     <nav
       aria-label="Navegación principal"
       className="fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[430px] z-30 safe-pb bg-white/95 dark:bg-night-surface/95 backdrop-blur-md border-t border-line dark:border-night-line"
     >
       <div className="grid grid-cols-4 px-2 pt-2">
-        {NAV_ITEMS.map(({ id, label, Icon }) => {
+        {NAV_ITEMS.map(({ id, Icon }) => {
           const isActive = activeTab === id;
           return (
             <button
@@ -55,7 +57,7 @@ export function BottomNav({ activeTab, onChange, cartCount }: BottomNavProps) {
                 )}
               </span>
               <span className={`text-[11px] leading-none ${isActive ? 'font-bold' : 'font-medium'}`}>
-                {label}
+                {t.nav[id]}
               </span>
             </button>
           );

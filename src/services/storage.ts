@@ -1,5 +1,5 @@
 import { createInitialState } from '../data/mockData';
-import type { NexoState } from '../types/nexo';
+import type { Locale, NexoState } from '../types/nexo';
 
 export const STORAGE_KEY = 'nexo_state_v1';
 
@@ -17,6 +17,11 @@ export interface StorageAdapter {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function normalizeLocale(value: unknown, fallback: Locale): Locale {
+  if (value === 'es-VE' || value === 'es-ES' || value === 'en') return value;
+  return fallback;
 }
 
 /**
@@ -54,6 +59,8 @@ export function normalizeState(raw: unknown): NexoState {
 
   const rawSettings = isRecord(raw.settings) ? raw.settings : {};
   const rawCycle = isRecord(rawSettings.cycle) ? rawSettings.cycle : {};
+  const rawAuth = isRecord(raw.auth) ? raw.auth : {};
+  const rawQA = isRecord(raw.questionAnswers) ? raw.questionAnswers : {};
 
   const rawMoods = isRecord(raw.moods) ? raw.moods : {};
   const moodA = isRecord(rawMoods.A) ? { ...fallback.moods.A, ...rawMoods.A } : fallback.moods.A;
@@ -76,12 +83,36 @@ export function normalizeState(raw: unknown): NexoState {
       ? Math.round(rawCycle.periodLength)
       : fallback.settings.cycle.periodLength;
 
+  const hasSavedAuth = typeof rawAuth.isAuthenticated === 'boolean';
+  // Si el usuario ya tenía datos v1 guardados, le mantenemos dentro con su demo para no bloquearlo
+  const isV1Upgrade = !hasSavedAuth && (Array.isArray(raw.shopping) || Array.isArray(raw.expenses));
+
   return {
-    version: 1,
+    version: 2,
     activeUserId,
+    auth: {
+      ...fallback.auth,
+      ...rawAuth,
+      isAuthenticated: hasSavedAuth ? Boolean(rawAuth.isAuthenticated) : isV1Upgrade,
+      adminUserId: rawAuth.adminUserId === 'B' ? 'B' : 'A',
+      accounts: Array.isArray(rawAuth.accounts)
+        ? (rawAuth.accounts as NexoState['auth']['accounts'])
+        : fallback.auth.accounts,
+      lastQuestionPromptByUser: isRecord(rawAuth.lastQuestionPromptByUser)
+        ? (rawAuth.lastQuestionPromptByUser as NexoState['auth']['lastQuestionPromptByUser'])
+        : fallback.auth.lastQuestionPromptByUser,
+      questionFrequencyDays:
+        typeof rawAuth.questionFrequencyDays === 'number' && rawAuth.questionFrequencyDays >= 1
+          ? Math.round(rawAuth.questionFrequencyDays)
+          : fallback.auth.questionFrequencyDays,
+    },
     users: {
       A: mergeUser('A', rawUserA),
       B: mergeUser('B', rawUserB),
+    },
+    questionAnswers: {
+      A: Array.isArray(rawQA.A) ? (rawQA.A as NexoState['questionAnswers']['A']) : fallback.questionAnswers.A,
+      B: Array.isArray(rawQA.B) ? (rawQA.B as NexoState['questionAnswers']['B']) : fallback.questionAnswers.B,
     },
     moods: {
       A: moodA,
@@ -99,6 +130,7 @@ export function normalizeState(raw: unknown): NexoState {
       ? (raw.matchIdeas as NexoState['matchIdeas'])
       : fallback.matchIdeas,
     settings: {
+      locale: normalizeLocale(rawSettings.locale, fallback.settings.locale),
       darkMode: Boolean(rawSettings.darkMode),
       defaultSplitPercentA: defaultSplit,
       cycle: {

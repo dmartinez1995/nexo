@@ -1,5 +1,7 @@
 export type UserId = 'A' | 'B';
 
+export type Locale = 'es-VE' | 'es-ES' | 'en';
+
 export type MainTab = 'inicio' | 'casa' | 'planes' | 'nosotros';
 export type CasaSubTab = 'compra' | 'finanzas';
 export type PlanesSubTab = 'fechas' | 'bucket';
@@ -12,6 +14,10 @@ export interface UserProfile {
   initial: string;
   avatarEmoji: string;
   accentColor: string;
+  email?: string;
+  phone?: string;
+  isAdmin?: boolean;
+  onboardingDone?: boolean;
   favorites: UserFavorites;
 }
 
@@ -21,6 +27,44 @@ export interface UserFavorites {
   deliveryOrder: string;
   allergiesAndPrefs: string;
   giftIdeas: string[];
+}
+
+export type QuestionCategory =
+  | 'comida'
+  | 'gustos'
+  | 'romance'
+  | 'suenos'
+  | 'trivia'
+  | 'rutina';
+
+export interface QuestionAnswer {
+  questionId: string;
+  answer: string;
+  category: QuestionCategory;
+  updatedAt: string;
+}
+
+export interface AccountRecord {
+  userId: UserId;
+  identifier: string; // email o teléfono normalizado
+  email?: string;
+  phone?: string;
+  passwordHash: string;
+  isAdmin: boolean;
+  createdAt: string;
+}
+
+export interface AuthState {
+  isAuthenticated: boolean;
+  householdName: string;
+  inviteCode: string;
+  inviteCodeCreatedAt: string;
+  inviteExpiresDays?: number;
+  adminUserId: UserId;
+  accounts: AccountRecord[];
+  lastQuestionPromptByUser: Partial<Record<UserId, string>>; // YYYY-MM-DD
+  browserNotificationsEnabled: boolean;
+  questionFrequencyDays: number;
 }
 
 export type ShoppingCategory =
@@ -133,6 +177,7 @@ export interface MatchIdea {
 }
 
 export interface AppSettings {
+  locale: Locale;
   darkMode: boolean;
   defaultSplitPercentA: number; // 0..100
   cycle: CycleConfig;
@@ -141,7 +186,9 @@ export interface AppSettings {
 export interface NexoState {
   version: number;
   activeUserId: UserId;
+  auth: AuthState;
   users: Record<UserId, UserProfile>;
+  questionAnswers: Record<UserId, QuestionAnswer[]>;
   moods: Record<UserId, UserMood>;
   shopping: ShoppingItem[];
   expenses: Expense[];

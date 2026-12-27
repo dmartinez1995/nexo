@@ -1,15 +1,19 @@
 import { createContext, useContext } from 'react';
+import type { TranslationPack } from '../i18n/translations';
 import type {
   AppSettings,
+  AuthState,
   BucketCategory,
   BucketItem,
   CycleConfig,
   Expense,
   ImportantDate,
+  Locale,
   MatchCategory,
   MatchIdea,
   MoodId,
   NexoState,
+  QuestionCategory,
   ShoppingCategory,
   ShoppingItem,
   ToastMessage,
@@ -17,8 +21,15 @@ import type {
   UserId,
 } from '../types/nexo';
 
+export interface AuthResult {
+  ok: boolean;
+  error?: string;
+}
+
 export interface NexoContextValue {
   state: NexoState;
+  t: TranslationPack;
+  locale: Locale;
   activeUser: NexoState['users'][UserId];
   partnerUser: NexoState['users'][UserId];
   toasts: ToastMessage[];
@@ -26,6 +37,34 @@ export interface NexoContextValue {
   dismissToast: (id: string) => void;
   setActiveUser: (userId: UserId) => void;
   toggleActiveUser: () => void;
+  setLocale: (locale: Locale) => void;
+  loginWithCredentials: (identifier: string, password: string) => Promise<AuthResult>;
+  registerAdmin: (input: {
+    name: string;
+    householdName?: string;
+    identifier: string;
+    password: string;
+  }) => Promise<AuthResult>;
+  joinWithInviteCode: (input: {
+    name: string;
+    inviteCode: string;
+    identifier: string;
+    password: string;
+  }) => Promise<AuthResult>;
+  enterDemo: () => void;
+  logout: () => void;
+  regenerateInviteCode: () => string;
+  setOnboardingDone: (userId: UserId) => void;
+  saveQuestionAnswer: (
+    userId: UserId,
+    questionId: string,
+    category: QuestionCategory,
+    answer: string
+  ) => void;
+  markQuestionPromptSeen: (userId: UserId) => void;
+  updateAuthPreferences: (
+    patch: Partial<Pick<AuthState, 'browserNotificationsEnabled' | 'questionFrequencyDays' | 'householdName'>>
+  ) => void;
   setMood: (userId: UserId, moodId: MoodId, note: string) => void;
   toggleShoppingItem: (id: string) => void;
   addShoppingItem: (input: {

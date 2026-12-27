@@ -1,9 +1,12 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
+import { AuthScreen } from './components/auth/AuthScreen';
 import { BottomNav } from './components/layout/BottomNav';
 import { Header } from './components/layout/Header';
 import { ToastHost } from './components/layout/ToastHost';
+import { QuestionFlowModal } from './components/questions/QuestionFlowModal';
 import { NexoProvider } from './context/NexoContext';
 import { useNexo } from './context/useNexo';
+import { pickRandomUnanswered } from './data/questionBank';
 import { CasaPage } from './pages/CasaPage';
 import { InicioPage } from './pages/InicioPage';
 import { NosotrosPage } from './pages/NosotrosPage';
@@ -11,7 +14,7 @@ import { PlanesPage } from './pages/PlanesPage';
 import type { CasaSubTab, MainTab } from './types/nexo';
 
 function AppShell() {
-  const { state } = useNexo();
+  const { state, activeUser } = useNexo();
   const [activeTab, setActiveTab] = useState<MainTab>('inicio');
   const [casaSubTab, setCasaSubTab] = useState<CasaSubTab>('compra');
 
@@ -21,6 +24,22 @@ function AppShell() {
     setCasaSubTab(sub);
     setActiveTab('casa');
   }, []);
+
+  const needsOnboarding = state.auth.isAuthenticated && activeUser.onboardingDone === false;
+  const onboardingQuestions = useMemo(() => {
+    if (!needsOnboarding) return [];
+    const answered = new Set((state.questionAnswers[activeUser.id] ?? []).map((a) => a.questionId));
+    return pickRandomUnanswered(answered, 3);
+  }, [activeUser.id, needsOnboarding, state.questionAnswers]);
+
+  if (!state.auth.isAuthenticated) {
+    return (
+      <>
+        <ToastHost />
+        <AuthScreen />
+      </>
+    );
+  }
 
   return (
     <div className="min-h-dvh w-full max-w-[430px] mx-auto bg-cream dark:bg-night shadow-[0_0_50px_rgba(31,29,27,0.08)] dark:shadow-[0_0_60px_rgba(0,0,0,0.45)] flex flex-col relative overflow-x-hidden">
@@ -39,6 +58,13 @@ function AppShell() {
       </main>
 
       <BottomNav activeTab={activeTab} onChange={setActiveTab} cartCount={cartCount} />
+
+      <QuestionFlowModal
+        open={needsOnboarding}
+        onClose={() => undefined}
+        questions={onboardingQuestions}
+        mode="onboarding"
+      />
     </div>
   );
 }

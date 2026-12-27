@@ -1,28 +1,24 @@
 import { useMemo, useState } from 'react';
-import { Check, Pencil, Plus, Search, Trash2, X } from 'lucide-react';
+import { Check, Pencil, Plus, Search, Sparkles, Trash2, X } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import type { ShoppingCategory, ShoppingItem } from '../../types/nexo';
+import { SHOPPING_EMOJIS, suggestProductMeta } from '../../utils/shoppingMatcher';
 import { Modal } from '../ui/Modal';
 
-const CATEGORY_META: Record<ShoppingCategory, { label: string; emoji: string }> = {
-  fruta_verdura: { label: 'Fruta y Verdura', emoji: '🥬' },
-  lacteos: { label: 'Lácteos', emoji: '🥛' },
-  despensa: { label: 'Despensa', emoji: '🫙' },
-  carniceria: { label: 'Carnicería', emoji: '🥩' },
-  limpieza: { label: 'Limpieza', emoji: '🧼' },
-  otros: { label: 'Otros', emoji: '🧺' },
+const CATEGORY_EMOJI: Record<ShoppingCategory, string> = {
+  fruta_verdura: '🥬',
+  lacteos: '🧀',
+  despensa: '🫙',
+  carniceria: '🥩',
+  limpieza: '🧼',
+  otros: '🧺',
 };
 
-const QUICK_EMOJIS = [
-  '🥑', '🍎', '🍌', '🍊', '🍓', '🍅', '🥕', '🥦', '🥬', '🧅',
-  '🥛', '🧀', '🥚', '🧈', '🍞', '🥐', '☕', '🍝', '🍚', '🫒',
-  '🍫', '🍪', '🍗', '🐟', '🥩', '🧻', '🧴', '🧼', '💐', '🛒',
-];
-
-const ALL_CATEGORIES = Object.keys(CATEGORY_META) as ShoppingCategory[];
+const ALL_CATEGORIES = Object.keys(CATEGORY_EMOJI) as ShoppingCategory[];
 
 export function ShoppingView() {
   const {
+    t,
     state,
     toggleShoppingItem,
     addShoppingItem,
@@ -33,12 +29,15 @@ export function ShoppingView() {
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<ShoppingCategory | 'all'>('all');
 
-  // Estado modal de creación rápida
+  // Estado modal de creación rápida con sugerencia inteligente
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newEmoji, setNewEmoji] = useState('🛒');
   const [newCategory, setNewCategory] = useState<ShoppingCategory>('despensa');
   const [newNote, setNewNote] = useState('');
+  const [emojiTouched, setEmojiTouched] = useState(false);
+  const [categoryTouched, setCategoryTouched] = useState(false);
+  const [autoMatched, setAutoMatched] = useState(false);
 
   // Estado modal de edición
   const [editingItem, setEditingItem] = useState<ShoppingItem | null>(null);
@@ -49,6 +48,11 @@ export function ShoppingView() {
 
   const trimmedQuery = query.trim();
 
+  const quickSuggestion = useMemo(
+    () => (trimmedQuery ? suggestProductMeta(trimmedQuery) : null),
+    [trimmedQuery]
+  );
+
   const filteredItems = useMemo(() => {
     const q = trimmedQuery.toLowerCase();
     return state.shopping.filter((item) => {
@@ -57,10 +61,10 @@ export function ShoppingView() {
       return (
         item.name.toLowerCase().includes(q) ||
         item.note.toLowerCase().includes(q) ||
-        CATEGORY_META[item.category].label.toLowerCase().includes(q)
+        t.shoppingCategories[item.category].toLowerCase().includes(q)
       );
     });
-  }, [selectedCategory, state.shopping, trimmedQuery]);
+  }, [selectedCategory, state.shopping, t.shoppingCategories, trimmedQuery]);
 
   const toBuyItems = useMemo(
     () =>
@@ -85,11 +89,33 @@ export function ShoppingView() {
   }, [state.shopping, trimmedQuery]);
 
   const openQuickCreate = (prefillName = '') => {
+    const suggestion = suggestProductMeta(prefillName);
     setNewName(prefillName);
-    setNewEmoji(prefillName ? '🛍️' : '🛒');
-    setNewCategory(selectedCategory === 'all' ? 'despensa' : selectedCategory);
+    setNewEmoji(suggestion.emoji);
+    setNewCategory(
+      suggestion.matched
+        ? suggestion.category
+        : selectedCategory === 'all'
+        ? 'despensa'
+        : selectedCategory
+    );
+    setEmojiTouched(false);
+    setCategoryTouched(false);
+    setAutoMatched(suggestion.matched);
     setNewNote('');
     setCreateOpen(true);
+  };
+
+  const handleNewNameChange = (val: string) => {
+    setNewName(val);
+    const suggestion = suggestProductMeta(val);
+    setAutoMatched(suggestion.matched);
+    if (!emojiTouched) {
+      setNewEmoji(suggestion.emoji);
+    }
+    if (!categoryTouched && suggestion.matched) {
+      setNewCategory(suggestion.category);
+    }
   };
 
   const handleCreateSubmit = (e: React.FormEvent) => {
@@ -149,10 +175,9 @@ export function ShoppingView() {
             : 'bg-white dark:bg-night-surface border-line dark:border-night-line hover:border-sage/50'
         }`}
       >
-        {/* Etiqueta discreta del usuario */}
         {isCart ? (
           <span
-            title={`Añadido por ${owner.name}`}
+            title={owner.name}
             className="absolute top-2 left-2 w-5 h-5 rounded-full text-[10px] font-bold text-white flex items-center justify-center shadow-xs"
             style={{ backgroundColor: owner.accentColor }}
           >
@@ -167,11 +192,10 @@ export function ShoppingView() {
           </span>
         )}
 
-        {/* Botón editar nota/cantidad */}
         <button
           type="button"
           onClick={(e) => openEdit(e, item)}
-          aria-label={`Editar ${item.name}`}
+          aria-label={`${t.common.edit} ${item.name}`}
           className={`absolute top-1.5 right-1.5 w-6 h-6 rounded-full flex items-center justify-center transition-colors ${
             isCart
               ? 'text-terracotta/80 hover:bg-white/70 dark:hover:bg-black/25'
@@ -220,14 +244,14 @@ export function ShoppingView() {
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar o añadir producto..."
+            placeholder={t.casa.searchPlaceholder}
             className="w-full h-11 pl-10 pr-9 rounded-2xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[13.5px] text-ink dark:text-[#F4EFEA] placeholder:text-ink-soft/70 focus:outline-none focus:ring-2 focus:ring-terracotta/30 focus:border-terracotta/50"
           />
           {query && (
             <button
               type="button"
               onClick={() => setQuery('')}
-              aria-label="Limpiar búsqueda"
+              aria-label="Limpiar"
               className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-ink-soft hover:text-ink dark:hover:text-white"
             >
               <X className="w-3.5 h-3.5" />
@@ -238,27 +262,33 @@ export function ShoppingView() {
           id="shopping-add-btn"
           type="button"
           onClick={() => openQuickCreate(trimmedQuery)}
-          aria-label="Crear producto nuevo"
+          aria-label={t.casa.newProductTitle}
           className="h-11 w-11 rounded-2xl bg-terracotta text-white flex items-center justify-center shadow-sm active:scale-95 transition-transform shrink-0"
         >
           <Plus className="w-5 h-5" strokeWidth={2.4} />
         </button>
       </div>
 
-      {/* Creación rápida si la búsqueda no existe */}
+      {/* Creación rápida con icono inteligente */}
       {trimmedQuery && !exactMatchExists && (
         <button
           type="button"
           onClick={() => openQuickCreate(trimmedQuery)}
           className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-2xl bg-terracotta-soft dark:bg-terracotta/20 border border-terracotta/30 text-left active:scale-[0.99] transition-transform"
         >
-          <div className="min-w-0">
-            <p className="text-[13px] font-bold text-terracotta truncate">
-              Añadir «{trimmedQuery}» a la compra
-            </p>
-            <p className="text-[11px] text-ink-soft dark:text-[#C5BBB0]">
-              Elige un icono, categoría y nota en un toque
-            </p>
+          <div className="flex items-center gap-3 min-w-0">
+            <span className="w-9 h-9 rounded-xl bg-white/80 dark:bg-black/25 flex items-center justify-center text-[20px] shrink-0">
+              {quickSuggestion?.emoji ?? '🛒'}
+            </span>
+            <div className="min-w-0">
+              <p className="text-[13px] font-bold text-terracotta truncate">
+                {t.casa.quickAddTitle} «{trimmedQuery}»
+              </p>
+              <p className="text-[11px] text-ink-soft dark:text-[#C5BBB0] flex items-center gap-1">
+                <Sparkles className="w-3 h-3 text-terracotta" />
+                {t.casa.quickAddSub}
+              </p>
+            </div>
           </div>
           <span className="w-8 h-8 rounded-full bg-terracotta text-white flex items-center justify-center shrink-0">
             <Plus className="w-4 h-4" />
@@ -277,10 +307,9 @@ export function ShoppingView() {
               : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
           }`}
         >
-          Todos
+          {t.common.all}
         </button>
         {ALL_CATEGORIES.map((cat) => {
-          const meta = CATEGORY_META[cat];
           const active = selectedCategory === cat;
           return (
             <button
@@ -293,8 +322,8 @@ export function ShoppingView() {
                   : 'bg-white dark:bg-night-surface text-ink-soft dark:text-[#B6ACA2] border-line dark:border-night-line'
               }`}
             >
-              <span>{meta.emoji}</span>
-              <span>{meta.label}</span>
+              <span>{CATEGORY_EMOJI[cat]}</span>
+              <span>{t.shoppingCategories[cat]}</span>
             </button>
           );
         })}
@@ -307,13 +336,13 @@ export function ShoppingView() {
             id="shopping-cart-heading"
             className="text-[14px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2"
           >
-            Por comprar
+            {t.casa.toBuy}
             <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-terracotta-soft dark:bg-terracotta/25 text-terracotta">
               {toBuyItems.length}
             </span>
           </h2>
           <span className="text-[11px] font-medium text-ink-soft dark:text-[#9C9288]">
-            Toca para tachar
+            {t.casa.tapToCheck}
           </span>
         </div>
 
@@ -321,10 +350,10 @@ export function ShoppingView() {
           <div className="rounded-3xl bg-white/70 dark:bg-night-surface/60 border border-dashed border-line dark:border-night-line p-6 text-center">
             <p className="text-[28px] leading-none mb-2">✨</p>
             <p className="text-[13.5px] font-semibold text-ink dark:text-[#F4EFEA]">
-              Todo tachado por aquí
+              {t.casa.allCheckedTitle}
             </p>
             <p className="text-[12px] text-ink-soft dark:text-[#9C9288] mt-1">
-              Toca cualquier producto habitual abajo para añadirlo a la lista.
+              {t.casa.allCheckedSub}
             </p>
           </div>
         ) : (
@@ -341,20 +370,20 @@ export function ShoppingView() {
             id="shopping-pantry-heading"
             className="text-[14px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2"
           >
-            En despensa / Habituales
+            {t.casa.pantry}
             <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-sage-soft dark:bg-sage/20 text-sage">
               {pantryItems.length}
             </span>
           </h2>
           <span className="text-[11px] font-medium text-ink-soft dark:text-[#9C9288]">
-            Toca para añadir
+            {t.casa.tapToAdd}
           </span>
         </div>
 
         {pantryItems.length === 0 ? (
           <div className="rounded-3xl bg-white/60 dark:bg-night-surface/50 border border-dashed border-line dark:border-night-line p-5 text-center">
             <p className="text-[12.5px] text-ink-soft dark:text-[#9C9288]">
-              No hay productos habituales en este filtro.
+              {t.casa.noPantryFilter}
             </p>
           </div>
         ) : (
@@ -364,79 +393,97 @@ export function ShoppingView() {
         )}
       </section>
 
-      {/* Modal: Nuevo producto */}
+      {/* Modal: Nuevo producto con detección inteligente */}
       <Modal
         open={createOpen}
         onClose={() => setCreateOpen(false)}
-        title="Nuevo producto"
-        subtitle="Se añadirá directamente a «Por comprar»"
+        title={t.casa.newProductTitle}
+        subtitle={t.casa.newProductSub}
       >
         <form onSubmit={handleCreateSubmit} className="space-y-4">
-          <div>
-            <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              Nombre
-            </label>
-            <input
-              type="text"
-              required
-              autoFocus
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Ej: Leche de avena"
-              className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA] focus:outline-none focus:ring-2 focus:ring-terracotta/30"
-            />
+          <div className="flex items-end gap-2.5">
+            <div className="w-14 h-14 rounded-2xl bg-terracotta-soft dark:bg-terracotta/25 border border-terracotta/30 flex items-center justify-center text-[30px] shrink-0">
+              {newEmoji}
+            </div>
+            <div className="flex-1 min-w-0">
+              <label className="flex items-center justify-between text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1">
+                <span>{t.casa.nameLabel}</span>
+                {autoMatched && (
+                  <span className="inline-flex items-center gap-1 text-[10.5px] font-bold text-sage dark:text-[#9FD0C1]">
+                    <Sparkles className="w-3 h-3" /> {t.casa.autoIconBadge}
+                  </span>
+                )}
+              </label>
+              <input
+                id="shopping-new-name-input"
+                type="text"
+                required
+                autoFocus
+                value={newName}
+                onChange={(e) => handleNewNameChange(e.target.value)}
+                placeholder="Harina PAN, tequeños, mango..."
+                className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA] focus:outline-none focus:ring-2 focus:ring-terracotta/30"
+              />
+            </div>
           </div>
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              Cantidad o nota breve (opcional)
+              {t.casa.noteQtyLabel}
             </label>
             <input
               type="text"
               value={newNote}
               onChange={(e) => setNewNote(e.target.value)}
-              placeholder="Ej: 2 litros, sin azúcar..."
+              placeholder={t.casa.noteQtyPlaceholder}
               className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA] focus:outline-none focus:ring-2 focus:ring-terracotta/30"
             />
           </div>
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              Categoría
+              {t.casa.categoryLabel}
             </label>
             <div className="grid grid-cols-2 gap-1.5">
               {ALL_CATEGORIES.map((cat) => (
                 <button
                   key={cat}
                   type="button"
-                  onClick={() => setNewCategory(cat)}
+                  onClick={() => {
+                    setCategoryTouched(true);
+                    setNewCategory(cat);
+                  }}
                   className={`flex items-center gap-2 px-3 py-2 rounded-xl border text-[12.5px] font-medium transition-colors ${
                     newCategory === cat
                       ? 'bg-terracotta-soft dark:bg-terracotta/25 border-terracotta text-terracotta'
                       : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink dark:text-[#E7E0D8]'
                   }`}
                 >
-                  <span>{CATEGORY_META[cat].emoji}</span>
-                  <span className="truncate">{CATEGORY_META[cat].label}</span>
+                  <span>{CATEGORY_EMOJI[cat]}</span>
+                  <span className="truncate">{t.shoppingCategories[cat]}</span>
                 </button>
               ))}
             </div>
           </div>
 
           <div>
-            <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              Icono
+            <label className="flex items-center justify-between text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
+              <span>{t.casa.iconLabel} ({SHOPPING_EMOJIS.length})</span>
+              <span className="text-[10.5px] font-normal">{t.casa.autoIconHint}</span>
             </label>
-            <div className="grid grid-cols-6 gap-1.5">
-              {QUICK_EMOJIS.map((em) => (
+            <div className="grid grid-cols-6 gap-1.5 max-h-[180px] overflow-y-auto p-1 rounded-2xl bg-cream-deep/60 dark:bg-night-elevated/40 border border-line/60 dark:border-night-line">
+              {SHOPPING_EMOJIS.map((em) => (
                 <button
                   key={em}
                   type="button"
-                  onClick={() => setNewEmoji(em)}
+                  onClick={() => {
+                    setEmojiTouched(true);
+                    setNewEmoji(em);
+                  }}
                   className={`h-10 rounded-xl text-[20px] flex items-center justify-center border transition-all ${
                     newEmoji === em
-                      ? 'bg-terracotta-soft dark:bg-terracotta/25 border-terracotta scale-105'
-                      : 'bg-white dark:bg-night-elevated border-line dark:border-night-line'
+                      ? 'bg-terracotta-soft dark:bg-terracotta/30 border-terracotta scale-105'
+                      : 'bg-white dark:bg-night-surface border-line/70 dark:border-night-line'
                   }`}
                 >
                   {em}
@@ -446,10 +493,11 @@ export function ShoppingView() {
           </div>
 
           <button
+            id="shopping-create-submit"
             type="submit"
             className="w-full h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px] shadow-sm active:scale-[0.99] transition-transform"
           >
-            Añadir a la lista
+            {t.casa.addToListBtn}
           </button>
         </form>
       </Modal>
@@ -458,39 +506,44 @@ export function ShoppingView() {
       <Modal
         open={Boolean(editingItem)}
         onClose={() => setEditingItem(null)}
-        title="Editar producto"
-        subtitle="Ajusta la nota, cantidad o categoría"
+        title={t.casa.editProductTitle}
+        subtitle={t.casa.editProductSub}
       >
         <form onSubmit={handleEditSubmit} className="space-y-4">
-          <div>
-            <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              Nombre
-            </label>
-            <input
-              type="text"
-              required
-              value={editName}
-              onChange={(e) => setEditName(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA] focus:outline-none focus:ring-2 focus:ring-terracotta/30"
-            />
+          <div className="flex items-end gap-2.5">
+            <div className="w-14 h-14 rounded-2xl bg-cream-deep dark:bg-night-elevated border border-line dark:border-night-line flex items-center justify-center text-[30px] shrink-0">
+              {editEmoji}
+            </div>
+            <div className="flex-1 min-w-0">
+              <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1">
+                {t.casa.nameLabel}
+              </label>
+              <input
+                type="text"
+                required
+                value={editName}
+                onChange={(e) => setEditName(e.target.value)}
+                className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
+              />
+            </div>
           </div>
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              Nota / cantidad
+              {t.casa.noteQtyLabel}
             </label>
             <input
               type="text"
               value={editNote}
               onChange={(e) => setEditNote(e.target.value)}
-              placeholder="Ej: 2 litros, desnatada..."
-              className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA] focus:outline-none focus:ring-2 focus:ring-terracotta/30"
+              placeholder={t.casa.noteQtyPlaceholder}
+              className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
             />
           </div>
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              Categoría
+              {t.casa.categoryLabel}
             </label>
             <div className="grid grid-cols-2 gap-1.5">
               {ALL_CATEGORIES.map((cat) => (
@@ -504,8 +557,8 @@ export function ShoppingView() {
                       : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink dark:text-[#E7E0D8]'
                   }`}
                 >
-                  <span>{CATEGORY_META[cat].emoji}</span>
-                  <span className="truncate">{CATEGORY_META[cat].label}</span>
+                  <span>{CATEGORY_EMOJI[cat]}</span>
+                  <span className="truncate">{t.shoppingCategories[cat]}</span>
                 </button>
               ))}
             </div>
@@ -513,18 +566,18 @@ export function ShoppingView() {
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              Icono
+              {t.casa.iconLabel} ({SHOPPING_EMOJIS.length})
             </label>
-            <div className="grid grid-cols-6 gap-1.5">
-              {QUICK_EMOJIS.map((em) => (
+            <div className="grid grid-cols-6 gap-1.5 max-h-[180px] overflow-y-auto p-1 rounded-2xl bg-cream-deep/60 dark:bg-night-elevated/40 border border-line/60 dark:border-night-line">
+              {SHOPPING_EMOJIS.map((em) => (
                 <button
                   key={em}
                   type="button"
                   onClick={() => setEditEmoji(em)}
                   className={`h-10 rounded-xl text-[20px] flex items-center justify-center border transition-all ${
                     editEmoji === em
-                      ? 'bg-terracotta-soft dark:bg-terracotta/25 border-terracotta scale-105'
-                      : 'bg-white dark:bg-night-elevated border-line dark:border-night-line'
+                      ? 'bg-terracotta-soft dark:bg-terracotta/30 border-terracotta scale-105'
+                      : 'bg-white dark:bg-night-surface border-line/70 dark:border-night-line'
                   }`}
                 >
                   {em}
@@ -544,14 +597,14 @@ export function ShoppingView() {
                 className="h-12 px-4 rounded-2xl bg-rose-soft dark:bg-rose/20 text-rose font-semibold text-[13.5px] flex items-center gap-1.5 shrink-0"
               >
                 <Trash2 className="w-4 h-4" />
-                Borrar
+                {t.common.delete}
               </button>
             )}
             <button
               type="submit"
               className="flex-1 h-12 rounded-2xl bg-terracotta text-white font-bold text-[14px] shadow-sm active:scale-[0.99] transition-transform"
             >
-              Guardar cambios
+              {t.casa.saveChangesBtn}
             </button>
           </div>
         </form>
