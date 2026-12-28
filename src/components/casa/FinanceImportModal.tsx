@@ -56,6 +56,7 @@ export function FinanceImportModal({ open, onClose }: FinanceImportModalProps) {
   const [receiptPreviewUrl, setReceiptPreviewUrl] = useState<string | null>(null);
   const [discardRawImage, setDiscardRawImage] = useState(true);
   const [defaultPaidBy, setDefaultPaidBy] = useState<UserId>(state.activeUserId);
+  const [defaultFundingSource, setDefaultFundingSource] = useState<'joint' | 'personal'>('joint');
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -179,6 +180,7 @@ export function FinanceImportModal({ open, onClose }: FinanceImportModalProps) {
         splitPercentA:
           d.splitType === '50_50' ? 50 : d.splitType === 'proportional' ? pctA : d.paidBy === 'A' ? 0 : 100,
         date: d.date,
+        fundingSource: defaultFundingSource,
         isCostco: d.isCostco,
         prorateMonths: d.isCostco ? Math.max(1, Math.min(12, d.prorateMonths)) : 1,
       }))
@@ -204,7 +206,7 @@ export function FinanceImportModal({ open, onClose }: FinanceImportModalProps) {
     >
       <div className="space-y-4">
         {/* Garantía explícita de privacidad */}
-        <div className="rounded-2xl bg-sage-soft/75 dark:bg-sage/18 border border-sage/25 p-3 flex items-start gap-2.5">
+        <div className="rounded-[22px] bg-sage-soft/75 dark:bg-sage/18 border border-sage/25 p-3 flex items-start gap-2.5">
           <ShieldCheck className="w-4 h-4 text-sage dark:text-sage-light shrink-0 mt-0.5" />
           <div className="text-[11.5px] leading-snug text-ink dark:text-night-ink space-y-1">
             <p className="font-bold">
@@ -218,6 +220,35 @@ export function FinanceImportModal({ open, onClose }: FinanceImportModalProps) {
                 : 'Oculta automáticamente IBAN, cuentas/tarjetas, DNI/NIE y nombres junto a «Titular:» antes de guardar. Nunca pedimos banca abierta ni claves.'}
             </p>
           </div>
+        </div>
+
+        {/* Destino: Fondo común (Revolut) vs Cuenta personal */}
+        <div className="grid grid-cols-2 gap-2">
+          {(
+            [
+              {
+                id: 'joint' as const,
+                label: isEn ? '💳 Joint fund' : `💳 Fondo común`,
+              },
+              {
+                id: 'personal' as const,
+                label: isEn ? '👤 Personal' : '👤 Personal',
+              },
+            ]
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              onClick={() => setDefaultFundingSource(opt.id)}
+              className={`h-9 rounded-full border text-[12px] font-bold nexo-tactile ${
+                defaultFundingSource === opt.id
+                  ? 'bg-ink dark:bg-night-ink text-cream dark:text-night border-transparent'
+                  : 'nexo-glass-chip text-ink-soft dark:text-night-muted'
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
 
         {/* Botones de carga: Imagen / CSV / JSON */}

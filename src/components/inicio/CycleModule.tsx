@@ -191,7 +191,7 @@ export function CycleModule() {
   return (
     <section
       id="cycle-module"
-      className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 shadow-xs space-y-4"
+      className="rounded-[30px] nexo-glass-card border p-4 sm:p-5 space-y-4"
     >
       {/* Cabecera */}
       <div className="flex items-center justify-between gap-2">

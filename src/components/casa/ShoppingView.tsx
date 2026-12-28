@@ -608,7 +608,7 @@ export function ShoppingView() {
       {!normalizedQuery && suggestions.length > 0 && (
         <section
           aria-labelledby="shopping-suggestions-heading"
-          className="rounded-[24px] bg-white/80 dark:bg-night-surface/80 backdrop-blur-md border border-line/80 dark:border-night-line p-3.5 space-y-2.5"
+          className="rounded-[28px] nexo-glass-card border p-3.5 space-y-2.5"
         >
           <div className="flex items-center justify-between gap-2 px-0.5">
             <h2

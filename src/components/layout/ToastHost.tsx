@@ -23,7 +23,7 @@ export function ToastHost() {
         return (
           <div
             key={toast.id}
-            className={`pointer-events-auto animate-nexo-pop flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl border shadow-lg text-[13px] font-medium ${toneClass}`}
+            className={`pointer-events-auto animate-nexo-pop flex items-center gap-2.5 px-4 py-2.5 rounded-[26px] border shadow-lg text-[13px] font-medium ${toneClass}`}
           >
             {toast.emoji &&
               (toast.emoji.startsWith('svg:') ? (
@@ -39,7 +39,7 @@ export function ToastHost() {
                   toast.onAction?.();
                   dismissToast(toast.id);
                 }}
-                className={`px-2.5 py-1 rounded-xl text-[11.5px] font-extrabold shrink-0 nexo-tactile ${
+                className={`px-3 py-1 rounded-full text-[11.5px] font-extrabold shrink-0 nexo-tactile ${
                   toast.tone === 'success' || toast.tone === 'accent'
                     ? 'bg-white/22 hover:bg-white/30 text-current'
                     : 'bg-terracotta-soft dark:bg-terracotta/25 text-terracotta dark:text-terracotta-light'

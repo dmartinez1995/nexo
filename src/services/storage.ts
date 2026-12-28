@@ -1,5 +1,6 @@
 import { createInitialState } from '../data/mockData';
 import type { Locale, NexoState, QuestionAnswer } from '../types/nexo';
+import { normalizeJointAccount } from '../utils/finance';
 
 export const STORAGE_KEY = 'nexo_state_v1';
 const CYCLE_SHARE_MIGRATION_KEY = 'nexo_v7_cycle_share_migrated';
@@ -129,7 +130,7 @@ export function normalizeState(raw: unknown): NexoState {
   const rawHousehold = isRecord(raw.household) ? raw.household : {};
 
   return {
-    version: 7,
+    version: 8,
     activeUserId,
     auth: {
       ...fallback.auth,
@@ -225,6 +226,11 @@ export function normalizeState(raw: unknown): NexoState {
                   ...(rawSettings.finance.categoryBudgets as NexoState['settings']['finance']['categoryBudgets']),
                 }
               : fallback.settings.finance.categoryBudgets,
+            jointAccount: normalizeJointAccount(
+              isRecord(rawSettings.finance.jointAccount)
+                ? (rawSettings.finance.jointAccount as Partial<NexoState['settings']['finance']['jointAccount']>)
+                : undefined
+            ),
           }
         : fallback.settings.finance,
       currency: isRecord(rawSettings.currency)

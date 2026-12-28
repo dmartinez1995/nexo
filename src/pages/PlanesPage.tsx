@@ -434,10 +434,10 @@ export function PlanesPage() {
                 return (
                   <div
                     key={item.id}
-                    className={`rounded-[24px] p-4 border transition-colors animate-nexo-pop ${
+                    className={`rounded-[28px] p-4 border nexo-tactile animate-nexo-pop ${
                       isSoon
-                        ? 'bg-gradient-to-br from-terracotta-soft/90 to-amber-soft/50 dark:from-terracotta/20 dark:to-night-surface border-terracotta/30'
-                        : 'bg-white dark:bg-night-surface border-line dark:border-night-line'
+                        ? 'bg-gradient-to-br from-terracotta-soft/90 to-amber-soft/55 dark:from-terracotta/22 dark:to-night-surface/90 border-terracotta/30 backdrop-blur-md'
+                        : 'nexo-glass-card'
                     }`}
                   >
                     <div className="flex items-start gap-3">

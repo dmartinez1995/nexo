@@ -136,6 +136,29 @@ export type ExpenseCategory =
 
 export type SplitType = '50_50' | 'proportional' | '100_other';
 
+export type ExpenseFundingSource = 'personal' | 'joint';
+
+export type JointPriorityKind = 'fixed' | 'variable';
+
+export interface JointPriorityItem {
+  id: string;
+  label: string;
+  emoji: string;
+  kind: JointPriorityKind;
+  estimatedAmount: number;
+  /** Importe real confirmado por mes YYYY-MM (si existe, sustituye al estimado para ese mes). */
+  actualByMonth?: Record<string, number>;
+  /** Meses YYYY-MM en los que esta prioridad fija ya quedó pagada/cubierta. */
+  paidMonths?: string[];
+  note?: string;
+}
+
+export interface JointAccountConfig {
+  name: string;
+  monthlyTargetByUser: Record<UserId, number>;
+  priorities: JointPriorityItem[];
+}
+
 export interface Expense {
   id: string;
   title: string;
@@ -148,6 +171,8 @@ export interface Expense {
   date: string; // YYYY-MM-DD
   createdAt: string;
   isSettlement?: boolean;
+  /** Origen del pago: 'joint' (fondo común Revolut, no genera deuda personal) o 'personal' (default legado). */
+  fundingSource?: ExpenseFundingSource;
   note?: string;
   merchant?: string;
   isCostco?: boolean;
@@ -168,6 +193,7 @@ export interface RecurringExpense {
   frequency: RecurrenceFrequency;
   nextDueDate: string; // YYYY-MM-DD
   active: boolean;
+  fundingSource?: ExpenseFundingSource;
   isCostco?: boolean;
   prorateMonths?: number;
   note?: string;
@@ -187,6 +213,7 @@ export interface FinancePreferences {
   discreetMode: boolean;
   prorateCostco: boolean;
   categoryBudgets: Partial<Record<ExpenseCategory, number>>;
+  jointAccount: JointAccountConfig;
 }
 
 export type BuiltInMoodId =

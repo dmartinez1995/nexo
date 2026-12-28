@@ -223,7 +223,7 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 items-start">
         <div className="space-y-4 sm:space-y-5">
           {/* Termómetro de Estado de Ánimo (Selección múltiple + buscador + custom) */}
-          <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line/85 dark:border-night-line p-4 sm:p-5 shadow-[0_2px_10px_rgba(29,27,24,0.035)] space-y-3.5">
+          <section className="rounded-[30px] nexo-glass-card border p-4 sm:p-5 space-y-3.5">
             <div className="flex items-center justify-between gap-2">
               <h3 className="text-[14.5px] font-bold text-ink dark:text-night-ink flex items-center gap-2">
                 <span className="w-7 h-7 rounded-xl bg-rose-soft dark:bg-rose/20 text-rose dark:text-rose-light flex items-center justify-center shrink-0">
@@ -235,7 +235,7 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
                 id="mood-edit-btn"
                 type="button"
                 onClick={openMoodModal}
-                className="text-[11.5px] font-bold text-terracotta dark:text-terracotta-light px-2.5 py-1 rounded-full bg-terracotta-soft dark:bg-terracotta/20 hover:bg-terracotta/15 active:scale-95 transition-all shrink-0"
+                className="text-[11.5px] font-bold text-terracotta dark:text-terracotta-light px-3 py-1 rounded-full bg-terracotta-soft dark:bg-terracotta/20 hover:bg-terracotta/15 nexo-tactile shrink-0"
               >
                 {t.inicio.changeMyMood}
               </button>
@@ -357,7 +357,7 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
             <button
               type="button"
               onClick={() => onNavigateCasa('compra')}
-              className="text-left rounded-[24px] bg-white dark:bg-night-surface border border-line/85 dark:border-night-line hover:border-terracotta/45 p-4 shadow-[0_2px_10px_rgba(29,27,24,0.035)] active:scale-[0.98] transition-all flex flex-col justify-between min-h-[118px]"
+              className="text-left rounded-[28px] nexo-glass-card border hover:border-terracotta/45 p-4 nexo-tactile flex flex-col justify-between min-h-[118px]"
             >
               <div className="flex items-center justify-between">
                 <span className="w-9 h-9 rounded-2xl bg-terracotta-soft dark:bg-terracotta/20 text-terracotta dark:text-terracotta-light flex items-center justify-center">
@@ -378,7 +378,7 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
             <button
               type="button"
               onClick={() => onNavigateTab('planes')}
-              className="text-left rounded-[24px] bg-white dark:bg-night-surface border border-line/85 dark:border-night-line hover:border-sage/45 p-4 shadow-[0_2px_10px_rgba(29,27,24,0.035)] active:scale-[0.98] transition-all flex flex-col justify-between min-h-[118px]"
+              className="text-left rounded-[28px] nexo-glass-card border hover:border-sage/45 p-4 nexo-tactile flex flex-col justify-between min-h-[118px]"
             >
               <div className="flex items-center justify-between">
                 <span className="w-9 h-9 rounded-2xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light flex items-center justify-center text-[17px]">
@@ -410,7 +410,7 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
 
           {/* Tarjeta periódica calmada: armoniza con el resto del Dashboard */}
           {suggestedQuestion && (
-            <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line/85 dark:border-night-line border-l-4 border-l-amber p-4 sm:p-5 shadow-[0_2px_10px_rgba(29,27,24,0.035)] space-y-2.5">
+            <section className="rounded-[30px] nexo-glass-card border border-l-4 border-l-amber p-4 sm:p-5 space-y-2.5">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <span className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-amber dark:text-amber-light">
                   <MessageCircleHeart className="w-4 h-4" />

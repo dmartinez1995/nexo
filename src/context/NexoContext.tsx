@@ -340,6 +340,9 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
             categoryBudgets: action.patch.categoryBudgets
               ? { ...state.settings.finance.categoryBudgets, ...action.patch.categoryBudgets }
               : state.settings.finance.categoryBudgets,
+            jointAccount: action.patch.jointAccount
+              ? { ...state.settings.finance.jointAccount, ...action.patch.jointAccount }
+              : state.settings.finance.jointAccount,
           },
         },
       };
@@ -1881,6 +1884,9 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         categoryBudgets: patch.categoryBudgets
           ? { ...cur.categoryBudgets, ...patch.categoryBudgets }
           : cur.categoryBudgets,
+        jointAccount: patch.jointAccount
+          ? { ...cur.jointAccount, ...patch.jointAccount }
+          : cur.jointAccount,
       };
       dispatch({ type: 'UPDATE_FINANCE_PREFS', patch });
       syncOp('UPDATE_HOUSEHOLD_SETTINGS', { finance_prefs: next });
@@ -1898,6 +1904,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     split_percent_a: expense.splitPercentA,
     expense_date: expense.date,
     is_settlement: Boolean(expense.isSettlement),
+    funding_source: expense.fundingSource ?? 'personal',
     note: expense.note ?? null,
     merchant: expense.merchant ?? null,
     is_costco: Boolean(expense.isCostco),
@@ -1914,7 +1921,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'ADD_EXPENSE', expense });
       syncOp('UPSERT_EXPENSE', serializeExpense(expense));
       pushToast(input.isSettlement ? t.casa.settledTitle : `${input.title}`, {
-        emoji: input.isSettlement ? '🤝' : input.isCostco ? '📦' : '💶',
+        emoji: input.isSettlement ? '🤝' : input.isCostco ? '📦' : input.fundingSource === 'joint' ? '💳' : '💶',
         tone: 'success',
       });
     },
@@ -1976,6 +1983,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     frequency: r.frequency,
     next_due_date: r.nextDueDate,
     active: r.active,
+    funding_source: r.fundingSource ?? 'personal',
     is_costco: Boolean(r.isCostco),
     prorate_months: Math.max(1, Math.min(12, Math.round(r.prorateMonths ?? 1))),
     note: r.note ?? null,
@@ -2028,6 +2036,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         splitPercentA: target.splitPercentA,
         date: todayISO,
         createdAt: nowIso,
+        fundingSource: target.fundingSource ?? 'personal',
         note: target.note,
         merchant: target.isCostco ? 'Costco' : undefined,
         isCostco: Boolean(target.isCostco),

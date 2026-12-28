@@ -7,6 +7,7 @@ import type {
   CycleSymptomId,
   Expense,
   ExpenseCategory,
+  ExpenseFundingSource,
   FinancePreferences,
   HouseholdContribution,
   HouseholdMember,
@@ -28,6 +29,7 @@ import type {
   UserFavorites,
   UserId,
 } from '../types/nexo';
+import { normalizeJointAccount } from '../utils/finance';
 import {
   clearOpsForHousehold,
   enqueueOp,
@@ -38,7 +40,7 @@ import {
 import { supabase } from './supabaseClient';
 
 // ---------------------------------------------------------------------------
-// Tipos de filas PostgreSQL (espejo de supabase/migrations/001..004)
+// Tipos de filas PostgreSQL (espejo de supabase/migrations/001..005)
 // ---------------------------------------------------------------------------
 export interface HouseholdRow {
   id: string;
@@ -137,6 +139,7 @@ export interface ExpenseRow {
   merchant?: string | null;
   is_costco?: boolean | null;
   prorate_months?: number | null;
+  funding_source?: ExpenseFundingSource | null;
 }
 
 export interface RecurringExpenseRow {
@@ -153,6 +156,7 @@ export interface RecurringExpenseRow {
   active: boolean;
   is_costco: boolean;
   prorate_months: number;
+  funding_source?: ExpenseFundingSource | null;
   note: string | null;
   last_confirmed_at: string | null;
 }
@@ -442,6 +446,7 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     date: e.expense_date,
     createdAt: e.created_at,
     isSettlement: e.is_settlement,
+    fundingSource: e.funding_source === 'joint' ? 'joint' : 'personal',
     note: e.note ?? undefined,
     merchant: e.merchant ?? undefined,
     isCostco: Boolean(e.is_costco),
@@ -459,6 +464,7 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     frequency: r.frequency,
     nextDueDate: r.next_due_date,
     active: Boolean(r.active),
+    fundingSource: r.funding_source === 'joint' ? 'joint' : 'personal',
     isCostco: Boolean(r.is_costco),
     prorateMonths: typeof r.prorate_months === 'number' ? r.prorate_months : 1,
     note: r.note ?? undefined,
@@ -597,16 +603,17 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     prorateCostco: Boolean(rawFin?.prorateCostco),
     categoryBudgets: {
       supermercado: 450,
-      alquiler: 950,
-      suministros: 150,
+      alquiler: 1050,
+      suministros: 155,
       ocio: 200,
       otros: 120,
       ...(rawFin?.categoryBudgets ?? {}),
     },
+    jointAccount: normalizeJointAccount(rawFin?.jointAccount),
   };
 
   return {
-    version: 7,
+    version: 8,
     activeUserId: mySlot,
     auth: {
       isAuthenticated: true,
@@ -1320,6 +1327,7 @@ export async function migrateLocalStateToCloud(
         split_percent_a: e.splitPercentA,
         expense_date: e.date,
         is_settlement: Boolean(e.isSettlement),
+        funding_source: e.fundingSource ?? 'personal',
         note: e.note ?? null,
         merchant: e.merchant ?? null,
         is_costco: Boolean(e.isCostco),
@@ -1344,6 +1352,7 @@ export async function migrateLocalStateToCloud(
         frequency: r.frequency,
         next_due_date: r.nextDueDate,
         active: r.active,
+        funding_source: r.fundingSource ?? 'personal',
         is_costco: Boolean(r.isCostco),
         prorate_months: Math.max(1, Math.min(12, Math.round(r.prorateMonths ?? 1))),
         note: r.note ?? null,

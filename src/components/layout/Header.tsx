@@ -52,10 +52,10 @@ export function Header({ activeTab }: HeaderProps) {
       : 'text-sage dark:text-sage-light';
 
   return (
-    <header className="sticky top-0 z-30 safe-pt nexo-glass-bar border-b">
+    <header className="sticky top-0 z-30 safe-pt nexo-glass-bar border-b rounded-b-[28px]">
       <div className="safe-px h-14 flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-[#FAF8F5] dark:bg-[#141210] border border-line dark:border-night-line flex items-center justify-center shrink-0 shadow-[0_1px_4px_rgba(29,27,24,0.06)]">
+          <div className="w-9 h-9 rounded-[16px] bg-[#FAF8F5] dark:bg-[#141210] border border-line/80 dark:border-white/12 flex items-center justify-center shrink-0 shadow-[0_2px_8px_rgba(29,27,24,0.06)]">
             <NexoLogo size={28} />
           </div>
           <div className="min-w-0">
@@ -75,7 +75,7 @@ export function Header({ activeTab }: HeaderProps) {
             onClick={() => void syncNow()}
             aria-label={`${activeUser.name} · ${syncLabel}`}
             title={`${activeUser.name} · ${syncLabel}`}
-            className="flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-full bg-white dark:bg-night-surface border border-line dark:border-night-line hover:border-terracotta/40 shadow-xs active:scale-95 transition-all shrink-0"
+            className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full nexo-glass-chip border hover:border-terracotta/45 shadow-xs nexo-tactile shrink-0"
           >
             <span
               className="w-6 h-6 rounded-full flex items-center justify-center text-[12px] text-white font-bold relative shrink-0"
@@ -115,7 +115,7 @@ export function Header({ activeTab }: HeaderProps) {
             onClick={toggleActiveUser}
             aria-label={`${t.viewRolePrefix} ${partnerUser.name}`}
             title={`${activeUser.name} · ${t.viewRolePrefix} ${roleLabel}`}
-            className="flex items-center gap-2 pl-2 pr-2.5 py-1.5 rounded-full bg-white dark:bg-night-surface border border-line dark:border-night-line hover:border-terracotta/40 shadow-xs active:scale-95 transition-all shrink-0"
+            className="flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-full nexo-glass-chip border hover:border-terracotta/45 shadow-xs nexo-tactile shrink-0"
           >
             <span
               className="w-6 h-6 rounded-full flex items-center justify-center text-[12px] text-white font-bold relative shrink-0"

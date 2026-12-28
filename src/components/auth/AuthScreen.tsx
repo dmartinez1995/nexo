@@ -380,7 +380,7 @@ export function AuthScreen() {
       {/* Marca y formulario */}
       <div className="my-auto py-5 space-y-4">
         <div className="text-center space-y-2">
-          <div className="w-20 h-20 mx-auto rounded-[24px] bg-[#FAF8F5] dark:bg-[#141210] border border-line dark:border-night-line shadow-sm flex items-center justify-center animate-nexo-float">
+          <div className="w-20 h-20 mx-auto rounded-[28px] bg-[#FAF8F5] dark:bg-[#141210] border border-line/80 dark:border-white/12 shadow-sm flex items-center justify-center animate-nexo-float">
             <NexoLogo size={60} />
           </div>
           <h1 className="text-[28px] font-extrabold tracking-tight text-ink dark:text-night-ink leading-none">
@@ -407,7 +407,7 @@ export function AuthScreen() {
           ]}
         />
 
-        <div className="rounded-[28px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-5 shadow-xs space-y-3.5">
+        <div className="rounded-[32px] nexo-glass-card border p-5 space-y-3.5">
           {/* Botón Continuar con Google (deshabilitado con aviso claro si no está activo en Supabase) */}
           <div className="space-y-1">
             <button

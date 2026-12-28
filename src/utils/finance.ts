@@ -3,6 +3,9 @@ import type {
   Expense,
   ExpenseCategory,
   HouseholdContribution,
+  JointAccountConfig,
+  JointPriorityItem,
+  JointPriorityKind,
   RecurrenceFrequency,
   SplitType,
   UserId,
@@ -15,6 +18,117 @@ export const DEFAULT_CATEGORY_BUDGETS: Record<ExpenseCategory, number> = {
   ocio: 200,
   otros: 120,
 };
+
+export const DEFAULT_JOINT_ACCOUNT: JointAccountConfig = {
+  name: 'Fondo común Revolut',
+  monthlyTargetByUser: { A: 950, B: 950 },
+  priorities: [
+    {
+      id: 'jp-rent',
+      label: 'Alquiler / renta',
+      emoji: '🏠',
+      kind: 'fixed',
+      estimatedAmount: 1050,
+      note: 'Día 1–3 de cada mes',
+    },
+    {
+      id: 'jp-tv-net',
+      label: 'TV e internet',
+      emoji: '📡',
+      kind: 'fixed',
+      estimatedAmount: 45,
+      note: 'Fibra y plataformas',
+    },
+    {
+      id: 'jp-utilities',
+      label: 'Luz y gas',
+      emoji: '⚡',
+      kind: 'fixed',
+      estimatedAmount: 110,
+      note: 'Recibos del hogar',
+    },
+    {
+      id: 'jp-market',
+      label: 'Mercado / Costco',
+      emoji: '🛒',
+      kind: 'variable',
+      estimatedAmount: 420,
+      note: 'Supermercado semanal y reposición',
+    },
+    {
+      id: 'jp-extras',
+      label: 'Caprichos / extras del hogar',
+      emoji: '✨',
+      kind: 'variable',
+      estimatedAmount: 160,
+      note: 'Detalles, casa y salidas',
+    },
+  ],
+};
+
+function sanitizeMoney(raw: unknown, fallback: number): number {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) return fallback;
+  return Math.round(num * 100) / 100;
+}
+
+export function normalizeJointAccount(
+  raw?: Partial<JointAccountConfig> | null
+): JointAccountConfig {
+  const name =
+    typeof raw?.name === 'string' && raw.name.trim()
+      ? raw.name.trim().slice(0, 48)
+      : DEFAULT_JOINT_ACCOUNT.name;
+
+  const targetA = sanitizeMoney(
+    raw?.monthlyTargetByUser?.A,
+    DEFAULT_JOINT_ACCOUNT.monthlyTargetByUser.A
+  );
+  const targetB = sanitizeMoney(
+    raw?.monthlyTargetByUser?.B,
+    DEFAULT_JOINT_ACCOUNT.monthlyTargetByUser.B
+  );
+
+  let priorities: JointPriorityItem[];
+  if (Array.isArray(raw?.priorities)) {
+    priorities = raw.priorities
+      .filter((item): item is JointPriorityItem => Boolean(item && typeof item === 'object'))
+      .map((item, idx) => {
+        const kind: JointPriorityKind = item.kind === 'variable' ? 'variable' : 'fixed';
+        const actualByMonth: Record<string, number> = {};
+        if (item.actualByMonth && typeof item.actualByMonth === 'object') {
+          for (const [ym, val] of Object.entries(item.actualByMonth)) {
+            if (/^\d{4}-\d{2}$/.test(ym) && Number.isFinite(Number(val)) && Number(val) >= 0) {
+              actualByMonth[ym] = Math.round(Number(val) * 100) / 100;
+            }
+          }
+        }
+        const paidMonths = Array.isArray(item.paidMonths)
+          ? Array.from(
+              new Set(item.paidMonths.filter((m): m is string => typeof m === 'string' && /^\d{4}-\d{2}$/.test(m)))
+            )
+          : [];
+        return {
+          id: typeof item.id === 'string' && item.id.trim() ? item.id.trim() : `jp-${idx}`,
+          label: typeof item.label === 'string' && item.label.trim() ? item.label.trim().slice(0, 48) : 'Prioridad',
+          emoji: typeof item.emoji === 'string' && item.emoji.trim() ? item.emoji.trim() : '📌',
+          kind,
+          estimatedAmount: sanitizeMoney(item.estimatedAmount, 0),
+          actualByMonth: Object.keys(actualByMonth).length > 0 ? actualByMonth : undefined,
+          paidMonths: paidMonths.length > 0 ? paidMonths : undefined,
+          note: typeof item.note === 'string' && item.note.trim() ? item.note.trim().slice(0, 80) : undefined,
+        };
+      });
+  } else {
+    priorities = DEFAULT_JOINT_ACCOUNT.priorities.map((p) => ({ ...p }));
+  }
+
+  return {
+    name,
+    monthlyTargetByUser: { A: targetA, B: targetB },
+    priorities,
+  };
+}
 
 export const EXPENSE_CATEGORY_META: Record<
   ExpenseCategory,
@@ -90,6 +204,8 @@ export function calculateBalance(expenses: Expense[]): BalanceSummary {
 
   for (const exp of expenses) {
     if (!Number.isFinite(exp.amount) || exp.amount <= 0) continue;
+    // Los gastos pagados desde el fondo común Revolut no generan deuda personal entre A y B
+    if (exp.fundingSource === 'joint') continue;
     const totalCents = Math.round(exp.amount * 100);
     const paidCentsA = exp.paidBy === 'A' ? totalCents : 0;
     const shareCentsA = getShareCentsForA(exp);
@@ -300,6 +416,136 @@ export function calculateMonthlyContributions(
     byUser: { A: centsA / 100, B: centsB / 100 },
     pctA,
     pctB: totalCents > 0 ? 100 - pctA : 50,
+  };
+}
+
+export interface ResolvedJointPriority extends JointPriorityItem {
+  effectiveAmount: number;
+  isActual: boolean;
+  isPaid: boolean;
+}
+
+export interface JointFundSummary {
+  yearMonth: string;
+  loggedContributions: ContributionsSummary;
+  targetContributions: { total: number; byUser: Record<UserId, number> };
+  poolBase: number;
+  poolSource: 'logged' | 'target';
+  missingToTargetByUser: Record<UserId, number>;
+  priorities: ResolvedJointPriority[];
+  committedFixedTotal: number;
+  paidFixedTotal: number;
+  plannedVariableTotal: number;
+  jointVariableSpent: number;
+  jointFixedExpensesLogged: number;
+  personalExpensesTotal: number;
+  remainingCushion: number;
+  projectedCushion: number;
+  cushionAfterPlannedVariables: number;
+}
+
+/**
+ * Calcula el colchón mensual del fondo común (p. ej. cuenta conjunta Revolut):
+ * Colchón restante = Aportes base − Fijos comprometidos (cascada) − Gasto variable del fondo común.
+ * Los gastos de 'alquiler' y 'suministros' pagados desde el fondo común se reportan aparte en
+ * `jointFixedExpensesLogged` para evitar descontarlos dos veces junto a la cascada de fijos.
+ */
+export function calculateJointFundSummary(
+  expenses: Expense[],
+  contributions: HouseholdContribution[],
+  jointAccount: JointAccountConfig,
+  yearMonth: string,
+  options: { prorateCostco: boolean }
+): JointFundSummary {
+  const loggedContributions = calculateMonthlyContributions(contributions, yearMonth);
+  const targetA = sanitizeMoney(jointAccount.monthlyTargetByUser.A, 0);
+  const targetB = sanitizeMoney(jointAccount.monthlyTargetByUser.B, 0);
+  const targetTotalCents = Math.round(targetA * 100) + Math.round(targetB * 100);
+  const loggedTotalCents = Math.round(loggedContributions.total * 100);
+
+  const poolSource: 'logged' | 'target' = loggedTotalCents > 0 ? 'logged' : 'target';
+  const poolBaseCents = poolSource === 'logged' ? loggedTotalCents : targetTotalCents;
+
+  const missingA = Math.max(0, Math.round(targetA * 100) - Math.round(loggedContributions.byUser.A * 100)) / 100;
+  const missingB = Math.max(0, Math.round(targetB * 100) - Math.round(loggedContributions.byUser.B * 100)) / 100;
+
+  let committedFixedCents = 0;
+  let paidFixedCents = 0;
+  let plannedVariableCents = 0;
+
+  const priorities: ResolvedJointPriority[] = jointAccount.priorities.map((item) => {
+    const hasActual =
+      yearMonth !== 'all' &&
+      item.actualByMonth !== undefined &&
+      typeof item.actualByMonth[yearMonth] === 'number' &&
+      Number.isFinite(item.actualByMonth[yearMonth]);
+    const effectiveAmount = hasActual
+      ? sanitizeMoney(item.actualByMonth![yearMonth], item.estimatedAmount)
+      : sanitizeMoney(item.estimatedAmount, 0);
+    const isPaid = yearMonth !== 'all' && Boolean(item.paidMonths?.includes(yearMonth));
+    const cents = Math.round(effectiveAmount * 100);
+
+    if (item.kind === 'fixed') {
+      committedFixedCents += cents;
+      if (isPaid) paidFixedCents += cents;
+    } else {
+      plannedVariableCents += cents;
+    }
+
+    return {
+      ...item,
+      effectiveAmount,
+      isActual: hasActual,
+      isPaid,
+    };
+  });
+
+  let jointVariableCents = 0;
+  let jointFixedLoggedCents = 0;
+  let personalExpensesCents = 0;
+
+  for (const exp of expenses) {
+    if (exp.isSettlement || !Number.isFinite(exp.amount) || exp.amount <= 0) continue;
+    const slice = monthSliceCentsForExpense(exp, yearMonth, options.prorateCostco);
+    if (slice <= 0) continue;
+
+    if (exp.fundingSource === 'joint') {
+      if (exp.category === 'alquiler' || exp.category === 'suministros') {
+        jointFixedLoggedCents += slice;
+      } else {
+        jointVariableCents += slice;
+      }
+    } else {
+      personalExpensesCents += slice;
+    }
+  }
+
+  const remainingCushionCents = poolBaseCents - committedFixedCents - jointVariableCents;
+  const projectedBaseCents = Math.max(loggedTotalCents, targetTotalCents);
+  const projectedCushionCents = projectedBaseCents - committedFixedCents - jointVariableCents;
+  const cushionAfterPlannedVarCents =
+    poolBaseCents - committedFixedCents - Math.max(plannedVariableCents, jointVariableCents);
+
+  return {
+    yearMonth,
+    loggedContributions,
+    targetContributions: {
+      total: targetTotalCents / 100,
+      byUser: { A: targetA, B: targetB },
+    },
+    poolBase: poolBaseCents / 100,
+    poolSource,
+    missingToTargetByUser: { A: missingA, B: missingB },
+    priorities,
+    committedFixedTotal: committedFixedCents / 100,
+    paidFixedTotal: paidFixedCents / 100,
+    plannedVariableTotal: plannedVariableCents / 100,
+    jointVariableSpent: jointVariableCents / 100,
+    jointFixedExpensesLogged: jointFixedLoggedCents / 100,
+    personalExpensesTotal: personalExpensesCents / 100,
+    remainingCushion: remainingCushionCents / 100,
+    projectedCushion: projectedCushionCents / 100,
+    cushionAfterPlannedVariables: cushionAfterPlannedVarCents / 100,
   };
 }
 

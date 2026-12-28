@@ -70,7 +70,7 @@ export function CareTasksCard() {
   return (
     <section
       id="care-tasks-card"
-      className="rounded-[26px] bg-white dark:bg-night-surface border border-line/85 dark:border-night-line p-4 sm:p-5 shadow-[0_2px_10px_rgba(29,27,24,0.035)] space-y-3"
+      className="rounded-[30px] nexo-glass-card border p-4 sm:p-5 space-y-3"
     >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">

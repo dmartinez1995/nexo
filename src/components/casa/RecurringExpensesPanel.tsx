@@ -62,6 +62,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
   const [splitType, setSplitType] = useState<SplitType>('50_50');
   const [frequency, setFrequency] = useState<RecurrenceFrequency>('monthly');
   const [nextDueDate, setNextDueDate] = useState(() => todayISO());
+  const [fundingSource, setFundingSource] = useState<'joint' | 'personal'>('joint');
   const [isCostco, setIsCostco] = useState(false);
   const [prorateMonths, setProrateMonths] = useState(1);
 
@@ -85,6 +86,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
     setSplitType('50_50');
     setFrequency('monthly');
     setNextDueDate(today);
+    setFundingSource('joint');
     setIsCostco(false);
     setProrateMonths(1);
     setModalOpen(true);
@@ -99,6 +101,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
     setSplitType(r.splitType);
     setFrequency(r.frequency);
     setNextDueDate(r.nextDueDate);
+    setFundingSource(r.fundingSource === 'joint' ? 'joint' : 'personal');
     setIsCostco(Boolean(r.isCostco));
     setProrateMonths(r.prorateMonths ?? 1);
     setModalOpen(true);
@@ -119,6 +122,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
       frequency,
       nextDueDate,
       active: editing ? editing.active : true,
+      fundingSource,
       isCostco,
       prorateMonths: isCostco ? Math.max(1, Math.min(12, prorateMonths)) : 1,
     };
@@ -309,24 +313,47 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
             </select>
           </div>
           <div className="grid grid-cols-2 gap-2">
-            <select
-              value={paidBy}
-              onChange={(e) => setPaidBy(e.target.value as UserId)}
-              className="h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink"
-            >
-              <option value="A">{getShortName(state.users.A.name)}</option>
-              <option value="B">{getShortName(state.users.B.name)}</option>
-            </select>
-            <select
-              value={splitType}
-              onChange={(e) => setSplitType(e.target.value as SplitType)}
-              className="h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink"
-            >
-              <option value="50_50">50 / 50</option>
-              <option value="proportional">{state.settings.defaultSplitPercentA}% / {100 - state.settings.defaultSplitPercentA}%</option>
-              <option value="100_other">100% otro</option>
-            </select>
+            {(
+              [
+                { id: 'joint' as const, label: isEn ? '💳 Joint fund' : '💳 Fondo común' },
+                { id: 'personal' as const, label: isEn ? '👤 Personal' : '👤 Personal' },
+              ]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setFundingSource(opt.id)}
+                className={`h-10 rounded-full border text-[12px] font-bold nexo-tactile ${
+                  fundingSource === opt.id
+                    ? 'bg-ink dark:bg-night-ink text-cream dark:text-night border-transparent'
+                    : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
           </div>
+          {fundingSource === 'personal' && (
+            <div className="grid grid-cols-2 gap-2">
+              <select
+                value={paidBy}
+                onChange={(e) => setPaidBy(e.target.value as UserId)}
+                className="h-10 px-3 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink"
+              >
+                <option value="A">{getShortName(state.users.A.name)}</option>
+                <option value="B">{getShortName(state.users.B.name)}</option>
+              </select>
+              <select
+                value={splitType}
+                onChange={(e) => setSplitType(e.target.value as SplitType)}
+                className="h-10 px-3 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink"
+              >
+                <option value="50_50">50 / 50</option>
+                <option value="proportional">{state.settings.defaultSplitPercentA}% / {100 - state.settings.defaultSplitPercentA}%</option>
+                <option value="100_other">100% otro</option>
+              </select>
+            </div>
+          )}
           <div className="flex items-center justify-between gap-2">
             <button
               type="button"
@@ -335,7 +362,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
                 setIsCostco(next);
                 if (next && prorateMonths < 2) setProrateMonths(2);
               }}
-              className={`h-9 px-3 rounded-xl border text-[12px] font-bold ${
+              className={`h-9 px-3 rounded-full border text-[12px] font-bold nexo-tactile ${
                 isCostco
                   ? 'bg-indigo-600 text-white border-indigo-600'
                   : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-night-muted'
@@ -347,7 +374,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
               <select
                 value={prorateMonths}
                 onChange={(e) => setProrateMonths(Number(e.target.value))}
-                className="h-9 px-2.5 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12px] text-ink dark:text-night-ink"
+                className="h-9 px-2.5 rounded-full bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12px] text-ink dark:text-night-ink"
               >
                 {[1, 2, 3, 4, 6].map((m) => (
                   <option key={m} value={m}>
@@ -359,7 +386,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
           </div>
           <button
             type="submit"
-            className="w-full h-11 rounded-2xl bg-terracotta text-white font-bold text-[14px] nexo-tactile"
+            className="w-full h-11 rounded-full bg-terracotta text-white font-bold text-[14px] nexo-tactile"
           >
             {t.common.save}
           </button>
