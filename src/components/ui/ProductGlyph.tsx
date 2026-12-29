@@ -127,6 +127,19 @@ const SVG_SPECS: Record<string, { bg: string; render: () => ReactNode }> = {
       </g>
     ),
   },
+  'comida-humeda-perro': {
+    bg: '#FEF3C7',
+    render: () => (
+      <g>
+        <path d="M9 11h22l1.6 19.5a2.5 2.5 0 0 1-2.5 2.5H9.9a2.5 2.5 0 0 1-2.5-2.5L9 11z" fill="#0EA5E9" stroke="#0369A1" strokeWidth="1.5" />
+        <path d="M9 11h22l-1-3.5H10L9 11z" fill="#7DD3FC" stroke="#0369A1" strokeWidth="1.2" />
+        <path d="M13 21.5c0-2.6 3.1-4.5 7-4.5s7 1.9 7 4.5v2.2a6 6 0 0 1-6 6h-2a6 6 0 0 1-6-6v-2.2z" fill="#FEF3C7" stroke="#92400E" strokeWidth="1.2" />
+        <ellipse cx="20" cy="21.5" rx="5.2" ry="2.2" fill="#B45309" />
+        <circle cx="18" cy="21" r="1" fill="#FDE68A" />
+        <circle cx="22" cy="21.5" r="1" fill="#FDE68A" />
+      </g>
+    ),
+  },
   'gatarina': {
     bg: '#F3E8FF',
     render: () => (

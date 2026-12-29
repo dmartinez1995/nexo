@@ -13,6 +13,8 @@ import {
   Package,
   Pencil,
   Plus,
+  ReceiptText,
+  RotateCcw,
   Settings2,
   Trash2,
   Undo2,
@@ -58,6 +60,7 @@ import { FinanceReportsPanel } from './FinanceReportsPanel';
 import { FinanceSetupWizard } from './FinanceSetupWizard';
 import { JointFundPanel } from './JointFundPanel';
 import { RecurringExpensesPanel } from './RecurringExpensesPanel';
+import { SupermarketReceiptModal } from './SupermarketReceiptModal';
 
 type FinanceSubTab = 'fondo' | 'gastos' | 'bolsillo' | 'analisis';
 type GastosInnerView = 'movimientos' | 'recurrentes';
@@ -92,6 +95,7 @@ export function FinancesView() {
     updateExpense,
     deleteExpense,
     deleteExpenseBatch,
+    resetEconomyData,
     updateFinancePrefs,
     pushToast,
   } = useNexo();
@@ -114,6 +118,10 @@ export function FinancesView() {
   const [exportOpen, setExportOpen] = useState(false);
   const [undoMenuOpen, setUndoMenuOpen] = useState(false);
   const [revertConfirmOpen, setRevertConfirmOpen] = useState(false);
+  const [resetEconomyOpen, setResetEconomyOpen] = useState(false);
+  const [resetStep, setResetStep] = useState<1 | 2>(1);
+  const [receiptModalOpen, setReceiptModalOpen] = useState(false);
+  const [receiptContext, setReceiptContext] = useState<{ date?: string; store?: string }>({});
   const [lastBatch, setLastBatch] = useState<{ batchId: string; count: number } | null>(() => {
     try {
       const raw = localStorage.getItem('nexo_last_import_batch');
@@ -413,6 +421,24 @@ export function FinancesView() {
       updateExpense(editingExpense.id, payload);
     } else {
       addExpense(payload);
+      if (category === 'supermercado') {
+        const ctxDate = date;
+        const ctxStore = merchant.trim() || title.trim();
+        pushToast(
+          isEn
+            ? 'Supermarket expense logged! Add ticket items?'
+            : 'Compra de súper guardada. ¿Añadir productos a Mercado?',
+          {
+            emoji: '🧾',
+            tone: 'accent',
+            actionLabel: isEn ? 'Add receipt' : 'Añadir ticket',
+            onAction: () => {
+              setReceiptContext({ date: ctxDate, store: ctxStore });
+              setReceiptModalOpen(true);
+            },
+          }
+        );
+      }
     }
     setModalOpen(false);
   };
@@ -548,6 +574,20 @@ export function FinancesView() {
                 className="w-full text-left px-3 py-2 rounded-xl text-[12px] font-semibold text-ink dark:text-night-ink hover:bg-cream-deep dark:hover:bg-night-elevated disabled:opacity-40"
               >
                 {isEn ? 'Restore previous snapshot' : 'Restaurar snapshot local previo'}
+              </button>
+              <div className="my-1 border-t border-line/70 dark:border-night-line" />
+              <button
+                id="finance-reset-open-btn"
+                type="button"
+                onClick={() => {
+                  setUndoMenuOpen(false);
+                  setResetStep(1);
+                  setResetEconomyOpen(true);
+                }}
+                className="w-full text-left px-3 py-2 rounded-xl text-[12px] font-bold text-rose dark:text-rose-light hover:bg-rose-soft/70 dark:hover:bg-rose/15 flex items-center gap-1.5"
+              >
+                <RotateCcw className="w-3.5 h-3.5 shrink-0" />
+                {isEn ? 'Reset economy data…' : 'Reiniciar economía…'}
               </button>
             </div>
           )}
@@ -902,32 +942,46 @@ export function FinancesView() {
         </div>
       ) : (
         <div className="space-y-3">
-          {/* Sub-selector compacto: Movimientos vs Recurrentes */}
-          <div className="flex items-center gap-2">
-            {(
-              [
-                { id: 'movimientos' as const, label: isEn ? 'Ledger' : 'Movimientos' },
-                {
-                  id: 'recurrentes' as const,
-                  label: isEn
-                    ? `Recurring (${activeRecurringCount})`
-                    : `Recurrentes (${activeRecurringCount})`,
-                },
-              ]
-            ).map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setGastosView(opt.id)}
-                className={`h-8 px-3.5 rounded-full text-[12px] font-bold border nexo-tactile ${
-                  gastosView === opt.id
-                    ? 'bg-ink dark:bg-night-ink text-cream dark:text-night border-transparent'
-                    : 'nexo-glass-chip text-ink-soft dark:text-night-muted'
-                }`}
-              >
-                {opt.label}
-              </button>
-            ))}
+          {/* Sub-selector compacto: Movimientos vs Recurrentes + Ticket → Mercado */}
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-2">
+              {(
+                [
+                  { id: 'movimientos' as const, label: isEn ? 'Ledger' : 'Movimientos' },
+                  {
+                    id: 'recurrentes' as const,
+                    label: isEn
+                      ? `Recurring (${activeRecurringCount})`
+                      : `Recurrentes (${activeRecurringCount})`,
+                  },
+                ]
+              ).map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setGastosView(opt.id)}
+                  className={`h-8 px-3.5 rounded-full text-[12px] font-bold border nexo-tactile ${
+                    gastosView === opt.id
+                      ? 'bg-ink dark:bg-night-ink text-cream dark:text-night border-transparent'
+                      : 'nexo-glass-chip text-ink-soft dark:text-night-muted'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+            <button
+              id="finance-ticket-to-market-btn"
+              type="button"
+              onClick={() => {
+                setReceiptContext({ date: todayISO(), store: '' });
+                setReceiptModalOpen(true);
+              }}
+              className="h-8 px-3 rounded-full bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light border border-sage/30 text-[11.5px] font-bold flex items-center gap-1.5 nexo-tactile"
+            >
+              <ReceiptText className="w-3.5 h-3.5" />
+              <span>{isEn ? 'Receipt → Market' : 'Ticket → Mercado'}</span>
+            </button>
           </div>
 
           {gastosView === 'recurrentes' ? (
@@ -1665,6 +1719,136 @@ export function FinancesView() {
 
       {/* Asistente guiado de configuración de Finanzas */}
       <FinanceSetupWizard open={setupOpen} onClose={() => setSetupOpen(false)} />
+
+      {/* Modal: Reiniciar economía (volver a un punto o borrar todo solo en Economía) */}
+      <Modal
+        open={resetEconomyOpen}
+        onClose={() => {
+          setResetEconomyOpen(false);
+          setResetStep(1);
+        }}
+        title={isEn ? 'Reset Economy data' : 'Reiniciar datos de Economía'}
+        subtitle={
+          isEn
+            ? 'Choose where to roll back. Market, Plans, Cycle, and your account are never touched.'
+            : 'Elige a qué punto quieres volver. Mercado, Planes, Ciclo y tu cuenta no se tocan.'
+        }
+      >
+        {resetStep === 1 ? (
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              disabled={!lastBatch}
+              onClick={() => {
+                setResetEconomyOpen(false);
+                setRevertConfirmOpen(true);
+              }}
+              className="w-full p-3.5 rounded-[22px] bg-white dark:bg-night-elevated border border-line dark:border-night-line text-left hover:border-amber/50 disabled:opacity-45 nexo-tactile"
+            >
+              <p className="text-[13px] font-bold text-ink dark:text-night-ink">
+                {lastBatch
+                  ? isEn
+                    ? `1. Revert last import (${lastBatch.count} items)`
+                    : `1. Revertir última importación (${lastBatch.count} mov.)`
+                  : isEn
+                  ? '1. No recent import batch'
+                  : '1. Sin importación reciente'}
+              </p>
+              <p className="text-[11px] text-ink-soft dark:text-night-muted mt-0.5">
+                {isEn
+                  ? 'Deletes only rows created in the last CSV/PDF import.'
+                  : 'Borra solo los movimientos creados en el último CSV/PDF.'}
+              </p>
+            </button>
+
+            <button
+              type="button"
+              disabled={!hasSnapshot}
+              onClick={() => {
+                restoreSnapshot();
+                setResetEconomyOpen(false);
+              }}
+              className="w-full p-3.5 rounded-[22px] bg-white dark:bg-night-elevated border border-line dark:border-night-line text-left hover:border-amber/50 disabled:opacity-45 nexo-tactile"
+            >
+              <p className="text-[13px] font-bold text-ink dark:text-night-ink">
+                {isEn ? '2. Restore previous snapshot' : '2. Restaurar punto anterior (snapshot)'}
+              </p>
+              <p className="text-[11px] text-ink-soft dark:text-night-muted mt-0.5">
+                {isEn
+                  ? 'Restores joint fund targets & priorities from before your last import.'
+                  : 'Recupera las cuotas y prioridades del fondo previas a tu última importación.'}
+              </p>
+            </button>
+
+            <button
+              id="finance-reset-all-step1-btn"
+              type="button"
+              onClick={() => setResetStep(2)}
+              className="w-full p-3.5 rounded-[22px] bg-rose-soft/60 dark:bg-rose/15 border border-rose/35 text-left hover:bg-rose-soft dark:hover:bg-rose/25 nexo-tactile"
+            >
+              <p className="text-[13px] font-bold text-rose dark:text-rose-light flex items-center gap-1.5">
+                <Trash2 className="w-4 h-4 shrink-0" />
+                {isEn ? '3. Erase all Economy data…' : '3. Borrar toda la Economía…'}
+              </p>
+              <p className="text-[11px] text-rose/85 dark:text-rose-light/85 mt-0.5">
+                {isEn
+                  ? `Removes ${state.expenses.length} expenses, ${(state.recurringExpenses ?? []).length} recurring, and ${(state.contributions ?? []).length} contributions.`
+                  : `Elimina ${state.expenses.length} gastos, ${(state.recurringExpenses ?? []).length} recurrentes y ${(state.contributions ?? []).length} aportes.`}
+              </p>
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-rose-soft/75 dark:bg-rose/15 border border-rose/40 p-3.5 text-[12.5px] text-ink dark:text-night-ink space-y-1">
+              <p className="font-extrabold text-rose dark:text-rose-light">
+                {isEn ? 'Final confirmation' : 'Confirmación final'}
+              </p>
+              <p>
+                {isEn
+                  ? 'This will delete all expenses, recurring bills, and contributions in this household (local & cloud sync).'
+                  : 'Se borrarán todos los gastos, recurrentes y aportes de este hogar (local y nube).'}
+              </p>
+              <p className="text-[11.5px] text-ink-soft dark:text-night-muted font-semibold">
+                {isEn
+                  ? 'Market list, Plans, Cycle, moods and your account stay intact.'
+                  : 'Mercado, Planes, Ciclo, ánimos y tu cuenta siguen intactos.'}
+              </p>
+            </div>
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setResetStep(1)}
+                className="h-10 px-4 rounded-full border border-line dark:border-night-line text-[12.5px] font-bold text-ink-soft dark:text-night-muted"
+              >
+                {isEn ? 'Back' : 'Volver'}
+              </button>
+              <button
+                id="finance-reset-all-confirm-btn"
+                type="button"
+                onClick={() => {
+                  resetEconomyData();
+                  setLastBatch(null);
+                  setLastAction(null);
+                  setResetStep(1);
+                  setResetEconomyOpen(false);
+                }}
+                className="h-10 px-4 rounded-full bg-rose text-white text-[12.5px] font-bold nexo-tactile"
+              >
+                {isEn ? 'Yes, erase Economy' : 'Sí, borrar Economía'}
+              </button>
+            </div>
+          </div>
+        )}
+      </Modal>
+
+      {/* Modal local: Ticket de supermercado → Historial de Mercado */}
+      <SupermarketReceiptModal
+        key={receiptModalOpen ? `open-${receiptContext.date ?? ''}-${receiptContext.store ?? ''}` : 'closed'}
+        open={receiptModalOpen}
+        onClose={() => setReceiptModalOpen(false)}
+        initialDate={receiptContext.date}
+        initialStore={receiptContext.store}
+      />
     </div>
   );
 }

@@ -1,4 +1,4 @@
-import { CalendarHeart, HeartHandshake, Home, ShoppingBag, type LucideIcon } from 'lucide-react';
+import { CalendarHeart, HeartHandshake, Home, ShoppingBag, Wallet, type LucideIcon } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import type { MainTab } from '../../types/nexo';
 
@@ -10,6 +10,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { id: 'inicio', Icon: Home },
   { id: 'casa', Icon: ShoppingBag },
+  { id: 'economia', Icon: Wallet },
   { id: 'planes', Icon: CalendarHeart },
   { id: 'nosotros', Icon: HeartHandshake },
 ];
@@ -21,7 +22,9 @@ interface BottomNavProps {
 }
 
 export function BottomNav({ activeTab, onChange, cartCount }: BottomNavProps) {
-  const { t } = useNexo();
+  const { t, state } = useNexo();
+  const showFinance = state.settings.finance.showFinanceTab !== false;
+  const visibleItems = showFinance ? NAV_ITEMS : NAV_ITEMS.filter((it) => it.id !== 'economia');
 
   return (
     <div className="pointer-events-none fixed bottom-0 left-1/2 -translate-x-1/2 w-full max-w-[460px] sm:max-w-[700px] lg:max-w-[880px] z-30 safe-pb px-3">
@@ -29,8 +32,8 @@ export function BottomNav({ activeTab, onChange, cartCount }: BottomNavProps) {
         aria-label="Navegación principal"
         className="pointer-events-auto nexo-glass-dock rounded-[32px] border p-1.5"
       >
-        <div className="grid grid-cols-4 gap-1">
-          {NAV_ITEMS.map(({ id, Icon }) => {
+        <div className={`grid gap-1 ${visibleItems.length === 5 ? 'grid-cols-5' : 'grid-cols-4'}`}>
+          {visibleItems.map(({ id, Icon }) => {
             const isActive = activeTab === id;
             return (
               <button
@@ -53,7 +56,7 @@ export function BottomNav({ activeTab, onChange, cartCount }: BottomNavProps) {
                     </span>
                   )}
                 </span>
-                <span className={`text-[10.5px] leading-none ${isActive ? 'font-extrabold' : 'font-semibold'}`}>
+                <span className={`text-[10px] leading-none truncate max-w-full px-0.5 ${isActive ? 'font-extrabold' : 'font-semibold'}`}>
                   {t.nav[id]}
                 </span>
               </button>

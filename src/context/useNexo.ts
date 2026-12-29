@@ -136,6 +136,10 @@ export interface NexoContextValue {
     store?: string;
     urgency?: ShoppingUrgency;
     isBulkRestock?: boolean;
+    buyCount?: number;
+    lastBoughtAt?: string;
+    buyHistory?: string[];
+    avgIntervalDays?: number;
   }) => void;
   updateShoppingItem: (id: string, patch: Partial<Omit<ShoppingItem, 'id'>>) => void;
   deleteShoppingItem: (id: string) => void;
@@ -145,6 +149,7 @@ export interface NexoContextValue {
   updateExpense: (id: string, patch: Partial<Omit<Expense, 'id'>>) => void;
   deleteExpense: (id: string) => void;
   deleteExpenseBatch: (batchId: string) => number;
+  resetEconomyData: () => void;
   addRecurringExpense: (input: Omit<RecurringExpense, 'id'>) => void;
   updateRecurringExpense: (id: string, patch: Partial<Omit<RecurringExpense, 'id'>>) => void;
   deleteRecurringExpense: (id: string) => void;

@@ -2,7 +2,7 @@ export type UserId = 'A' | 'B';
 
 export type Locale = 'es-VE' | 'es-ES' | 'en';
 
-export type MainTab = 'inicio' | 'casa' | 'planes' | 'nosotros';
+export type MainTab = 'inicio' | 'casa' | 'economia' | 'planes' | 'nosotros';
 export type CasaSubTab = 'compra' | 'finanzas';
 export type PlanesSubTab = 'fechas' | 'bucket';
 export type NosotrosSubTab = 'match' | 'favoritos' | 'ajustes';

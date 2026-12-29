@@ -1829,6 +1829,10 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       store?: string;
       urgency?: ShoppingUrgency;
       isBulkRestock?: boolean;
+      buyCount?: number;
+      lastBoughtAt?: string;
+      buyHistory?: string[];
+      avgIntervalDays?: number;
     }) => {
       const cur = stateRef.current;
       const item: ShoppingItem = {
@@ -1843,8 +1847,10 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         store: input.store?.trim() || undefined,
         urgency: input.urgency ?? 'normal',
         isBulkRestock: Boolean(input.isBulkRestock),
-        buyCount: 0,
-        buyHistory: [],
+        buyCount: input.buyCount ?? 0,
+        lastBoughtAt: input.lastBoughtAt,
+        buyHistory: input.buyHistory ?? [],
+        avgIntervalDays: input.avgIntervalDays,
       };
       dispatch({ type: 'ADD_SHOPPING_ITEM', item });
       syncOp('UPSERT_SHOPPING_ITEM', serializeShoppingItem(item));
@@ -2042,6 +2048,31 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     },
     [syncOp]
   );
+
+  const resetEconomyData = useCallback(() => {
+    const snap = stateRef.current;
+    for (const exp of snap.expenses) {
+      dispatch({ type: 'DELETE_EXPENSE', id: exp.id });
+      syncOp('DELETE_EXPENSE', { client_id: exp.id });
+    }
+    for (const rec of snap.recurringExpenses ?? []) {
+      dispatch({ type: 'DELETE_RECURRING_EXPENSE', id: rec.id });
+      syncOp('DELETE_RECURRING_EXPENSE', { client_id: rec.id });
+    }
+    for (const ctr of snap.contributions ?? []) {
+      dispatch({ type: 'DELETE_CONTRIBUTION', id: ctr.id });
+      syncOp('DELETE_CONTRIBUTION', { client_id: ctr.id });
+    }
+    try {
+      localStorage.removeItem('nexo_last_import_batch');
+    } catch {
+      // Ignorar cuota
+    }
+    pushToast(
+      locale === 'en' ? 'Economy data reset' : 'Datos de Economía reiniciados',
+      { emoji: '🧹', tone: 'neutral' }
+    );
+  }, [locale, pushToast, syncOp]);
 
   const serializeRecurring = (r: RecurringExpense) => ({
     client_id: r.id,
@@ -2865,6 +2896,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       updateExpense,
       deleteExpense,
       deleteExpenseBatch,
+      resetEconomyData,
       addRecurringExpense,
       updateRecurringExpense,
       deleteRecurringExpense,
@@ -2954,6 +2986,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       updateExpense,
       deleteExpense,
       deleteExpenseBatch,
+      resetEconomyData,
       addRecurringExpense,
       updateRecurringExpense,
       deleteRecurringExpense,

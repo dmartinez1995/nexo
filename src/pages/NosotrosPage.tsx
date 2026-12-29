@@ -6,9 +6,17 @@ import { SegmentedControl } from '../components/ui/SegmentedControl';
 import { useNexo } from '../context/useNexo';
 import type { NosotrosSubTab } from '../types/nexo';
 
-export function NosotrosPage() {
+interface NosotrosPageProps {
+  subTab?: NosotrosSubTab;
+  onSubTabChange?: (sub: NosotrosSubTab) => void;
+}
+
+export function NosotrosPage({ subTab: controlledSubTab, onSubTabChange }: NosotrosPageProps) {
   const { t, state } = useNexo();
-  const [subTab, setSubTab] = useState<NosotrosSubTab>('match');
+  const [internalSubTab, setInternalSubTab] = useState<NosotrosSubTab>('match');
+
+  const subTab = controlledSubTab ?? internalSubTab;
+  const setSubTab = onSubTabChange ?? setInternalSubTab;
 
   const matchCount = state.matchIdeas.filter(
     (m) => m.votes.A === 'like' && m.votes.B === 'like'

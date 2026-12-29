@@ -11,6 +11,7 @@ import {
   Plus,
   Search,
   ShoppingBasket,
+  Wallet,
   X,
 } from 'lucide-react';
 import { useNexo } from '../context/useNexo';
@@ -30,6 +31,12 @@ import {
 import { formatCountdownText } from '../i18n/translations';
 import type { CasaSubTab, MainTab, QuestionAnswer, UserId } from '../types/nexo';
 import { formatRelativeTimeEs, getCountdownDays } from '../utils/dates';
+import {
+  calculateJointFundSummary,
+  formatMoney,
+  getCurrentYearMonth,
+  getVisibleExpenses,
+} from '../utils/finance';
 import { getShortName } from '../utils/names';
 import { CareTasksCard } from '../components/inicio/CareTasksCard';
 import { CycleModule } from '../components/inicio/CycleModule';
@@ -136,6 +143,50 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
       .sort((a, b) => a.days - b.days);
     return upcoming[0] ?? null;
   }, [state.importantDates]);
+
+  const showFinanceWidget = state.settings.finance.showFinanceTab !== false;
+  const economySummary = useMemo(() => {
+    if (!showFinanceWidget) return null;
+    const fin = state.settings.finance;
+    const mode = fin.financeMode ?? 'joint_and_personal';
+    const currentMonth = getCurrentYearMonth();
+    const visible = getVisibleExpenses(state.expenses, state.activeUserId);
+    const monthExpenses = visible.filter(
+      (e) => !e.isSettlement && e.date.slice(0, 7) === currentMonth
+    );
+    const joint = calculateJointFundSummary(
+      visible,
+      state.contributions ?? [],
+      fin.jointAccount,
+      currentMonth,
+      { prorateCostco: Boolean(fin.prorateCostco) }
+    );
+    const personalTotal = monthExpenses
+      .filter((e) => e.expenseScope === 'personal' || e.isPrivate)
+      .reduce((sum, e) => sum + e.amount, 0);
+    const householdTotal = monthExpenses
+      .filter((e) => e.expenseScope !== 'personal' && !e.isPrivate)
+      .reduce((sum, e) => sum + e.amount, 0);
+    return {
+      mode,
+      discreet: Boolean(fin.discreetMode),
+      currency: state.settings.currency,
+      jointName: fin.jointAccount.name,
+      remainingCushion: joint.remainingCushion,
+      committedFixedTotal: joint.committedFixedTotal,
+      jointVariableSpent: joint.jointVariableSpent,
+      pendingReimbursementsCount: joint.pendingReimbursements.length,
+      personalTotal,
+      householdTotal,
+    };
+  }, [
+    showFinanceWidget,
+    state.activeUserId,
+    state.contributions,
+    state.expenses,
+    state.settings.currency,
+    state.settings.finance,
+  ]);
 
   const [todayDate] = useState(() => new Date());
   const [greeting] = useState<'morning' | 'afternoon' | 'evening'>(() => {
@@ -407,6 +458,85 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
               </div>
             </button>
           </section>
+
+          {/* Resumen rápido de Economía (pulsa para abrir la pestaña principal Economía) */}
+          {economySummary && (
+            <button
+              id="inicio-economy-widget"
+              type="button"
+              onClick={() => onNavigateTab('economia')}
+              className="w-full text-left rounded-[28px] nexo-glass-card border hover:border-sage/50 p-4 nexo-tactile flex items-center justify-between gap-3"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <span className="w-11 h-11 rounded-2xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light flex items-center justify-center shrink-0">
+                  <Wallet className="w-[21px] h-[21px]" />
+                </span>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-ink-soft dark:text-night-muted truncate">
+                    {economySummary.mode === 'joint_and_personal'
+                      ? `${economySummary.jointName} · ${isEn ? 'Remaining cushion' : 'Colchón del mes'}`
+                      : economySummary.mode === 'simple_personal'
+                      ? isEn
+                        ? 'My pocket · This month'
+                        : 'Mi bolsillo · Este mes'
+                      : isEn
+                      ? 'Household spend · This month'
+                      : 'Gasto del hogar · Este mes'}
+                  </p>
+                  <p
+                    className={`text-[22px] font-extrabold leading-tight tabular-nums ${
+                      economySummary.mode === 'joint_and_personal' && economySummary.remainingCushion < 0
+                        ? 'text-rose dark:text-rose-light'
+                        : 'text-ink dark:text-night-ink'
+                    }`}
+                  >
+                    {economySummary.discreet
+                      ? '••••'
+                      : formatMoney(
+                          economySummary.mode === 'joint_and_personal'
+                            ? economySummary.remainingCushion
+                            : economySummary.mode === 'simple_personal'
+                            ? economySummary.personalTotal
+                            : economySummary.householdTotal,
+                          economySummary.currency
+                        )}
+                  </p>
+                  <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                    {economySummary.mode === 'joint_and_personal' ? (
+                      <>
+                        <span className="px-2 py-0.5 rounded-full bg-cream-deep/80 dark:bg-night-elevated text-[10.5px] font-semibold text-ink-soft dark:text-night-muted tabular-nums">
+                          {isEn ? 'Fixed' : 'Fijos'}:{' '}
+                          {economySummary.discreet
+                            ? '••'
+                            : formatMoney(economySummary.committedFixedTotal, economySummary.currency)}
+                        </span>
+                        <span className="px-2 py-0.5 rounded-full bg-cream-deep/80 dark:bg-night-elevated text-[10.5px] font-semibold text-ink-soft dark:text-night-muted tabular-nums">
+                          {isEn ? 'Var.' : 'Variable'}:{' '}
+                          {economySummary.discreet
+                            ? '••'
+                            : formatMoney(economySummary.jointVariableSpent, economySummary.currency)}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="px-2 py-0.5 rounded-full bg-cream-deep/80 dark:bg-night-elevated text-[10.5px] font-semibold text-ink-soft dark:text-night-muted tabular-nums">
+                        {isEn ? 'Personal' : 'Personal'}:{' '}
+                        {economySummary.discreet
+                          ? '••'
+                          : formatMoney(economySummary.personalTotal, economySummary.currency)}
+                      </span>
+                    )}
+                    {economySummary.pendingReimbursementsCount > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-amber-soft dark:bg-amber/20 text-[10.5px] font-bold text-amber dark:text-amber-light">
+                        {economySummary.pendingReimbursementsCount}{' '}
+                        {isEn ? 'to settle' : 'pend.'}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+              <ArrowRight className="w-4 h-4 text-ink-soft dark:text-night-muted shrink-0" />
+            </button>
+          )}
 
           {/* Tarjeta periódica calmada: armoniza con el resto del Dashboard */}
           {suggestedQuestion && (

@@ -290,10 +290,11 @@ export interface TranslationPack {
 
 const ES_VE: TranslationPack = {
   dateLocale: 'es-VE',
-  nav: { inicio: 'Inicio', casa: 'Casa', planes: 'Planes', nosotros: 'Nosotros' },
+  nav: { inicio: 'Inicio', casa: 'Mercado', economia: 'Economía', planes: 'Planes', nosotros: 'Nosotros' },
   header: {
     inicio: { title: 'Nexo', subtitle: 'Nuestro día a día' },
-    casa: { title: 'Casa', subtitle: 'Mercado y cuentas claras' },
+    casa: { title: 'Mercado', subtitle: 'Lista inteligente y despensa' },
+    economia: { title: 'Economía', subtitle: 'Fondo común, bolsillo e informes' },
     planes: { title: 'Planes', subtitle: 'Fechas clave e ideas' },
     nosotros: { title: 'Nosotros', subtitle: 'Conexión, gustos y ajustes' },
   },
@@ -627,7 +628,8 @@ const ES_ES: TranslationPack = {
   dateLocale: 'es-ES',
   header: {
     inicio: { title: 'Nexo', subtitle: 'Nuestro día a día' },
-    casa: { title: 'Casa', subtitle: 'Compra y cuentas claras' },
+    casa: { title: 'Mercado', subtitle: 'Lista inteligente y despensa' },
+    economia: { title: 'Economía', subtitle: 'Fondo común, bolsillo e informes' },
     planes: { title: 'Planes', subtitle: 'Fechas clave e ideas' },
     nosotros: { title: 'Nosotros', subtitle: 'Conexión, gustos y ajustes' },
   },
@@ -750,10 +752,11 @@ const ES_ES: TranslationPack = {
 
 const EN: TranslationPack = {
   dateLocale: 'en-US',
-  nav: { inicio: 'Home', casa: 'Home Hub', planes: 'Plans', nosotros: 'Us' },
+  nav: { inicio: 'Home', casa: 'Market', economia: 'Finance', planes: 'Plans', nosotros: 'Us' },
   header: {
     inicio: { title: 'Nexo', subtitle: 'Our day to day' },
-    casa: { title: 'Home Hub', subtitle: 'Groceries & shared bills' },
+    casa: { title: 'Market', subtitle: 'Smart groceries & pantry' },
+    economia: { title: 'Finance', subtitle: 'Joint fund, wallet & reports' },
     planes: { title: 'Plans', subtitle: 'Key dates & bucket list' },
     nosotros: { title: 'Us', subtitle: 'Connection, tastes & settings' },
   },

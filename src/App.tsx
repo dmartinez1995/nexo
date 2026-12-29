@@ -1,5 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { AuthScreen } from './components/auth/AuthScreen';
+import { FinancesView } from './components/casa/FinancesView';
 import { BottomNav } from './components/layout/BottomNav';
 import { Header } from './components/layout/Header';
 import { ToastHost } from './components/layout/ToastHost';
@@ -11,19 +12,33 @@ import { CasaPage } from './pages/CasaPage';
 import { InicioPage } from './pages/InicioPage';
 import { NosotrosPage } from './pages/NosotrosPage';
 import { PlanesPage } from './pages/PlanesPage';
-import type { CasaSubTab, MainTab } from './types/nexo';
+import type { CasaSubTab, MainTab, NosotrosSubTab } from './types/nexo';
 
 function AppShell() {
   const { state, activeUser } = useNexo();
   const [activeTab, setActiveTab] = useState<MainTab>('inicio');
-  const [casaSubTab, setCasaSubTab] = useState<CasaSubTab>('compra');
+  const [nosotrosSubTab, setNosotrosSubTab] = useState<NosotrosSubTab>('match');
 
+  const showFinance = state.settings.finance.showFinanceTab !== false;
   const cartCount = state.shopping.filter((item) => item.inCart).length;
 
-  const navigateToCasa = useCallback((sub: CasaSubTab) => {
-    setCasaSubTab(sub);
-    setActiveTab('casa');
+  const navigateToCasa = useCallback(
+    (sub: CasaSubTab) => {
+      if (sub === 'finanzas' && showFinance) {
+        setActiveTab('economia');
+      } else {
+        setActiveTab('casa');
+      }
+    },
+    [showFinance]
+  );
+
+  const openSettings = useCallback(() => {
+    setNosotrosSubTab('ajustes');
+    setActiveTab('nosotros');
   }, []);
+
+  const effectiveTab: MainTab = activeTab === 'economia' && !showFinance ? 'inicio' : activeTab;
 
   const needsOnboarding = state.auth.isAuthenticated && activeUser.onboardingDone === false;
   const onboardingInitialQuestion = useMemo(() => {
@@ -43,21 +58,22 @@ function AppShell() {
 
   return (
     <div className="min-h-dvh w-full max-w-[460px] sm:max-w-[700px] lg:max-w-[880px] mx-auto bg-cream/75 dark:bg-[#141210]/80 sm:bg-cream/65 dark:sm:bg-[#141210]/70 sm:shadow-[0_0_60px_rgba(29,27,24,0.08)] dark:sm:shadow-[0_0_70px_rgba(0,0,0,0.48)] flex flex-col relative overflow-x-hidden">
-      <Header activeTab={activeTab} />
+      <Header activeTab={effectiveTab} onOpenSettings={openSettings} />
       <ToastHost />
 
       <main className="flex-1 safe-px pt-4 sm:pt-5 pb-32">
-        {activeTab === 'inicio' && (
+        {effectiveTab === 'inicio' && (
           <InicioPage onNavigateTab={setActiveTab} onNavigateCasa={navigateToCasa} />
         )}
-        {activeTab === 'casa' && (
-          <CasaPage subTab={casaSubTab} onSubTabChange={setCasaSubTab} />
+        {effectiveTab === 'casa' && <CasaPage />}
+        {effectiveTab === 'economia' && showFinance && <FinancesView />}
+        {effectiveTab === 'planes' && <PlanesPage />}
+        {effectiveTab === 'nosotros' && (
+          <NosotrosPage subTab={nosotrosSubTab} onSubTabChange={setNosotrosSubTab} />
         )}
-        {activeTab === 'planes' && <PlanesPage />}
-        {activeTab === 'nosotros' && <NosotrosPage />}
       </main>
 
-      <BottomNav activeTab={activeTab} onChange={setActiveTab} cartCount={cartCount} />
+      <BottomNav activeTab={effectiveTab} onChange={setActiveTab} cartCount={cartCount} />
 
       <QuestionFlowModal
         open={needsOnboarding}

@@ -307,8 +307,8 @@ export const DEFAULT_SHOPPING_CATALOG: DefaultCatalogItem[] = [
   { clientId: 'cat-utiles-lonchera', name: 'Lonchera / Útiles', emoji: '🎒', category: 'bebes', note: 'Colegio o paseo', tags: ['colores', 'mochila', 'escuela'] },
 
   // === MASCOTAS (16) ===
-  { clientId: 'cat-perrarina', name: 'Perrarina / Pienso perro', emoji: 'svg:perrarina', category: 'mascotas', note: 'Saco', tags: ['benito', 'comida perro', 'croquetas'] },
-  { clientId: 'cat-comida-humeda-perro', name: 'Comida húmeda perro', emoji: '🥫', category: 'mascotas', note: 'Latas o sobres', tags: ['perro', 'benito'] },
+  { clientId: 'cat-perrarina', name: 'Pienso seco perro (NFTCane)', emoji: 'svg:perrarina', category: 'mascotas', note: 'Saco · Beni', tags: ['perrarina', 'nftcane', 'nft cane', 'pienso seco', 'beni', 'benito', 'comida perro', 'croquetas'] },
+  { clientId: 'cat-comida-humeda-perro', name: 'Comida húmeda perro (Food for Joe)', emoji: 'svg:comida-humeda-perro', category: 'mascotas', note: 'Sobres · Beni', tags: ['perro', 'beni', 'benito', 'food for joe', 'foodforjoe', 'comida húmeda', 'comida humeda'] },
   { clientId: 'cat-premios-perro', name: 'Premios / Snacks perro', emoji: '🦴', category: 'mascotas', note: 'Bolsa', tags: ['chuches', 'benito', 'galletas perro'] },
   { clientId: 'cat-hueso-dental', name: 'Hueso dental / Dentastix', emoji: '🦴', category: 'mascotas', note: 'Pack semanal', tags: ['dientes perro', 'aliento'] },
   { clientId: 'cat-bolsas-caca', name: 'Bolsas de caca', emoji: 'svg:bolsas-caca', category: 'mascotas', note: 'Pack rollos', tags: ['benito', 'paseo', 'poop bags'] },
