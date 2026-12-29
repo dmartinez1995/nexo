@@ -207,6 +207,64 @@ export function SettingsView() {
         </button>
       </section>
 
+      {/* Asistente de identificación de comercios desconocidos (opt-in) */}
+      <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 flex items-center justify-between gap-3">
+        <div className="min-w-0">
+          <h3 className="text-[14px] font-bold text-ink dark:text-[#F4EFEA]">
+            {isEn ? 'Smart merchant lookup (opt-in AI)' : 'Identificación de comercios (IA opt-in)'}
+          </h3>
+          <p className="text-[11.5px] text-ink-soft dark:text-[#A89F95] mt-0.5 leading-snug">
+            {isEn
+              ? 'Only sends the clean merchant name when you tap "Identify". Never sends amounts, dates or IBANs.'
+              : 'Solo consulta el nombre limpio del comercio cuando pulsas «Identificar». Nunca envía importes, fechas ni IBAN.'}
+          </p>
+          <p className="text-[10.5px] font-bold text-sage dark:text-sage-light mt-1">
+            {state.settings.finance.aiLookupConsent === 'accepted'
+              ? isEn
+                ? 'Active (accepted)'
+                : 'Activo (aceptado)'
+              : state.settings.finance.aiLookupConsent === 'declined'
+              ? isEn
+                ? 'Disabled (local only)'
+                : 'Desactivado (solo local)'
+              : isEn
+              ? 'Will ask before first use'
+              : 'Pedirá permiso antes del primer uso'}
+          </p>
+        </div>
+        <button
+          id="settings-toggle-ai-lookup"
+          type="button"
+          role="switch"
+          aria-checked={state.settings.finance.aiLookupConsent === 'accepted'}
+          onClick={() => {
+            const next = state.settings.finance.aiLookupConsent === 'accepted' ? 'declined' : 'accepted';
+            updateFinancePrefs({ aiLookupConsent: next });
+            pushToast(
+              next === 'accepted'
+                ? isEn
+                  ? 'Merchant lookup enabled'
+                  : 'Identificación de comercios activada'
+                : isEn
+                ? 'Local-only mode enabled'
+                : 'Modo solo local activado',
+              { emoji: next === 'accepted' ? '🤖' : '🛡️', tone: 'neutral' }
+            );
+          }}
+          className={`w-12 h-7 rounded-full p-0.5 transition-colors shrink-0 ${
+            state.settings.finance.aiLookupConsent === 'accepted'
+              ? 'bg-sage'
+              : 'bg-line dark:bg-night-elevated'
+          }`}
+        >
+          <span
+            className={`block w-6 h-6 rounded-full bg-white shadow-xs transition-transform ${
+              state.settings.finance.aiLookupConsent === 'accepted' ? 'translate-x-5' : 'translate-x-0'
+            }`}
+          />
+        </button>
+      </section>
+
       {/* Nube y sincronización (Supabase) */}
       <section
         id="cloud-sync-settings-card"
@@ -608,6 +666,16 @@ export function SettingsView() {
         >
           <RotateCcw className="w-4 h-4" />
           {t.nosotros.resetDemo}
+        </button>
+
+        <button
+          id="logout-btn-bottom"
+          type="button"
+          onClick={() => void logout()}
+          className="w-full h-11 rounded-2xl bg-terracotta-soft dark:bg-terracotta/20 text-terracotta dark:text-terracotta-light font-bold text-[13px] flex items-center justify-center gap-2 border border-terracotta/30"
+        >
+          <LogOut className="w-4 h-4" />
+          {isEn ? 'Sign out of my account' : 'Cerrar sesión'}
         </button>
 
         <button

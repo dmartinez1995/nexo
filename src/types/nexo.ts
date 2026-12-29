@@ -139,6 +139,37 @@ export type SplitType = '50_50' | 'proportional' | '100_other';
 
 export type ExpenseFundingSource = 'personal' | 'joint';
 
+export type FinanceMode = 'joint_and_personal' | 'personal_only' | 'simple_personal';
+
+export type ExpenseScope = 'household' | 'personal';
+
+export type ReimbursementMode = 'none' | 'extra' | 'reimburse' | 'deduct_next_month';
+
+export type ReimbursementStatus = 'none' | 'pending' | 'settled';
+
+export type ExpenseSubcategory =
+  | 'supermercado'
+  | 'hogar'
+  | 'suministros'
+  | 'transporte'
+  | 'salud'
+  | 'restaurantes'
+  | 'ocio'
+  | 'compras'
+  | 'familia_mascotas'
+  | 'otros';
+
+export interface MerchantRule {
+  pattern: string;
+  label?: string;
+  category: ExpenseCategory;
+  subcategory?: ExpenseSubcategory;
+  scope: ExpenseScope;
+  reimbursementMode?: ReimbursementMode;
+  isCostco?: boolean;
+  countsTowardWaterfall?: boolean;
+}
+
 export type JointPriorityKind = 'fixed' | 'variable';
 
 export interface JointPriorityItem {
@@ -157,6 +188,8 @@ export interface JointPriorityItem {
 export interface JointAccountConfig {
   name: string;
   monthlyTargetByUser: Record<UserId, number>;
+  /** Día habitual del mes (1..31) en que cada persona aporta al fondo común. */
+  monthlyTargetDayByUser?: Record<UserId, number>;
   priorities: JointPriorityItem[];
 }
 
@@ -174,6 +207,20 @@ export interface Expense {
   isSettlement?: boolean;
   /** Origen del pago: 'joint' (fondo común Revolut, no genera deuda personal) o 'personal' (default legado). */
   fundingSource?: ExpenseFundingSource;
+  /** Ámbito: 'household' (casa/pareja) o 'personal' (privado del propietario). */
+  expenseScope?: ExpenseScope;
+  /** Si true, solo el propietario puede ver/editar este gasto (reforzado en RLS). */
+  isPrivate?: boolean;
+  /** Slot local del propietario para filtrado en modo local/demo. */
+  ownerUserId?: UserId;
+  /** Subcategoría detallada para informes y diagnóstico. */
+  subcategory?: ExpenseSubcategory;
+  /** Tratamiento cuando se pagó con cuenta personal para la casa. */
+  reimbursementMode?: ReimbursementMode;
+  /** Estado del reembolso para gastos marcados como 'reimburse'. */
+  reimbursementStatus?: ReimbursementStatus;
+  /** Mes YYYY-MM en que se descuenta del aporte al fondo común ('deduct_next_month'). */
+  deductMonth?: string;
   /** Si true, el gasto pertenece a la cascada de fijos del fondo común (evita doble descuento). */
   countsTowardWaterfall?: boolean;
   /** ID del lote de importación para revertir una importación completa sin tocar gastos manuales. */
@@ -197,6 +244,8 @@ export interface RecurringExpense {
   splitPercentA: number;
   frequency: RecurrenceFrequency;
   nextDueDate: string; // YYYY-MM-DD
+  /** Día habitual de cobro del mes (1..31). */
+  dueDay?: number;
   active: boolean;
   fundingSource?: ExpenseFundingSource;
   isCostco?: boolean;
@@ -219,6 +268,14 @@ export interface FinancePreferences {
   prorateCostco: boolean;
   /** Permite ocultar la pestaña de Economía en Ajustes para una vista más minimalista (default: true). */
   showFinanceTab?: boolean;
+  /** Modo de organización del dinero en pareja. */
+  financeMode?: FinanceMode;
+  /** Si ya se completó (o saltó) el asistente inicial de Finanzas. */
+  setupCompleted?: boolean;
+  /** Consentimiento explícito para consultar el nombre limpio de comercios desconocidos. */
+  aiLookupConsent?: 'unset' | 'accepted' | 'declined';
+  /** Reglas locales aprendidas de comercios ("Recordar siempre"). */
+  merchantRules?: MerchantRule[];
   categoryBudgets: Partial<Record<ExpenseCategory, number>>;
   jointAccount: JointAccountConfig;
 }

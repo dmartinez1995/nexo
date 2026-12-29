@@ -62,6 +62,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
   const [splitType, setSplitType] = useState<SplitType>('50_50');
   const [frequency, setFrequency] = useState<RecurrenceFrequency>('monthly');
   const [nextDueDate, setNextDueDate] = useState(() => todayISO());
+  const [dueDay, setDueDay] = useState('');
   const [fundingSource, setFundingSource] = useState<'joint' | 'personal'>('joint');
   const [isCostco, setIsCostco] = useState(false);
   const [prorateMonths, setProrateMonths] = useState(1);
@@ -86,6 +87,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
     setSplitType('50_50');
     setFrequency('monthly');
     setNextDueDate(today);
+    setDueDay('');
     setFundingSource('joint');
     setIsCostco(false);
     setProrateMonths(1);
@@ -101,6 +103,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
     setSplitType(r.splitType);
     setFrequency(r.frequency);
     setNextDueDate(r.nextDueDate);
+    setDueDay(typeof r.dueDay === 'number' ? String(r.dueDay) : '');
     setFundingSource(r.fundingSource === 'joint' ? 'joint' : 'personal');
     setIsCostco(Boolean(r.isCostco));
     setProrateMonths(r.prorateMonths ?? 1);
@@ -112,6 +115,8 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
     const val = Number(amountInput.trim().replace(',', '.'));
     if (!title.trim() || !Number.isFinite(val) || val <= 0) return;
     const pctA = state.settings.defaultSplitPercentA;
+    const dayNum = Math.round(Number(dueDay));
+    const parsedDueDay = dueDay.trim() && Number.isFinite(dayNum) && dayNum >= 1 && dayNum <= 31 ? dayNum : undefined;
     const payload = {
       title: title.trim(),
       amount: Math.round(val * 100) / 100,
@@ -121,6 +126,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
       splitPercentA: splitType === '50_50' ? 50 : splitType === 'proportional' ? pctA : paidBy === 'A' ? 0 : 100,
       frequency,
       nextDueDate,
+      dueDay: parsedDueDay,
       active: editing ? editing.active : true,
       fundingSource,
       isCostco,
@@ -193,6 +199,7 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
                       <span>·</span>
                       <span className={isOverdue ? 'font-bold text-amber dark:text-amber-light' : ''}>
                         {isEn ? 'Due' : 'Vence'}: {formatShortDate(item.nextDueDate)}
+                        {typeof item.dueDay === 'number' ? ` (${isEn ? 'Day' : 'Día'} ${item.dueDay})` : ''}
                       </span>
                       <span>·</span>
                       <span>{getShortName(state.users[item.paidBy].name)}</span>
@@ -288,6 +295,20 @@ export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
               className="h-11 px-3 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink"
             />
           </div>
+          <label className="block">
+            <span className="text-[11px] font-semibold text-ink-soft dark:text-night-muted">
+              {isEn ? 'Usual charge day of month (1–31, optional)' : 'Día habitual de pago del mes (1–31, opcional)'}
+            </span>
+            <input
+              type="number"
+              min={1}
+              max={31}
+              value={dueDay}
+              onChange={(e) => setDueDay(e.target.value)}
+              placeholder={isEn ? 'e.g. 1, 15, 22' : 'ej. 1, 15, 22'}
+              className="mt-1 w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink tabular-nums"
+            />
+          </label>
           <div className="grid grid-cols-2 gap-2.5">
             <select
               value={frequency}

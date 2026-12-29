@@ -3,9 +3,18 @@ import type {
   Expense,
   ExpenseCategory,
   ExpenseFundingSource,
+  ExpenseScope,
+  ExpenseSubcategory,
+  MerchantRule,
+  ReimbursementMode,
   SplitType,
   UserId,
 } from '../types/nexo';
+import {
+  classifyMerchantLocal,
+  suggestLikelyHousehold,
+  type ClassificationSource,
+} from './merchantIntelligence';
 import { sanitizeFinanceText } from './privacySanitizer';
 
 export type StatementFormat = 'iso' | 'revolut' | 'bbva' | 'generic';
@@ -41,10 +50,15 @@ export interface ExpenseImportDraft {
   amount: number;
   direction: 'expense' | 'income';
   category: ExpenseCategory;
+  subcategory: ExpenseSubcategory;
   merchant: string;
   paidBy: UserId;
   splitType: SplitType;
   fundingSource: ExpenseFundingSource;
+  expenseScope: ExpenseScope;
+  reimbursementMode: ReimbursementMode;
+  classificationSource: ClassificationSource;
+  likelyHousehold: boolean;
   countsTowardWaterfall: boolean;
   isCostco: boolean;
   prorateMonths: number;
@@ -390,6 +404,7 @@ function buildDraft(params: {
   signedAmount: number;
   paidBy: UserId;
   defaultFundingSource: ExpenseFundingSource;
+  merchantRules?: MerchantRule[];
 }): ExpenseImportDraft {
   const parsedDate = parseFlexibleDateStrict(params.rawDate);
   const dateInvalid = parsedDate === null;
@@ -398,12 +413,43 @@ function buildDraft(params: {
   const sMerchant = sanitizeFinanceText(params.rawMerchant ?? '');
   const cleanTitle = sTitle.text.replace(/\s+/g, ' ').trim();
   const fullText = `${cleanTitle} ${sMerchant.text}`;
-  const isCostco = isCostcoStore(fullText);
   const isInternal = isLikelyInternalTransfer(fullText);
-  const category = normalizeCategoryInput(params.rawCategory, fullText);
+
+  const localClass = classifyMerchantLocal(fullText, params.merchantRules ?? []);
+  const explicitCat = params.rawCategory ? normHeader(params.rawCategory) : '';
+  const hasExplicitCat =
+    explicitCat.includes('super') ||
+    explicitCat.includes('mercado') ||
+    explicitCat.includes('alqui') ||
+    explicitCat.includes('rent') ||
+    explicitCat.includes('sumin') ||
+    explicitCat.includes('util') ||
+    explicitCat.includes('ocio') ||
+    explicitCat.includes('leis');
+  const category = hasExplicitCat
+    ? normalizeCategoryInput(params.rawCategory, fullText)
+    : localClass.category;
+  const isCostco = localClass.isCostco || isCostcoStore(fullText);
   const direction: 'expense' | 'income' = params.signedAmount > 0 ? 'income' : 'expense';
   const countsTowardWaterfall =
-    direction === 'expense' && (category === 'alquiler' || category === 'suministros');
+    direction === 'expense' &&
+    (typeof localClass.countsTowardWaterfall === 'boolean'
+      ? localClass.countsTowardWaterfall
+      : category === 'alquiler' || category === 'suministros');
+
+  const likelyHousehold = suggestLikelyHousehold(fullText, category, localClass.subcategory);
+  const expenseScope: ExpenseScope =
+    params.defaultFundingSource === 'joint'
+      ? 'household'
+      : localClass.source === 'rule'
+      ? localClass.scope
+      : likelyHousehold
+      ? 'household'
+      : 'personal';
+  const reimbursementMode: ReimbursementMode =
+    params.defaultFundingSource === 'personal' && expenseScope === 'household'
+      ? (localClass.reimbursementMode ?? 'extra')
+      : 'none';
 
   return {
     id: params.id,
@@ -415,10 +461,15 @@ function buildDraft(params: {
     amount: Math.abs(params.signedAmount),
     direction,
     category,
-    merchant: (sMerchant.text || (isCostco ? 'Costco' : '')).slice(0, 50),
+    subcategory: localClass.subcategory,
+    merchant: (sMerchant.text || (isCostco ? 'Costco' : '') || (localClass.matchedLabel ?? '')).slice(0, 50),
     paidBy: params.paidBy,
     splitType: '50_50',
     fundingSource: params.defaultFundingSource,
+    expenseScope,
+    reimbursementMode,
+    classificationSource: localClass.source,
+    likelyHousehold,
     countsTowardWaterfall,
     isCostco,
     prorateMonths: isCostco ? 2 : 1,
@@ -432,7 +483,8 @@ export function mapCsvRowsToDrafts(
   mapping: ColumnMapping,
   defaultPaidBy: UserId,
   _unusedFallbackISO?: string,
-  defaultFundingSource: ExpenseFundingSource = 'joint'
+  defaultFundingSource: ExpenseFundingSource = 'joint',
+  merchantRules: MerchantRule[] = []
 ): ExpenseImportDraft[] {
   const drafts = rows
     .map((row, idx): ExpenseImportDraft | null => {
@@ -473,6 +525,7 @@ export function mapCsvRowsToDrafts(
         signedAmount: signedAmt,
         paidBy,
         defaultFundingSource,
+        merchantRules,
       });
     })
     .filter((d): d is ExpenseImportDraft => d !== null);
@@ -483,7 +536,8 @@ export function mapCsvRowsToDrafts(
 function parseBbvaPdfText(
   rawText: string,
   defaultPaidBy: UserId,
-  defaultFundingSource: ExpenseFundingSource
+  defaultFundingSource: ExpenseFundingSource,
+  merchantRules: MerchantRule[] = []
 ): ExpenseImportDraft[] {
   const lines = rawText
     .split(/\r?\n/)
@@ -527,6 +581,7 @@ function parseBbvaPdfText(
         signedAmount: parsedAmt,
         paidBy: defaultPaidBy,
         defaultFundingSource,
+        merchantRules,
       })
     );
   });
@@ -538,7 +593,8 @@ function parseBbvaPdfText(
 function parseRevolutPdfText(
   rawText: string,
   defaultPaidBy: UserId,
-  defaultFundingSource: ExpenseFundingSource
+  defaultFundingSource: ExpenseFundingSource,
+  merchantRules: MerchantRule[] = []
 ): ExpenseImportDraft[] {
   const lines = rawText
     .split(/\r?\n/)
@@ -582,6 +638,7 @@ function parseRevolutPdfText(
         signedAmount,
         paidBy: defaultPaidBy,
         defaultFundingSource,
+        merchantRules,
       })
     );
   });
@@ -597,7 +654,8 @@ export function parseStatementLines(
   rawText: string,
   defaultPaidBy: UserId,
   _unusedFallbackISO?: string,
-  defaultFundingSource: ExpenseFundingSource = 'joint'
+  defaultFundingSource: ExpenseFundingSource = 'joint',
+  merchantRules: MerchantRule[] = []
 ): { drafts: ExpenseImportDraft[]; totalRedactions: number; format: StatementFormat } {
   const norm = normHeader(rawText.slice(0, 2000));
   let format: StatementFormat = 'generic';
@@ -608,12 +666,12 @@ export function parseStatementLines(
     /\d{2}\/\d{2}\/\d{4}\s+\d{2}\/\d{2}\/\d{4}/.test(rawText)
   ) {
     format = 'bbva';
-    drafts = parseBbvaPdfText(rawText, defaultPaidBy, defaultFundingSource);
+    drafts = parseBbvaPdfText(rawText, defaultPaidBy, defaultFundingSource, merchantRules);
   } else if (
     /revolut|dinero saliente|dinero entrante|fecha de la transaccion/.test(norm)
   ) {
     format = 'revolut';
-    drafts = parseRevolutPdfText(rawText, defaultPaidBy, defaultFundingSource);
+    drafts = parseRevolutPdfText(rawText, defaultPaidBy, defaultFundingSource, merchantRules);
   }
 
   // Fallback genérico línea a línea si no hubo coincidencia específica
@@ -651,6 +709,7 @@ export function parseStatementLines(
           signedAmount: parsedAmt,
           paidBy: defaultPaidBy,
           defaultFundingSource,
+          merchantRules,
         })
       );
     });
@@ -752,9 +811,12 @@ export function exportSanitizedExpensesCsv(
     'concepto',
     'importe',
     'categoria',
+    'subcategoria',
     'comercio',
     'pagado_por',
     'origen',
+    'ambito',
+    'reembolso',
     'en_cascada_fijos',
     'reparto',
     'porcentaje_a',
@@ -771,9 +833,12 @@ export function exportSanitizedExpensesCsv(
       cleanTitle,
       e.amount.toFixed(2).replace('.', ','),
       e.category,
+      e.subcategory ?? '',
       cleanMerchant,
       userNames[e.paidBy] ?? e.paidBy,
       e.fundingSource ?? 'personal',
+      e.expenseScope ?? 'household',
+      e.reimbursementMode ?? 'none',
       e.countsTowardWaterfall ? 'si' : 'no',
       e.splitType,
       e.splitPercentA,
@@ -795,9 +860,14 @@ export function exportSanitizedExpensesJson(expenses: Expense[]): string {
     title: sanitizeFinanceText(e.title).text,
     amount: e.amount,
     category: e.category,
+    subcategory: e.subcategory ?? undefined,
     merchant: sanitizeFinanceText(e.merchant ?? '').text || undefined,
     paidBy: e.paidBy,
     fundingSource: e.fundingSource ?? 'personal',
+    expenseScope: e.expenseScope ?? 'household',
+    reimbursementMode: e.reimbursementMode ?? 'none',
+    reimbursementStatus: e.reimbursementStatus ?? 'none',
+    deductMonth: e.deductMonth ?? undefined,
     countsTowardWaterfall: Boolean(e.countsTowardWaterfall),
     splitType: e.splitType,
     splitPercentA: e.splitPercentA,

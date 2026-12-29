@@ -1,20 +1,37 @@
 import { useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BookmarkPlus,
   Check,
   ChevronLeft,
   ChevronRight,
+  ExternalLink,
   FileSpreadsheet,
   FileText,
   Image as ImageIcon,
   Lock,
   ShieldCheck,
+  Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
-import type { ExpenseCategory, ExpenseFundingSource, UserId } from '../../types/nexo';
-import { EXPENSE_CATEGORY_META, formatMoney } from '../../utils/finance';
+import type {
+  ExpenseCategory,
+  ExpenseFundingSource,
+  MerchantRule,
+  UserId,
+} from '../../types/nexo';
+import {
+  addMonthsToYearMonth,
+  EXPENSE_CATEGORY_META,
+  formatMoney,
+} from '../../utils/finance';
+import {
+  cleanMerchantQueryName,
+  lookupUnknownMerchantOnline,
+  type MerchantLookupResult,
+} from '../../utils/merchantIntelligence';
 import { getShortName } from '../../utils/names';
 import { extractTextFromPdfLocal } from '../../utils/pdfStatementReader';
 import {
@@ -44,10 +61,13 @@ type ImportMode = 'text' | 'csv' | 'pdf' | 'json';
 const PAGE_SIZE = 25;
 
 export function FinanceImportModal({ open, onClose, onImported }: FinanceImportModalProps) {
-  const { locale, state, addExpensesBatch, pushToast } = useNexo();
+  const { locale, state, addExpensesBatch, updateFinancePrefs, pushToast } = useNexo();
   const isEn = locale === 'en';
   const currency = state.settings.currency;
   const fmt = (val: number) => formatMoney(val, currency);
+  const fin = state.settings.finance;
+  const aiConsent = fin.aiLookupConsent ?? 'unset';
+  const merchantRules = useMemo(() => fin.merchantRules ?? [], [fin.merchantRules]);
 
   const [mode, setMode] = useState<ImportMode>('text');
   const [format, setFormat] = useState<StatementFormat>('generic');
@@ -66,7 +86,7 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
   });
   const [drafts, setDrafts] = useState<ExpenseImportDraft[]>([]);
   const [page, setPage] = useState(0);
-  const [filterMode, setFilterMode] = useState<'all' | 'included' | 'issues' | 'internal'>('all');
+  const [filterMode, setFilterMode] = useState<'all' | 'included' | 'household_check' | 'issues' | 'internal'>('all');
   const [pdfWarning, setPdfWarning] = useState<{ code: string; message: string } | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfPassword, setPdfPassword] = useState('');
@@ -75,15 +95,25 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
   const [discardRawImage, setDiscardRawImage] = useState(true);
   const [defaultPaidBy, setDefaultPaidBy] = useState<UserId>(state.activeUserId);
   const [defaultFundingSource, setDefaultFundingSource] = useState<ExpenseFundingSource>('joint');
+  const [consentPromptDraft, setConsentPromptDraft] = useState<ExpenseImportDraft | null>(null);
+  const [lookupBusyId, setLookupBusyId] = useState<string | null>(null);
+  const [lookupResults, setLookupResults] = useState<Record<string, MerchantLookupResult>>({});
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   const summary = useMemo(() => summarizeImportDrafts(drafts, format), [drafts, format]);
+  const householdCheckCount = useMemo(
+    () => drafts.filter((d) => d.fundingSource === 'personal' && d.likelyHousehold).length,
+    [drafts]
+  );
 
   const filteredDrafts = useMemo(() => {
     if (filterMode === 'included') return drafts.filter((d) => d.include);
+    if (filterMode === 'household_check') {
+      return drafts.filter((d) => d.fundingSource === 'personal' && d.likelyHousehold);
+    }
     if (filterMode === 'issues') return drafts.filter((d) => d.dateInvalid || d.possibleDuplicate);
     if (filterMode === 'internal') return drafts.filter((d) => d.isInternalTransfer);
     return drafts;
@@ -207,11 +237,21 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
               amount: Math.round(Math.abs(amt) * 100) / 100,
               direction: amt > 0 ? 'expense' : 'income',
               category,
+              subcategory: 'otros',
               merchant: typeof rec.merchant === 'string' ? rec.merchant : '',
               paidBy: rec.paidBy === 'B' ? 'B' : 'A',
               splitType:
                 rec.splitType === 'proportional' || rec.splitType === '100_other' ? rec.splitType : '50_50',
               fundingSource: rec.fundingSource === 'personal' ? 'personal' : 'joint',
+              expenseScope: rec.expenseScope === 'personal' ? 'personal' : 'household',
+              reimbursementMode:
+                rec.reimbursementMode === 'extra' ||
+                rec.reimbursementMode === 'reimburse' ||
+                rec.reimbursementMode === 'deduct_next_month'
+                  ? rec.reimbursementMode
+                  : 'none',
+              classificationSource: 'rule',
+              likelyHousehold: rec.expenseScope !== 'personal',
               countsTowardWaterfall: Boolean(rec.countsTowardWaterfall),
               isCostco: Boolean(rec.isCostco),
               prorateMonths: typeof rec.prorateMonths === 'number' ? rec.prorateMonths : 1,
@@ -230,14 +270,27 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
       const detected = autoDetectColumnMapping(table.headers);
       setCsvTable(table);
       setMapping(detected);
-      const mapped = mapCsvRowsToDrafts(table.rows, detected, defaultPaidBy, undefined, defaultFundingSource);
+      const mapped = mapCsvRowsToDrafts(
+        table.rows,
+        detected,
+        defaultPaidBy,
+        undefined,
+        defaultFundingSource,
+        merchantRules
+      );
       applyDrafts(mapped, table.format);
     }
   };
 
   const handleAnalyzeText = () => {
     setPdfWarning(null);
-    const res = parseStatementLines(rawText, defaultPaidBy, undefined, defaultFundingSource);
+    const res = parseStatementLines(
+      rawText,
+      defaultPaidBy,
+      undefined,
+      defaultFundingSource,
+      merchantRules
+    );
     applyDrafts(res.drafts, res.format);
   };
 
@@ -245,7 +298,14 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
     const nextMap = { ...mapping, ...patch };
     setMapping(nextMap);
     if (csvTable) {
-      const mapped = mapCsvRowsToDrafts(csvTable.rows, nextMap, defaultPaidBy, undefined, defaultFundingSource);
+      const mapped = mapCsvRowsToDrafts(
+        csvTable.rows,
+        nextMap,
+        defaultPaidBy,
+        undefined,
+        defaultFundingSource,
+        merchantRules
+      );
       applyDrafts(mapped, csvTable.format);
     }
   };
@@ -260,7 +320,86 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
 
   const handleApplyFundingAll = (source: ExpenseFundingSource) => {
     setDefaultFundingSource(source);
-    setDrafts((prev) => prev.map((d) => ({ ...d, fundingSource: source })));
+    setDrafts((prev) =>
+      prev.map((d) => ({
+        ...d,
+        fundingSource: source,
+        expenseScope: source === 'joint' ? 'household' : d.likelyHousehold ? 'household' : 'personal',
+        reimbursementMode:
+          source === 'joint'
+            ? 'none'
+            : d.likelyHousehold
+            ? (d.reimbursementMode === 'none' ? 'extra' : d.reimbursementMode)
+            : 'none',
+      }))
+    );
+  };
+
+  const runMerchantLookup = async (draft: ExpenseImportDraft) => {
+    setLookupBusyId(draft.id);
+    try {
+      const result = await lookupUnknownMerchantOnline(draft.merchant || draft.title);
+      setLookupResults((prev) => ({ ...prev, [draft.id]: result }));
+      if (result.found) {
+        updateDraft(draft.id, {
+          category: result.suggestedCategory,
+          subcategory: result.suggestedSubcategory,
+          expenseScope: draft.fundingSource === 'joint' ? 'household' : result.suggestedScope,
+          classificationSource: 'heuristic',
+        });
+        pushToast(
+          isEn
+            ? `Identified: ${result.title}`
+            : `Identificado: ${result.title}`,
+          { emoji: '🤖', tone: 'success' }
+        );
+      } else {
+        pushToast(
+          isEn
+            ? 'No match found — you can search Google safely'
+            : 'Sin coincidencia exacta — puedes abrir búsqueda limpia en Google',
+          { emoji: '🔎', tone: 'neutral' }
+        );
+      }
+    } finally {
+      setLookupBusyId(null);
+    }
+  };
+
+  const handleIdentifyClick = (draft: ExpenseImportDraft) => {
+    if (aiConsent === 'unset') {
+      setConsentPromptDraft(draft);
+      return;
+    }
+    if (aiConsent === 'declined') {
+      const clean = cleanMerchantQueryName(draft.merchant || draft.title);
+      const url = `https://www.google.com/search?q=${encodeURIComponent(`${clean} España`)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    void runMerchantLookup(draft);
+  };
+
+  const handleRememberRule = (draft: ExpenseImportDraft) => {
+    const pattern = cleanMerchantQueryName(draft.merchant || draft.title).toLowerCase();
+    if (!pattern || pattern.length < 3) return;
+    const rule: MerchantRule = {
+      pattern,
+      label: draft.merchant || draft.title.slice(0, 28),
+      category: draft.category,
+      subcategory: draft.subcategory,
+      scope: draft.expenseScope,
+      reimbursementMode: draft.reimbursementMode,
+      isCostco: draft.isCostco,
+      countsTowardWaterfall: draft.countsTowardWaterfall,
+    };
+    const nextRules = [rule, ...merchantRules.filter((r) => r.pattern.toLowerCase() !== pattern)].slice(0, 60);
+    updateFinancePrefs({ merchantRules: nextRules });
+    updateDraft(draft.id, { classificationSource: 'rule' });
+    pushToast(
+      isEn ? `Remembered "${rule.label}"` : `Recordado siempre para «${rule.label}»`,
+      { emoji: '🧠', tone: 'success' }
+    );
   };
 
   const handleConfirmImport = () => {
@@ -276,22 +415,37 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
     if (includedRows.length === 0) return;
 
     const batchId = `imp-${Date.now()}`;
-    const payload = includedRows.map((d) => ({
-      title: d.title.trim() || 'Movimiento importado',
-      amount: d.amount,
-      category: d.category,
-      paidBy: d.paidBy,
-      splitType: d.fundingSource === 'joint' ? ('50_50' as const) : d.splitType,
-      splitPercentA: state.settings.defaultSplitPercentA,
-      date: d.date,
-      fundingSource: d.fundingSource,
-      countsTowardWaterfall: d.fundingSource === 'joint' ? d.countsTowardWaterfall : false,
-      importBatchId: batchId,
-      merchant: d.merchant.trim() || undefined,
-      isCostco: d.isCostco,
-      prorateMonths: d.isCostco ? Math.max(1, Math.min(12, d.prorateMonths)) : 1,
-      note: discardRawImage ? undefined : d.merchant || undefined,
-    }));
+    const payload = includedRows.map((d) => {
+      const isPersonalScope = d.expenseScope === 'personal';
+      const reimbMode =
+        !isPersonalScope && d.fundingSource === 'personal' ? d.reimbursementMode : 'none';
+      return {
+        title: d.title.trim() || 'Movimiento importado',
+        amount: d.amount,
+        category: d.category,
+        subcategory: d.subcategory,
+        paidBy: d.paidBy,
+        splitType: d.fundingSource === 'joint' || isPersonalScope ? ('50_50' as const) : d.splitType,
+        splitPercentA: state.settings.defaultSplitPercentA,
+        date: d.date,
+        fundingSource: isPersonalScope ? ('personal' as const) : d.fundingSource,
+        expenseScope: d.expenseScope,
+        isPrivate: isPersonalScope,
+        ownerUserId: state.activeUserId,
+        reimbursementMode: reimbMode,
+        reimbursementStatus: reimbMode === 'reimburse' ? ('pending' as const) : ('none' as const),
+        deductMonth:
+          reimbMode === 'deduct_next_month'
+            ? addMonthsToYearMonth(d.date.slice(0, 7), 1)
+            : undefined,
+        countsTowardWaterfall: d.fundingSource === 'joint' ? d.countsTowardWaterfall : false,
+        importBatchId: batchId,
+        merchant: d.merchant.trim() || undefined,
+        isCostco: d.isCostco,
+        prorateMonths: d.isCostco ? Math.max(1, Math.min(12, d.prorateMonths)) : 1,
+        note: discardRawImage ? undefined : d.merchant || undefined,
+      };
+    });
 
     addExpensesBatch(payload, batchId);
     onImported?.(batchId, payload.length);
@@ -310,20 +464,85 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
       }
     >
       <div className="space-y-4">
-        {/* Privacidad reforzada */}
-        <div className="rounded-2xl bg-sage-soft/75 dark:bg-sage/15 border border-sage/25 p-3 flex items-start gap-2.5">
-          <ShieldCheck className="w-4 h-4 text-sage dark:text-sage-light shrink-0 mt-0.5" />
-          <div className="text-[11.5px] leading-snug text-ink dark:text-night-ink space-y-1">
-            <p className="font-bold text-sage dark:text-sage-light">
-              {isEn ? 'Zero uploads, automatic masking' : 'Sin subidas a servidores · Ocultación automática'}
-            </p>
-            <p className="text-ink-soft dark:text-night-muted">
-              {isEn
-                ? 'IBANs, card numbers, DNI and holder labels are masked before preview. Raw PDFs/images never leave your device.'
-                : 'Se ocultan IBANs, tarjetas (416598******2301), DNI y titulares antes de la vista previa. Los PDFs e imágenes nunca salen de tu dispositivo.'}
-            </p>
+        {/* Privacidad reforzada + estado visible de IA comercios */}
+        <div className="rounded-2xl bg-sage-soft/75 dark:bg-sage/15 border border-sage/25 p-3 flex items-start justify-between gap-2.5">
+          <div className="flex items-start gap-2.5 min-w-0">
+            <ShieldCheck className="w-4 h-4 text-sage dark:text-sage-light shrink-0 mt-0.5" />
+            <div className="text-[11.5px] leading-snug text-ink dark:text-night-ink space-y-1">
+              <p className="font-bold text-sage dark:text-sage-light">
+                {isEn ? 'Zero uploads, automatic masking' : 'Sin subidas a servidores · Ocultación automática'}
+              </p>
+              <p className="text-ink-soft dark:text-night-muted">
+                {isEn
+                  ? 'IBANs, card numbers, DNI and holder labels are masked before preview. Raw PDFs/images never leave your device.'
+                  : 'Se ocultan IBANs, tarjetas (416598******2301), DNI y titulares antes de la vista previa. Los PDFs e imágenes nunca salen de tu dispositivo.'}
+              </p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => {
+              const next = aiConsent === 'accepted' ? 'declined' : 'accepted';
+              updateFinancePrefs({ aiLookupConsent: next });
+            }}
+            className={`px-2.5 py-1 rounded-full text-[10px] font-bold border shrink-0 whitespace-nowrap ${
+              aiConsent === 'accepted'
+                ? 'bg-white dark:bg-night-surface border-sage/40 text-sage dark:text-sage-light'
+                : 'bg-cream dark:bg-night-elevated border-line text-ink-soft'
+            }`}
+          >
+            {aiConsent === 'accepted'
+              ? isEn
+                ? '🤖 AI: On'
+                : '🤖 IA: Activa'
+              : aiConsent === 'declined'
+              ? isEn
+                ? '🛡️ Local only'
+                : '🛡️ Solo local'
+              : isEn
+              ? '🤖 AI: Ask'
+              : '🤖 IA: Pedir'}
+          </button>
         </div>
+
+        {/* Consentimiento de primer uso para identificar comercios desconocidos */}
+        {consentPromptDraft && (
+          <div className="rounded-2xl bg-sky-soft/85 dark:bg-sky/15 border border-sky/35 p-3 space-y-2 text-[12px]">
+            <p className="font-bold text-ink dark:text-night-ink flex items-center gap-1.5">
+              <Sparkles className="w-4 h-4 text-sky" />
+              {isEn ? 'Allow merchant identification?' : '¿Permitir identificar comercios desconocidos?'}
+            </p>
+            <p className="text-ink-soft dark:text-night-muted leading-snug">
+              {isEn
+                ? 'Only the cleaned merchant name (never amounts, dates, IBANs or personal names) will be queried when you tap "Identify". You can change this anytime in Settings.'
+                : 'Solo se consultará el nombre limpio del comercio (nunca importes, fechas, IBAN ni titulares) cuando pulses «Identificar». Puedes cambiarlo cuando quieras en Ajustes.'}
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  const target = consentPromptDraft;
+                  updateFinancePrefs({ aiLookupConsent: 'accepted' });
+                  setConsentPromptDraft(null);
+                  void runMerchantLookup(target);
+                }}
+                className="h-8 px-3 rounded-full bg-sky text-white text-[11.5px] font-bold"
+              >
+                {isEn ? 'Accept & identify' : 'Aceptar e identificar'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  updateFinancePrefs({ aiLookupConsent: 'declined' });
+                  setConsentPromptDraft(null);
+                }}
+                className="h-8 px-3 rounded-full bg-white dark:bg-night-surface border border-line text-[11.5px] font-bold text-ink-soft"
+              >
+                {isEn ? 'Keep local only' : 'Seguir solo local'}
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Botones de carga */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -613,9 +832,12 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                   [
                     ['all', `Todos (${drafts.length})`],
                     ['included', `Incluidos (${includedRows.length})`],
+                    ...(householdCheckCount > 0
+                      ? ([['household_check', `¿De la casa? (${householdCheckCount})`]] as const)
+                      : []),
                     ['issues', `Avisos (${summary.invalidDateCount + summary.duplicateCount})`],
                     ['internal', `Internos (${summary.internalCount})`],
-                  ] as const
+                  ] as readonly [typeof filterMode, string][]
                 ).map(([key, label]) => (
                   <button
                     key={key}
@@ -654,7 +876,9 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
 
             {/* Lista paginada ligera (25 filas por página) */}
             <div className="space-y-2 max-h-[340px] overflow-y-auto pr-0.5">
-              {pageDrafts.map((d) => (
+              {pageDrafts.map((d) => {
+                const lookup = lookupResults[d.id];
+                return (
                 <div
                   key={d.id}
                   className={`rounded-2xl border p-2.5 space-y-2 text-[12px] ${
@@ -723,11 +947,14 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                     </select>
                     <button
                       type="button"
-                      onClick={() =>
+                      onClick={() => {
+                        const nextSrc = d.fundingSource === 'joint' ? 'personal' : 'joint';
                         updateDraft(d.id, {
-                          fundingSource: d.fundingSource === 'joint' ? 'personal' : 'joint',
-                        })
-                      }
+                          fundingSource: nextSrc,
+                          expenseScope: nextSrc === 'joint' ? 'household' : d.likelyHousehold ? 'household' : 'personal',
+                          reimbursementMode: nextSrc === 'joint' ? 'none' : d.likelyHousehold ? 'extra' : 'none',
+                        });
+                      }}
                       className={`px-2 py-0.5 rounded-full text-[10.5px] font-bold border ${
                         d.fundingSource === 'joint'
                           ? 'bg-terracotta-soft border-terracotta/40 text-terracotta'
@@ -736,6 +963,57 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                     >
                       {d.fundingSource === 'joint' ? '💳 Común' : '👤 Personal'}
                     </button>
+
+                    {/* Clasificación rápida 1-toque en extractos personales: ¿Era de la casa? */}
+                    {d.fundingSource === 'personal' && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <button
+                          type="button"
+                          onClick={() => updateDraft(d.id, { expenseScope: 'personal', reimbursementMode: 'none' })}
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                            d.expenseScope === 'personal'
+                              ? 'bg-sky text-white border-sky'
+                              : 'bg-cream border-line text-ink-soft'
+                          }`}
+                        >
+                          🔒 Mío
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateDraft(d.id, { expenseScope: 'household', reimbursementMode: 'extra' })}
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                            d.expenseScope === 'household' && d.reimbursementMode === 'extra'
+                              ? 'bg-sage text-white border-sage'
+                              : 'bg-cream border-line text-ink-soft'
+                          }`}
+                        >
+                          🏠 Extra
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateDraft(d.id, { expenseScope: 'household', reimbursementMode: 'reimburse' })}
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                            d.expenseScope === 'household' && d.reimbursementMode === 'reimburse'
+                              ? 'bg-amber text-white border-amber'
+                              : 'bg-cream border-line text-ink-soft'
+                          }`}
+                        >
+                          ↩️ Reembolsar
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateDraft(d.id, { expenseScope: 'household', reimbursementMode: 'deduct_next_month' })}
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                            d.expenseScope === 'household' && d.reimbursementMode === 'deduct_next_month'
+                              ? 'bg-terracotta text-white border-terracotta'
+                              : 'bg-cream border-line text-ink-soft'
+                          }`}
+                        >
+                          ⏭️ Próx. mes
+                        </button>
+                      </div>
+                    )}
+
                     {d.fundingSource === 'joint' && (
                       <button
                         type="button"
@@ -751,6 +1029,7 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                         {d.countsTowardWaterfall ? '🏠 Fijo cascada' : 'Variable'}
                       </button>
                     )}
+
                     <button
                       type="button"
                       onClick={() => updateDraft(d.id, { isCostco: !d.isCostco })}
@@ -762,6 +1041,39 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                     >
                       📦 Costco
                     </button>
+
+                    {d.classificationSource === 'unknown' && (
+                      <button
+                        type="button"
+                        disabled={lookupBusyId === d.id}
+                        onClick={() => handleIdentifyClick(d)}
+                        className="px-2 py-0.5 rounded-full text-[10px] font-bold border border-sky/40 bg-sky-soft/70 text-sky inline-flex items-center gap-1"
+                      >
+                        <Sparkles className="w-2.5 h-2.5" />
+                        {lookupBusyId === d.id ? '…' : isEn ? 'Identify' : 'Identificar'}
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => handleRememberRule(d)}
+                      title={isEn ? 'Remember for future imports' : 'Recordar siempre para este comercio'}
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border inline-flex items-center gap-1 ${
+                        d.classificationSource === 'rule'
+                          ? 'bg-sage-soft border-sage/40 text-sage'
+                          : 'bg-cream border-line text-ink-soft hover:text-ink'
+                      }`}
+                    >
+                      <BookmarkPlus className="w-2.5 h-2.5" />
+                      {d.classificationSource === 'rule'
+                        ? isEn
+                          ? 'Saved'
+                          : 'Guardado'
+                        : isEn
+                        ? 'Remember'
+                        : 'Recordar'}
+                    </button>
+
                     {d.isInternalTransfer && (
                       <span className="px-2 py-0.5 rounded-full bg-cream-deep text-[10px] font-bold text-ink-soft">
                         ⇄ Traspaso interno
@@ -778,8 +1090,25 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                       </span>
                     )}
                   </div>
+
+                  {lookup && (
+                    <div className="pl-6 text-[10.5px] text-ink-soft dark:text-night-muted flex items-center justify-between gap-2 flex-wrap">
+                      <span className="truncate">
+                        {lookup.found ? `🤖 ${lookup.title}${lookup.description ? ` — ${lookup.description}` : ''}` : isEn ? 'No exact match found.' : 'Sin coincidencia exacta.'}
+                      </span>
+                      <a
+                        href={lookup.googleFallbackUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-sky font-bold inline-flex items-center gap-0.5 shrink-0 hover:underline"
+                      >
+                        Google <ExternalLink className="w-2.5 h-2.5" />
+                      </a>
+                    </div>
+                  )}
                 </div>
-              ))}
+                );
+              })}
             </div>
 
             {/* Paginación */}

@@ -20,6 +20,7 @@ import {
   calculateJointFundSummary,
   formatMonthLabel,
   formatShortDate,
+  getVisibleExpenses,
 } from '../../utils/finance';
 import { getShortName } from '../../utils/names';
 import { Modal } from '../ui/Modal';
@@ -37,6 +38,12 @@ function todayISO(): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+function addDaysISO(baseIso: string, days: number): string {
+  const [y, m, d] = baseIso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + days);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
 function makePriorityId(): string {
   return `jp-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
 }
@@ -51,6 +58,7 @@ export function JointFundPanel({
     locale,
     state,
     updateFinancePrefs,
+    updateExpense,
     addContribution,
     deleteContribution,
     pushToast,
@@ -62,17 +70,30 @@ export function JointFundPanel({
   const currency = state.settings.currency;
   const canEditMonthFlags = selectedMonth !== 'all';
 
+  const visibleExpenses = useMemo(
+    () => getVisibleExpenses(state.expenses, state.activeUserId),
+    [state.activeUserId, state.expenses]
+  );
+
   const summary = useMemo(
     () =>
       calculateJointFundSummary(
-        state.expenses,
+        visibleExpenses,
         state.contributions,
         jointAccount,
         selectedMonth,
         { prorateCostco: fin.prorateCostco }
       ),
-    [fin.prorateCostco, jointAccount, selectedMonth, state.contributions, state.expenses]
+    [fin.prorateCostco, jointAccount, selectedMonth, state.contributions, visibleExpenses]
   );
+
+  const upcomingRecurring = useMemo(() => {
+    const today = todayISO();
+    const limit = addDaysISO(today, 14);
+    return (state.recurringExpenses ?? [])
+      .filter((r) => r.active && r.nextDueDate >= today && r.nextDueDate <= limit)
+      .sort((a, b) => a.nextDueDate.localeCompare(b.nextDueDate));
+  }, [state.recurringExpenses]);
 
   const monthContributions = useMemo(
     () =>
@@ -94,6 +115,8 @@ export function JointFundPanel({
   const [fundNameDraft, setFundNameDraft] = useState(jointAccount.name);
   const [targetADraft, setTargetADraft] = useState(String(jointAccount.monthlyTargetByUser.A));
   const [targetBDraft, setTargetBDraft] = useState(String(jointAccount.monthlyTargetByUser.B));
+  const [dayADraft, setDayADraft] = useState(String(jointAccount.monthlyTargetDayByUser?.A ?? 1));
+  const [dayBDraft, setDayBDraft] = useState(String(jointAccount.monthlyTargetDayByUser?.B ?? 1));
 
   // Modal de prioridad (crear / editar / importe real del mes)
   const [prioOpen, setPrioOpen] = useState(false);
@@ -109,6 +132,8 @@ export function JointFundPanel({
     setFundNameDraft(jointAccount.name);
     setTargetADraft(String(jointAccount.monthlyTargetByUser.A));
     setTargetBDraft(String(jointAccount.monthlyTargetByUser.B));
+    setDayADraft(String(jointAccount.monthlyTargetDayByUser?.A ?? 1));
+    setDayBDraft(String(jointAccount.monthlyTargetDayByUser?.B ?? 1));
     setConfigOpen(true);
   };
 
@@ -116,6 +141,10 @@ export function JointFundPanel({
     e.preventDefault();
     const tA = Number(targetADraft.trim().replace(',', '.'));
     const tB = Number(targetBDraft.trim().replace(',', '.'));
+    const clampDay = (raw: string, fb: number) => {
+      const n = Math.round(Number(raw));
+      return Number.isFinite(n) && n >= 1 && n <= 31 ? n : fb;
+    };
     updateFinancePrefs({
       jointAccount: {
         ...jointAccount,
@@ -123,6 +152,10 @@ export function JointFundPanel({
         monthlyTargetByUser: {
           A: Number.isFinite(tA) && tA >= 0 ? Math.round(tA * 100) / 100 : jointAccount.monthlyTargetByUser.A,
           B: Number.isFinite(tB) && tB >= 0 ? Math.round(tB * 100) / 100 : jointAccount.monthlyTargetByUser.B,
+        },
+        monthlyTargetDayByUser: {
+          A: clampDay(dayADraft, jointAccount.monthlyTargetDayByUser?.A ?? 1),
+          B: clampDay(dayBDraft, jointAccount.monthlyTargetDayByUser?.B ?? 1),
         },
       },
     });
@@ -308,9 +341,12 @@ export function JointFundPanel({
           {(['A', 'B'] as UserId[]).map((uid) => {
             const u = state.users[uid];
             const logged = summary.loggedContributions.byUser[uid];
-            const target = summary.targetContributions.byUser[uid];
+            const baseTarget = summary.targetContributions.byUser[uid];
+            const deducted = summary.deductedCreditsByUser[uid];
+            const adjustedTarget = summary.adjustedTargetByUser[uid];
+            const transferDay = jointAccount.monthlyTargetDayByUser?.[uid] ?? 1;
             const missing = summary.missingToTargetByUser[uid];
-            const pct = target > 0 ? Math.min(100, Math.round((logged / target) * 100)) : logged > 0 ? 100 : 0;
+            const pct = adjustedTarget > 0 ? Math.min(100, Math.round((logged / adjustedTarget) * 100)) : logged > 0 || deducted > 0 ? 100 : 0;
 
             return (
               <div
@@ -328,7 +364,17 @@ export function JointFundPanel({
                     {fmt(logged)}
                   </p>
                   <p className="text-[10.5px] text-ink-soft dark:text-night-muted tabular-nums">
-                    {isEn ? 'Goal' : 'Meta'}: {fmt(target)}
+                    {isEn ? 'Day' : 'Día'} {transferDay} ·{' '}
+                    {deducted > 0 ? (
+                      <>
+                        {fmt(baseTarget)} − {fmt(deducted)} ={' '}
+                        <strong className="text-sage dark:text-sage-light">{fmt(adjustedTarget)}</strong>
+                      </>
+                    ) : (
+                      <>
+                        {isEn ? 'Goal' : 'Meta'}: {fmt(baseTarget)}
+                      </>
+                    )}
                   </p>
                 </div>
                 <div className="h-1.5 w-full rounded-full bg-cream-deep dark:bg-night-surface overflow-hidden">
@@ -460,6 +506,65 @@ export function JointFundPanel({
           </ul>
         )}
       </section>
+
+      {/* 1b. Pendiente de reembolsar (gastos personales marcados como reembolsables) */}
+      {summary.pendingReimbursements.length > 0 && (
+        <section className="rounded-[26px] nexo-glass-card border border-amber/35 p-4 space-y-2.5">
+          <h3 className="text-[13.5px] font-extrabold text-amber dark:text-amber-light">
+            ↩️ {isEn ? 'Pending reimbursements' : 'Pendiente de reembolsar'} ({summary.pendingReimbursements.length})
+          </h3>
+          <ul className="space-y-1.5">
+            {summary.pendingReimbursements.map((exp) => (
+              <li
+                key={exp.id}
+                className="flex items-center justify-between gap-2 text-[12px] bg-cream/70 dark:bg-night-elevated rounded-xl px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <p className="font-bold text-ink dark:text-night-ink truncate">{exp.title}</p>
+                  <p className="text-[10.5px] text-ink-soft">
+                    {getShortName(state.users[exp.paidBy].name)} · {formatShortDate(exp.date)}
+                  </p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="font-extrabold tabular-nums text-ink dark:text-night-ink">{fmt(exp.amount)}</span>
+                  <button
+                    type="button"
+                    onClick={() => updateExpense(exp.id, { reimbursementStatus: 'settled' })}
+                    className="h-7 px-2.5 rounded-full bg-sage text-white text-[10.5px] font-bold nexo-tactile"
+                  >
+                    {isEn ? 'Settled' : 'Marcar devuelto'}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* 1c. Próximos cargos (14 días) */}
+      {upcomingRecurring.length > 0 && (
+        <section className="rounded-[26px] nexo-glass-card border p-4 space-y-2">
+          <h3 className="text-[13.5px] font-extrabold text-ink dark:text-night-ink">
+            🗓️ {isEn ? 'Upcoming bills (14 days)' : 'Próximos cargos (14 días)'}
+          </h3>
+          <ul className="space-y-1.5">
+            {upcomingRecurring.map((r) => (
+              <li key={r.id} className="flex items-center justify-between gap-2 text-[12px]">
+                <span className="min-w-0 truncate font-semibold text-ink dark:text-night-ink">
+                  {r.title}
+                  <span className="text-[10.5px] text-ink-soft ml-1.5">
+                    {formatShortDate(r.nextDueDate)}
+                    {typeof r.dueDay === 'number' ? ` · Día ${r.dueDay}` : ''}
+                  </span>
+                </span>
+                <span className="font-extrabold tabular-nums text-amber dark:text-amber-light shrink-0">
+                  {fmt(r.amount)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {/* 2. Cascada de prioridades / fijos del hogar */}
       <section className="rounded-[30px] nexo-glass-card border p-4 sm:p-5 space-y-3.5">
@@ -747,8 +852,8 @@ export function JointFundPanel({
           </div>
 
           <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1">
+            <div className="space-y-1.5">
+              <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted">
                 {state.users.A.avatarEmoji} {getShortName(state.users.A.name)} ({currency.symbol}/mes)
               </label>
               <input
@@ -759,9 +864,19 @@ export function JointFundPanel({
                 onChange={(e) => setTargetADraft(e.target.value)}
                 className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] font-bold text-ink dark:text-night-ink tabular-nums"
               />
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={dayADraft}
+                onChange={(e) => setDayADraft(e.target.value)}
+                aria-label={`${getShortName(state.users.A.name)} día habitual`}
+                placeholder={isEn ? 'Day (1-31)' : 'Día habitual (1–31)'}
+                className="w-full h-9 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12px] tabular-nums"
+              />
             </div>
-            <div>
-              <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1">
+            <div className="space-y-1.5">
+              <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted">
                 {state.users.B.avatarEmoji} {getShortName(state.users.B.name)} ({currency.symbol}/mes)
               </label>
               <input
@@ -771,6 +886,16 @@ export function JointFundPanel({
                 value={targetBDraft}
                 onChange={(e) => setTargetBDraft(e.target.value)}
                 className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] font-bold text-ink dark:text-night-ink tabular-nums"
+              />
+              <input
+                type="number"
+                min={1}
+                max={31}
+                value={dayBDraft}
+                onChange={(e) => setDayBDraft(e.target.value)}
+                aria-label={`${getShortName(state.users.B.name)} día habitual`}
+                placeholder={isEn ? 'Day (1-31)' : 'Día habitual (1–31)'}
+                className="w-full h-9 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12px] tabular-nums"
               />
             </div>
           </div>

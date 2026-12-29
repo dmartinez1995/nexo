@@ -220,6 +220,25 @@ export function normalizeState(raw: unknown): NexoState {
         ? {
             discreetMode: Boolean(rawSettings.finance.discreetMode),
             prorateCostco: Boolean(rawSettings.finance.prorateCostco),
+            showFinanceTab:
+              typeof rawSettings.finance.showFinanceTab === 'boolean'
+                ? rawSettings.finance.showFinanceTab
+                : true,
+            financeMode:
+              rawSettings.finance.financeMode === 'personal_only' ||
+              rawSettings.finance.financeMode === 'simple_personal' ||
+              rawSettings.finance.financeMode === 'joint_and_personal'
+                ? rawSettings.finance.financeMode
+                : 'joint_and_personal',
+            setupCompleted: Boolean(rawSettings.finance.setupCompleted),
+            aiLookupConsent:
+              rawSettings.finance.aiLookupConsent === 'accepted' ||
+              rawSettings.finance.aiLookupConsent === 'declined'
+                ? rawSettings.finance.aiLookupConsent
+                : 'unset',
+            merchantRules: Array.isArray(rawSettings.finance.merchantRules)
+              ? (rawSettings.finance.merchantRules as NexoState['settings']['finance']['merchantRules'])
+              : [],
             categoryBudgets: isRecord(rawSettings.finance.categoryBudgets)
               ? {
                   ...fallback.settings.finance.categoryBudgets,

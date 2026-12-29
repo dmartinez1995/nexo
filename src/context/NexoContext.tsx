@@ -1525,7 +1525,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(async () => {
     demoActiveRef.current = false;
     detachRealtime();
-    if (isSupabaseConfigured && supabase && (cloudRef.current || needsHouseholdSetup)) {
+    if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut().catch(() => undefined);
     }
     cloudRef.current = null;
@@ -1534,7 +1534,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     setNeedsHouseholdSetup(false);
     setCloudUserEmail(null);
     dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: false } });
-  }, [detachRealtime, needsHouseholdSetup]);
+    pushToast(locale === 'en' ? 'Signed out' : 'Sesión cerrada', { emoji: '👋', tone: 'neutral' });
+  }, [detachRealtime, locale, pushToast]);
 
   const deleteAccountAndData = useCallback(async () => {
     const cloud = cloudRef.current;
@@ -1905,6 +1906,12 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     expense_date: expense.date,
     is_settlement: Boolean(expense.isSettlement),
     funding_source: expense.fundingSource ?? 'personal',
+    expense_scope: expense.expenseScope ?? 'household',
+    is_private: Boolean(expense.isPrivate ?? expense.expenseScope === 'personal'),
+    subcategory: expense.subcategory ?? null,
+    reimbursement_mode: expense.reimbursementMode ?? 'none',
+    reimbursement_status: expense.reimbursementStatus ?? 'none',
+    deduct_month: expense.deductMonth ?? null,
     counts_toward_waterfall:
       typeof expense.countsTowardWaterfall === 'boolean' ? expense.countsTowardWaterfall : null,
     import_batch_id: expense.importBatchId ?? null,
@@ -1914,17 +1921,45 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     prorate_months: Math.max(1, Math.min(12, Math.round(expense.prorateMonths ?? 1))),
   });
 
+  const normalizeExpenseInput = (input: Omit<Expense, 'id' | 'createdAt'>): Omit<Expense, 'id' | 'createdAt'> => {
+    const isPersonalScope = input.expenseScope === 'personal';
+    const reimbursementMode = isPersonalScope ? 'none' : (input.reimbursementMode ?? 'none');
+    const reimbursementStatus =
+      reimbursementMode === 'reimburse'
+        ? (input.reimbursementStatus === 'settled' ? 'settled' : 'pending')
+        : 'none';
+    return {
+      ...input,
+      fundingSource: isPersonalScope ? 'personal' : (input.fundingSource ?? 'personal'),
+      expenseScope: isPersonalScope ? 'personal' : 'household',
+      isPrivate: isPersonalScope ? true : Boolean(input.isPrivate),
+      ownerUserId: input.ownerUserId ?? input.paidBy,
+      reimbursementMode,
+      reimbursementStatus,
+      deductMonth: reimbursementMode === 'deduct_next_month' ? input.deductMonth : undefined,
+    };
+  };
+
   const addExpense = useCallback(
     (input: Omit<Expense, 'id' | 'createdAt'>) => {
+      const normalized = normalizeExpenseInput(input);
       const expense: Expense = {
-        ...input,
+        ...normalized,
         id: createId('exp'),
         createdAt: new Date().toISOString(),
       };
       dispatch({ type: 'ADD_EXPENSE', expense });
       syncOp('UPSERT_EXPENSE', serializeExpense(expense));
-      pushToast(input.isSettlement ? t.casa.settledTitle : `${input.title}`, {
-        emoji: input.isSettlement ? '🤝' : input.isCostco ? '📦' : input.fundingSource === 'joint' ? '💳' : '💶',
+      pushToast(normalized.isSettlement ? t.casa.settledTitle : `${normalized.title}`, {
+        emoji: normalized.isSettlement
+          ? '🤝'
+          : normalized.isPrivate
+          ? '🔒'
+          : normalized.isCostco
+          ? '📦'
+          : normalized.fundingSource === 'joint'
+          ? '💳'
+          : '💶',
         tone: 'success',
       });
     },
@@ -1936,12 +1971,15 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       const batchId = providedBatchId || createId('batch');
       if (items.length === 0) return batchId;
       const nowIso = new Date().toISOString();
-      const created: Expense[] = items.map((input, idx) => ({
-        ...input,
-        importBatchId: input.importBatchId ?? batchId,
-        id: `${createId('exp')}-${idx}`,
-        createdAt: nowIso,
-      }));
+      const created: Expense[] = items.map((rawInput, idx) => {
+        const input = normalizeExpenseInput(rawInput);
+        return {
+          ...input,
+          importBatchId: input.importBatchId ?? batchId,
+          id: `${createId('exp')}-${idx}`,
+          createdAt: nowIso,
+        };
+      });
       dispatch({ type: 'ADD_EXPENSES_BATCH', expenses: created });
       for (const exp of created) {
         syncOp('UPSERT_EXPENSE', serializeExpense(exp));
@@ -1960,9 +1998,24 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   const updateExpense = useCallback(
     (id: string, patch: Partial<Omit<Expense, 'id'>>) => {
       const target = stateRef.current.expenses.find((e) => e.id === id);
-      dispatch({ type: 'UPDATE_EXPENSE', id, patch });
+      const nextPatch: Partial<Omit<Expense, 'id'>> = { ...patch };
+      if (patch.expenseScope === 'personal') {
+        nextPatch.isPrivate = true;
+        nextPatch.fundingSource = 'personal';
+        nextPatch.reimbursementMode = 'none';
+        nextPatch.reimbursementStatus = 'none';
+        nextPatch.deductMonth = undefined;
+      } else if (patch.expenseScope === 'household') {
+        nextPatch.isPrivate = false;
+      }
+      if (patch.reimbursementMode && patch.reimbursementMode !== 'reimburse') {
+        nextPatch.reimbursementStatus = 'none';
+      } else if (patch.reimbursementMode === 'reimburse' && !patch.reimbursementStatus) {
+        nextPatch.reimbursementStatus = 'pending';
+      }
+      dispatch({ type: 'UPDATE_EXPENSE', id, patch: nextPatch });
       if (target) {
-        syncOp('UPSERT_EXPENSE', serializeExpense({ ...target, ...patch }));
+        syncOp('UPSERT_EXPENSE', serializeExpense({ ...target, ...nextPatch }));
       }
       pushToast(t.common.save, { tone: 'success' });
     },
@@ -2000,6 +2053,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     split_percent_a: r.splitPercentA,
     frequency: r.frequency,
     next_due_date: r.nextDueDate,
+    due_day: typeof r.dueDay === 'number' && r.dueDay >= 1 && r.dueDay <= 31 ? Math.round(r.dueDay) : null,
     active: r.active,
     funding_source: r.fundingSource ?? 'personal',
     is_costco: Boolean(r.isCostco),

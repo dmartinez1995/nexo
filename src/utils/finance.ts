@@ -2,6 +2,7 @@ import type {
   CurrencyConfig,
   Expense,
   ExpenseCategory,
+  ExpenseSubcategory,
   HouseholdContribution,
   JointAccountConfig,
   JointPriorityItem,
@@ -10,6 +11,19 @@ import type {
   SplitType,
   UserId,
 } from '../types/nexo';
+
+export const SUBCATEGORY_META: Record<ExpenseSubcategory, { label: string; emoji: string }> = {
+  supermercado: { label: 'Supermercado', emoji: '🛒' },
+  hogar: { label: 'Casa / Hogar', emoji: '🏠' },
+  suministros: { label: 'Suministros', emoji: '💡' },
+  transporte: { label: 'Transporte / Gasolina', emoji: '⛽' },
+  salud: { label: 'Salud / Farmacia', emoji: '💊' },
+  restaurantes: { label: 'Restaurantes / Delivery', emoji: '🍽️' },
+  ocio: { label: 'Ocio / Suscripciones', emoji: '🎬' },
+  compras: { label: 'Compras personales', emoji: '🛍️' },
+  familia_mascotas: { label: 'Mascotas / Familia', emoji: '🐾' },
+  otros: { label: 'Otros', emoji: '📦' },
+};
 
 export const DEFAULT_CATEGORY_BUDGETS: Record<ExpenseCategory, number> = {
   supermercado: 450,
@@ -22,6 +36,7 @@ export const DEFAULT_CATEGORY_BUDGETS: Record<ExpenseCategory, number> = {
 export const DEFAULT_JOINT_ACCOUNT: JointAccountConfig = {
   name: 'Fondo común Revolut',
   monthlyTargetByUser: { A: 950, B: 950 },
+  monthlyTargetDayByUser: { A: 1, B: 1 },
   priorities: [
     {
       id: 'jp-rent',
@@ -123,9 +138,18 @@ export function normalizeJointAccount(
     priorities = DEFAULT_JOINT_ACCOUNT.priorities.map((p) => ({ ...p }));
   }
 
+  const clampDay = (val: unknown): number => {
+    const n = Math.round(Number(val));
+    return Number.isFinite(n) && n >= 1 && n <= 31 ? n : 1;
+  };
+
   return {
     name,
     monthlyTargetByUser: { A: targetA, B: targetB },
+    monthlyTargetDayByUser: {
+      A: clampDay(raw?.monthlyTargetDayByUser?.A),
+      B: clampDay(raw?.monthlyTargetDayByUser?.B),
+    },
     priorities,
   };
 }
@@ -196,6 +220,18 @@ export function getShareCentsForA(expense: Expense): number {
 }
 
 /**
+ * Filtra los gastos visibles para el usuario activo: oculta gastos personales
+ * marcados como privados (`isPrivate`) que pertenecen al otro miembro.
+ */
+export function getVisibleExpenses(expenses: Expense[], activeUserId: UserId): Expense[] {
+  return expenses.filter((exp) => {
+    if (!exp.isPrivate && exp.expenseScope !== 'personal') return true;
+    const owner = exp.ownerUserId ?? exp.paidBy;
+    return owner === activeUserId;
+  });
+}
+
+/**
  * Calcula el balance neto global de liquidación entre A y B (separado de
  * aportaciones y análisis de presupuesto). Trabaja en céntimos enteros.
  */
@@ -206,6 +242,11 @@ export function calculateBalance(expenses: Expense[]): BalanceSummary {
     if (!Number.isFinite(exp.amount) || exp.amount <= 0) continue;
     // Los gastos pagados desde el fondo común Revolut no generan deuda personal entre A y B
     if (exp.fundingSource === 'joint') continue;
+    // Los gastos 100% personales privados tampoco generan deuda
+    if (exp.expenseScope === 'personal' || exp.isPrivate) continue;
+    // Los aportes extra voluntarios, descuentos del mes siguiente o reembolsos ya devueltos no entran
+    if (exp.reimbursementMode === 'extra' || exp.reimbursementMode === 'deduct_next_month') continue;
+    if (exp.reimbursementStatus === 'settled') continue;
     const totalCents = Math.round(exp.amount * 100);
     const paidCentsA = exp.paidBy === 'A' ? totalCents : 0;
     const shareCentsA = getShareCentsForA(exp);
@@ -429,6 +470,9 @@ export interface JointFundSummary {
   yearMonth: string;
   loggedContributions: ContributionsSummary;
   targetContributions: { total: number; byUser: Record<UserId, number> };
+  deductedCreditsByUser: Record<UserId, number>;
+  adjustedTargetByUser: Record<UserId, number>;
+  pendingReimbursements: Expense[];
   poolBase: number;
   poolSource: 'logged' | 'target';
   missingToTargetByUser: Record<UserId, number>;
@@ -449,13 +493,8 @@ export interface JointFundSummary {
  * Colchón restante = Aportes base − Fijos comprometidos (cascada) − Gasto variable del fondo común.
  * Los gastos de 'alquiler' y 'suministros' pagados desde el fondo común se reportan aparte en
  * `jointFixedExpensesLogged` para evitar descontarlos dos veces junto a la cascada de fijos.
- *
- * TODO(auditoria): Reemplazar inferencia por categoría ('alquiler'/'suministros') por flag
- * explícito `countsTowardWaterfall` (o `waterfallPriorityId`) para cubrir fijos en otras
- * categorías, gastos puntuales fuera de cascada y reembolsos (hoy se omiten importes <= 0).
- * TODO(auditoria): `households.finance_prefs` se sincroniza completo (last-write-wins en
- * `UPDATE_HOUSEHOLD_SETTINGS`); evaluar fusión por clave/mes, tabla separada o RPC atómica
- * para `actualByMonth`, `paidMonths`, orden de prioridades y `discreetMode` local.
+ * También descuenta del objetivo mensual los adelantos con `reimbursementMode === 'deduct_next_month'`
+ * cuyo `deductMonth` coincida con el mes seleccionado.
  */
 export function calculateJointFundSummary(
   expenses: Expense[],
@@ -467,14 +506,38 @@ export function calculateJointFundSummary(
   const loggedContributions = calculateMonthlyContributions(contributions, yearMonth);
   const targetA = sanitizeMoney(jointAccount.monthlyTargetByUser.A, 0);
   const targetB = sanitizeMoney(jointAccount.monthlyTargetByUser.B, 0);
-  const targetTotalCents = Math.round(targetA * 100) + Math.round(targetB * 100);
+
+  // Adelantos descontables en este mes (ej. mercado pagado en diciembre con deductMonth = '2027-01')
+  let creditCentsA = 0;
+  let creditCentsB = 0;
+  const pendingReimbursements: Expense[] = [];
+  for (const exp of expenses) {
+    if (exp.isSettlement || !Number.isFinite(exp.amount) || exp.amount <= 0) continue;
+    if (exp.expenseScope === 'personal' || exp.isPrivate) continue;
+    if (
+      exp.reimbursementMode === 'deduct_next_month' &&
+      yearMonth !== 'all' &&
+      exp.deductMonth === yearMonth
+    ) {
+      const c = Math.round(exp.amount * 100);
+      if (exp.paidBy === 'A') creditCentsA += c;
+      else creditCentsB += c;
+    }
+    if (exp.reimbursementMode === 'reimburse' && exp.reimbursementStatus !== 'settled') {
+      pendingReimbursements.push(exp);
+    }
+  }
+
+  const adjustedTargetACents = Math.max(0, Math.round(targetA * 100) - creditCentsA);
+  const adjustedTargetBCents = Math.max(0, Math.round(targetB * 100) - creditCentsB);
+  const targetTotalCents = adjustedTargetACents + adjustedTargetBCents;
   const loggedTotalCents = Math.round(loggedContributions.total * 100);
 
   const poolSource: 'logged' | 'target' = loggedTotalCents > 0 ? 'logged' : 'target';
   const poolBaseCents = poolSource === 'logged' ? loggedTotalCents : targetTotalCents;
 
-  const missingA = Math.max(0, Math.round(targetA * 100) - Math.round(loggedContributions.byUser.A * 100)) / 100;
-  const missingB = Math.max(0, Math.round(targetB * 100) - Math.round(loggedContributions.byUser.B * 100)) / 100;
+  const missingA = Math.max(0, adjustedTargetACents - Math.round(loggedContributions.byUser.A * 100)) / 100;
+  const missingB = Math.max(0, adjustedTargetBCents - Math.round(loggedContributions.byUser.B * 100)) / 100;
 
   let committedFixedCents = 0;
   let paidFixedCents = 0;
@@ -541,9 +604,12 @@ export function calculateJointFundSummary(
     yearMonth,
     loggedContributions,
     targetContributions: {
-      total: targetTotalCents / 100,
+      total: (Math.round(targetA * 100) + Math.round(targetB * 100)) / 100,
       byUser: { A: targetA, B: targetB },
     },
+    deductedCreditsByUser: { A: creditCentsA / 100, B: creditCentsB / 100 },
+    adjustedTargetByUser: { A: adjustedTargetACents / 100, B: adjustedTargetBCents / 100 },
+    pendingReimbursements,
     poolBase: poolBaseCents / 100,
     poolSource,
     missingToTargetByUser: { A: missingA, B: missingB },
@@ -636,3 +702,234 @@ export function formatShortDate(isoDate: string): string {
     new Date(y, m - 1, d)
   );
 }
+
+export type ReportScopeFilter = 'all' | 'household' | 'joint' | 'personal';
+
+export interface CustomRangeReport {
+  startDate: string;
+  endDate: string;
+  prevStartDate: string;
+  prevEndDate: string;
+  daysCount: number;
+  scopeFilter: ReportScopeFilter;
+  total: number;
+  previousTotal: number;
+  deltaAmount: number;
+  deltaPct: number | null;
+  count: number;
+  dailyAverage: number;
+  fixedTotal: number;
+  variableTotal: number;
+  extraTotal: number;
+  byCategory: { category: ExpenseCategory; amount: number; pct: number }[];
+  bySubcategory: { subcategory: ExpenseSubcategory; amount: number; pct: number }[];
+  topMerchants: { name: string; amount: number; count: number }[];
+  insights: {
+    smallFrequent: { count: number; total: number } | null;
+    categorySpikes: { category: ExpenseCategory; pct: number; delta: number }[];
+    repeatedSubscriptions: { name: string; amount: number; count: number }[];
+    personalAdvances: { total: number; count: number };
+  };
+}
+
+function shiftIsoDays(iso: string, deltaDays: number): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return iso;
+  const dt = new Date(y, m - 1, d + deltaDays);
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+function diffDaysInclusive(start: string, end: string): number {
+  const [y1, m1, d1] = start.split('-').map(Number);
+  const [y2, m2, d2] = end.split('-').map(Number);
+  if (!y1 || !m1 || !d1 || !y2 || !m2 || !d2) return 30;
+  const a = Date.UTC(y1, m1 - 1, d1);
+  const b = Date.UTC(y2, m2 - 1, d2);
+  return Math.max(1, Math.round((b - a) / 86400000) + 1);
+}
+
+function matchesReportScope(exp: Expense, scopeFilter: ReportScopeFilter): boolean {
+  const isPersonal = exp.expenseScope === 'personal' || Boolean(exp.isPrivate);
+  if (scopeFilter === 'all') return true;
+  if (scopeFilter === 'personal') return isPersonal;
+  if (scopeFilter === 'joint') return exp.fundingSource === 'joint' && !isPersonal;
+  // 'household' = conjunta + personal marcada para la casa
+  return !isPersonal;
+}
+
+export function calculateCustomRangeReport(
+  expenses: Expense[],
+  range: { startDate: string; endDate: string },
+  scopeFilter: ReportScopeFilter,
+  activeUserId: UserId,
+  _options?: { prorateCostco?: boolean }
+): CustomRangeReport {
+  const startDate = range.startDate <= range.endDate ? range.startDate : range.endDate;
+  const endDate = range.startDate <= range.endDate ? range.endDate : range.startDate;
+  const daysCount = diffDaysInclusive(startDate, endDate);
+  const prevEndDate = shiftIsoDays(startDate, -1);
+  const prevStartDate = shiftIsoDays(prevEndDate, -(daysCount - 1));
+
+  const visible = getVisibleExpenses(expenses, activeUserId).filter(
+    (e) => !e.isSettlement && Number.isFinite(e.amount) && e.amount > 0 && matchesReportScope(e, scopeFilter)
+  );
+
+  const cur = visible.filter((e) => e.date >= startDate && e.date <= endDate);
+  const prev = visible.filter((e) => e.date >= prevStartDate && e.date <= prevEndDate);
+
+  let totalCents = 0;
+  let fixedCents = 0;
+  let variableCents = 0;
+  let extraCents = 0;
+  let smallCount = 0;
+  let smallCents = 0;
+  let advancesCount = 0;
+  let advancesCents = 0;
+
+  const catCents: Record<ExpenseCategory, number> = {
+    supermercado: 0,
+    alquiler: 0,
+    suministros: 0,
+    ocio: 0,
+    otros: 0,
+  };
+  const subCents = new Map<ExpenseSubcategory, number>();
+  const merchantMap = new Map<string, { cents: number; count: number }>();
+  const subCandidateMap = new Map<string, { name: string; amountCents: number; count: number }>();
+
+  for (const exp of cur) {
+    const cents = Math.round(exp.amount * 100);
+    totalCents += cents;
+    catCents[exp.category] += cents;
+
+    const subKey: ExpenseSubcategory =
+      exp.subcategory ??
+      (exp.category === 'supermercado'
+        ? 'supermercado'
+        : exp.category === 'alquiler'
+        ? 'hogar'
+        : exp.category === 'suministros'
+        ? 'suministros'
+        : exp.category === 'ocio'
+        ? 'ocio'
+        : 'otros');
+    subCents.set(subKey, (subCents.get(subKey) ?? 0) + cents);
+
+    const isFixed =
+      exp.countsTowardWaterfall === true ||
+      (exp.countsTowardWaterfall === undefined && (exp.category === 'alquiler' || exp.category === 'suministros'));
+    if (isFixed) fixedCents += cents;
+    else if (exp.category === 'ocio' || subKey === 'restaurantes' || subKey === 'compras') extraCents += cents;
+    else variableCents += cents;
+
+    const mName = (exp.merchant?.trim() || exp.title.trim()).slice(0, 32);
+    const mKey = mName.toLowerCase();
+    const prevM = merchantMap.get(mKey) ?? { cents: 0, count: 0 };
+    merchantMap.set(mKey, { cents: prevM.cents + cents, count: prevM.count + 1 });
+
+    if (cents <= 1500) {
+      smallCount++;
+      smallCents += cents;
+    }
+
+    const bucketKey = `${mKey}|${Math.round(cents / 100)}`;
+    const prevSub = subCandidateMap.get(bucketKey) ?? { name: mName, amountCents: cents, count: 0 };
+    subCandidateMap.set(bucketKey, { ...prevSub, count: prevSub.count + 1 });
+
+    if (exp.fundingSource !== 'joint' && exp.expenseScope !== 'personal' && !exp.isPrivate) {
+      advancesCount++;
+      advancesCents += cents;
+    }
+  }
+
+  let prevTotalCents = 0;
+  const prevCatCents: Record<ExpenseCategory, number> = {
+    supermercado: 0,
+    alquiler: 0,
+    suministros: 0,
+    ocio: 0,
+    otros: 0,
+  };
+  for (const exp of prev) {
+    const cents = Math.round(exp.amount * 100);
+    prevTotalCents += cents;
+    prevCatCents[exp.category] += cents;
+  }
+
+  const deltaCents = totalCents - prevTotalCents;
+  const deltaPct = prevTotalCents > 0 ? Math.round((deltaCents / prevTotalCents) * 100) : null;
+
+  const byCategory = (Object.keys(catCents) as ExpenseCategory[])
+    .filter((c) => catCents[c] > 0)
+    .map((category) => ({
+      category,
+      amount: catCents[category] / 100,
+      pct: totalCents > 0 ? Math.round((catCents[category] / totalCents) * 100) : 0,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  const bySubcategory = Array.from(subCents.entries())
+    .filter(([, c]) => c > 0)
+    .map(([subcategory, c]) => ({
+      subcategory,
+      amount: c / 100,
+      pct: totalCents > 0 ? Math.round((c / totalCents) * 100) : 0,
+    }))
+    .sort((a, b) => b.amount - a.amount);
+
+  const topMerchants = Array.from(merchantMap.entries())
+    .map(([key, v]) => ({
+      name: cur.find((e) => (e.merchant?.trim() || e.title.trim()).slice(0, 32).toLowerCase() === key)?.merchant?.trim() ||
+        cur.find((e) => e.title.trim().slice(0, 32).toLowerCase() === key)?.title.trim().slice(0, 32) ||
+        key,
+      amount: v.cents / 100,
+      count: v.count,
+    }))
+    .sort((a, b) => b.amount - a.amount)
+    .slice(0, 5);
+
+  const categorySpikes = (Object.keys(catCents) as ExpenseCategory[])
+    .map((category) => {
+      const cVal = catCents[category];
+      const pVal = prevCatCents[category];
+      if (pVal <= 1000 || cVal <= pVal) return null;
+      const pct = Math.round(((cVal - pVal) / pVal) * 100);
+      return pct > 25 ? { category, pct, delta: (cVal - pVal) / 100 } : null;
+    })
+    .filter((x): x is { category: ExpenseCategory; pct: number; delta: number } => x !== null)
+    .sort((a, b) => b.pct - a.pct);
+
+  const repeatedSubscriptions = Array.from(subCandidateMap.values())
+    .filter((s) => s.count >= 2 && s.amountCents >= 300)
+    .map((s) => ({ name: s.name, amount: s.amountCents / 100, count: s.count }))
+    .sort((a, b) => b.amount * b.count - a.amount * a.count)
+    .slice(0, 4);
+
+  return {
+    startDate,
+    endDate,
+    prevStartDate,
+    prevEndDate,
+    daysCount,
+    scopeFilter,
+    total: totalCents / 100,
+    previousTotal: prevTotalCents / 100,
+    deltaAmount: deltaCents / 100,
+    deltaPct,
+    count: cur.length,
+    dailyAverage: Math.round(totalCents / daysCount) / 100,
+    fixedTotal: fixedCents / 100,
+    variableTotal: variableCents / 100,
+    extraTotal: extraCents / 100,
+    byCategory,
+    bySubcategory,
+    topMerchants,
+    insights: {
+      smallFrequent: smallCount >= 5 ? { count: smallCount, total: smallCents / 100 } : null,
+      categorySpikes,
+      repeatedSubscriptions,
+      personalAdvances: { total: advancesCents / 100, count: advancesCount },
+    },
+  };
+}
+

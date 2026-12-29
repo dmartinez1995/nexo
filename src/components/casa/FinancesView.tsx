@@ -9,9 +9,11 @@ import {
   FileSpreadsheet,
   FileText,
   Handshake,
+  Lock,
   Package,
   Pencil,
   Plus,
+  Settings2,
   Trash2,
   Undo2,
   Upload,
@@ -22,10 +24,14 @@ import type {
   Expense,
   ExpenseCategory,
   ExpenseFundingSource,
+  ExpenseScope,
+  ExpenseSubcategory,
+  ReimbursementMode,
   SplitType,
   UserId,
 } from '../../types/nexo';
 import {
+  addMonthsToYearMonth,
   calculateBalance,
   calculateJointFundSummary,
   calculateMonthlyAnalytics,
@@ -35,7 +41,9 @@ import {
   formatShortDate,
   formatSplitLabel,
   getCurrentYearMonth,
+  getVisibleExpenses,
   isExpenseCostco,
+  SUBCATEGORY_META,
 } from '../../utils/finance';
 import { getShortName } from '../../utils/names';
 import {
@@ -45,16 +53,18 @@ import {
 import { FilterPillBar } from '../ui/FilterPillBar';
 import { Modal } from '../ui/Modal';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import { FinanceAnalyticsPanel } from './FinanceAnalyticsPanel';
 import { FinanceImportModal } from './FinanceImportModal';
+import { FinanceReportsPanel } from './FinanceReportsPanel';
+import { FinanceSetupWizard } from './FinanceSetupWizard';
 import { JointFundPanel } from './JointFundPanel';
 import { RecurringExpensesPanel } from './RecurringExpensesPanel';
 
-type FinanceSubTab = 'fondo' | 'gastos' | 'analisis';
+type FinanceSubTab = 'fondo' | 'gastos' | 'bolsillo' | 'analisis';
 type GastosInnerView = 'movimientos' | 'recurrentes';
 type FundingFilter = 'all' | ExpenseFundingSource;
 
 const ALL_CATEGORIES = Object.keys(EXPENSE_CATEGORY_META) as ExpenseCategory[];
+const ALL_SUBCATEGORIES = Object.keys(SUBCATEGORY_META) as ExpenseSubcategory[];
 
 function todayISO(): string {
   const d = new Date();
@@ -187,12 +197,17 @@ export function FinancesView() {
     });
   };
 
+  const [setupOpen, setSetupOpen] = useState(() => !state.settings.finance.setupCompleted);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [title, setTitle] = useState('');
   const [amountInput, setAmountInput] = useState('');
   const [merchant, setMerchant] = useState('');
   const [fundingSource, setFundingSource] = useState<ExpenseFundingSource>('joint');
+  const [expenseScope, setExpenseScope] = useState<ExpenseScope>('household');
+  const [subcategory, setSubcategory] = useState<ExpenseSubcategory>('supermercado');
+  const [reimbursementMode, setReimbursementMode] = useState<ReimbursementMode>('none');
+  const [deductMonth, setDeductMonth] = useState<string>(() => addMonthsToYearMonth(currentMonth, 1));
   const [isCostco, setIsCostco] = useState(false);
   const [prorateMonths, setProrateMonths] = useState(1);
   const [category, setCategory] = useState<ExpenseCategory>('supermercado');
@@ -201,43 +216,56 @@ export function FinancesView() {
   const [date, setDate] = useState(() => todayISO());
   const [formError, setFormError] = useState('');
 
+  const financeMode = fin.financeMode ?? 'joint_and_personal';
+  const showJoint = financeMode === 'joint_and_personal';
+  const showSettlement = financeMode !== 'simple_personal';
+
+  // Filtrado de privacidad estricto: nunca muestra gastos personales privados del otro usuario
+  const visibleExpenses = useMemo(
+    () => getVisibleExpenses(state.expenses, state.activeUserId),
+    [state.activeUserId, state.expenses]
+  );
+
   const availableMonths = useMemo(() => {
     const set = new Set<string>([currentMonth]);
-    for (const exp of state.expenses) {
+    for (const exp of visibleExpenses) {
       if (exp.date.length >= 7) set.add(exp.date.slice(0, 7));
     }
     for (const c of state.contributions) {
       if (c.date.length >= 7) set.add(c.date.slice(0, 7));
     }
     return Array.from(set).sort((a, b) => b.localeCompare(a));
-  }, [currentMonth, state.contributions, state.expenses]);
+  }, [currentMonth, state.contributions, visibleExpenses]);
 
-  // Saldo personal estricto: ignora los gastos pagados desde el fondo común Revolut
-  const balance = useMemo(() => calculateBalance(state.expenses), [state.expenses]);
+  // Saldo personal estricto: ignora fondo común, gastos privados, aportes extra y descuentos del mes siguiente
+  const balance = useMemo(() => calculateBalance(visibleExpenses), [visibleExpenses]);
 
   const analytics = useMemo(
     () =>
-      calculateMonthlyAnalytics(state.expenses, selectedMonth, {
-        prorateCostco: Boolean(fin.prorateCostco),
-      }),
-    [fin.prorateCostco, selectedMonth, state.expenses]
+      calculateMonthlyAnalytics(
+        visibleExpenses.filter((e) => e.expenseScope !== 'personal' && !e.isPrivate),
+        selectedMonth,
+        { prorateCostco: Boolean(fin.prorateCostco) }
+      ),
+    [fin.prorateCostco, selectedMonth, visibleExpenses]
   );
 
   const jointSummary = useMemo(
     () =>
       calculateJointFundSummary(
-        state.expenses,
+        visibleExpenses,
         state.contributions,
         jointAccount,
         selectedMonth,
         { prorateCostco: Boolean(fin.prorateCostco) }
       ),
-    [fin.prorateCostco, jointAccount, selectedMonth, state.contributions, state.expenses]
+    [fin.prorateCostco, jointAccount, selectedMonth, state.contributions, visibleExpenses]
   );
 
   const filteredExpenses = useMemo(() => {
-    return state.expenses
+    return visibleExpenses
       .filter((exp) => {
+        if (exp.expenseScope === 'personal' || exp.isPrivate) return false;
         if (selectedMonth !== 'all' && exp.date.slice(0, 7) !== selectedMonth) return false;
         if (selectedCategory !== 'all' && exp.category !== selectedCategory) return false;
         const src: ExpenseFundingSource = exp.fundingSource === 'joint' ? 'joint' : 'personal';
@@ -245,7 +273,28 @@ export function FinancesView() {
         return true;
       })
       .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
-  }, [fundingFilter, selectedCategory, selectedMonth, state.expenses]);
+  }, [fundingFilter, selectedCategory, selectedMonth, visibleExpenses]);
+
+  const personalPocketExpenses = useMemo(() => {
+    return visibleExpenses
+      .filter((exp) => {
+        if (exp.expenseScope !== 'personal' && !exp.isPrivate) return false;
+        if (selectedMonth !== 'all' && exp.date.slice(0, 7) !== selectedMonth) return false;
+        return true;
+      })
+      .sort((a, b) => b.date.localeCompare(a.date) || b.createdAt.localeCompare(a.createdAt));
+  }, [selectedMonth, visibleExpenses]);
+
+  const personalPocketTotal = useMemo(
+    () => personalPocketExpenses.reduce((acc, e) => acc + e.amount, 0),
+    [personalPocketExpenses]
+  );
+
+  const effectiveSubTab: FinanceSubTab = useMemo(() => {
+    if (financeMode === 'simple_personal' && (subTab === 'fondo' || subTab === 'gastos')) return 'bolsillo';
+    if (financeMode === 'personal_only' && subTab === 'fondo') return 'gastos';
+    return subTab;
+  }, [financeMode, subTab]);
 
   const activeRecurringCount = useMemo(
     () => (state.recurringExpenses ?? []).filter((r) => r.active).length,
@@ -254,29 +303,42 @@ export function FinancesView() {
 
   const pctA = state.settings.defaultSplitPercentA;
 
-  const openAddModal = (defaultSource: ExpenseFundingSource = 'joint') => {
+  const openAddModal = (
+    defaultSource: ExpenseFundingSource = showJoint ? 'joint' : 'personal',
+    defaultScope: ExpenseScope = financeMode === 'simple_personal' ? 'personal' : 'household'
+  ) => {
+    const tDate = todayISO();
     setEditingExpense(null);
     setTitle('');
     setAmountInput('');
     setMerchant('');
-    setFundingSource(defaultSource);
+    setExpenseScope(defaultScope);
+    setFundingSource(defaultScope === 'personal' ? 'personal' : defaultSource);
+    setSubcategory(defaultScope === 'personal' ? 'compras' : 'supermercado');
+    setReimbursementMode(defaultScope === 'household' && defaultSource === 'personal' ? 'reimburse' : 'none');
+    setDeductMonth(addMonthsToYearMonth(tDate.slice(0, 7), 1));
     setIsCostco(false);
     setProrateMonths(1);
-    setCategory('supermercado');
+    setCategory(defaultScope === 'personal' ? 'otros' : 'supermercado');
     setPaidBy(state.activeUserId);
     setSplitType('50_50');
-    setDate(todayISO());
+    setDate(tDate);
     setFormError('');
     setModalOpen(true);
   };
 
   const openEditModal = (exp: Expense) => {
     if (exp.isSettlement) return;
+    const sc: ExpenseScope = exp.expenseScope === 'personal' || exp.isPrivate ? 'personal' : 'household';
     setEditingExpense(exp);
     setTitle(exp.title);
     setAmountInput(exp.amount.toFixed(2).replace('.', ','));
     setMerchant(exp.merchant ?? '');
-    setFundingSource(exp.fundingSource === 'joint' ? 'joint' : 'personal');
+    setExpenseScope(sc);
+    setFundingSource(sc === 'personal' ? 'personal' : exp.fundingSource === 'joint' ? 'joint' : 'personal');
+    setSubcategory(exp.subcategory ?? 'otros');
+    setReimbursementMode(exp.reimbursementMode ?? 'none');
+    setDeductMonth(exp.deductMonth ?? addMonthsToYearMonth(exp.date.slice(0, 7), 1));
     setIsCostco(isExpenseCostco(exp));
     setProrateMonths(exp.prorateMonths ?? 1);
     setCategory(exp.category);
@@ -307,7 +369,8 @@ export function FinancesView() {
       return;
     }
     const cleanAmount = Math.round(parsedAmount * 100) / 100;
-    const effectiveSplitType: SplitType = fundingSource === 'joint' ? '50_50' : splitType;
+    const effectiveFunding: ExpenseFundingSource = expenseScope === 'personal' ? 'personal' : fundingSource;
+    const effectiveSplitType: SplitType = effectiveFunding === 'joint' || expenseScope === 'personal' ? '50_50' : splitType;
     const splitPercentA =
       effectiveSplitType === '50_50'
         ? 50
@@ -319,15 +382,28 @@ export function FinancesView() {
         ? 0
         : 100;
 
+    const effReimbMode: ReimbursementMode =
+      expenseScope === 'household' && effectiveFunding === 'personal' ? reimbursementMode : 'none';
+
     const payload = {
       title: title.trim(),
       amount: cleanAmount,
       category,
+      subcategory,
       paidBy,
       splitType: effectiveSplitType,
       splitPercentA,
       date,
-      fundingSource,
+      fundingSource: effectiveFunding,
+      expenseScope,
+      isPrivate: expenseScope === 'personal',
+      ownerUserId: editingExpense?.ownerUserId ?? state.activeUserId,
+      reimbursementMode: effReimbMode,
+      reimbursementStatus:
+        effReimbMode === 'reimburse'
+          ? (editingExpense?.reimbursementStatus === 'settled' ? 'settled' as const : 'pending' as const)
+          : 'none' as const,
+      deductMonth: effReimbMode === 'deduct_next_month' ? deductMonth : undefined,
       merchant: merchant.trim() || undefined,
       isCostco,
       prorateMonths: isCostco ? prorateMonths : 1,
@@ -392,20 +468,35 @@ export function FinancesView() {
     <div className="space-y-4">
       {/* Barra compacta superior: Modo discreto, Importar, Exportar */}
       <div className="flex items-center justify-between gap-2">
-        <button
-          id="finance-discreet-btn"
-          type="button"
-          onClick={() => updateFinancePrefs({ discreetMode: !discreet })}
-          className={`h-9 px-3.5 rounded-full text-[12px] font-bold flex items-center gap-1.5 border nexo-tactile ${
-            discreet
-              ? 'bg-ink dark:bg-night-ink text-cream dark:text-night border-transparent'
-              : 'nexo-glass-chip text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink'
-          }`}
-          aria-pressed={discreet}
-        >
-          {discreet ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
-          <span>{isEn ? (discreet ? 'Amounts hidden' : 'Discreet') : discreet ? 'Importes ocultos' : 'Modo discreto'}</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          <button
+            id="finance-discreet-btn"
+            type="button"
+            onClick={() => updateFinancePrefs({ discreetMode: !discreet })}
+            className={`h-9 px-3 rounded-full text-[12px] font-bold flex items-center gap-1.5 border nexo-tactile ${
+              discreet
+                ? 'bg-ink dark:bg-night-ink text-cream dark:text-night border-transparent'
+                : 'nexo-glass-chip text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink'
+            }`}
+            aria-pressed={discreet}
+          >
+            {discreet ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">
+              {isEn ? (discreet ? 'Hidden' : 'Discreet') : discreet ? 'Ocultos' : 'Discreto'}
+            </span>
+          </button>
+
+          <button
+            id="finance-setup-btn"
+            type="button"
+            onClick={() => setSetupOpen(true)}
+            aria-label={isEn ? 'Configure finance mode' : 'Configurar finanzas'}
+            className="h-9 px-3 rounded-full nexo-glass-chip border text-[12px] font-bold text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink flex items-center gap-1.5 nexo-tactile"
+          >
+            <Settings2 className="w-3.5 h-3.5" />
+            <span className="hidden sm:inline">{isEn ? 'Setup' : 'Configurar'}</span>
+          </button>
+        </div>
 
         <div className="flex items-center gap-1.5 relative">
           <button
@@ -487,7 +578,8 @@ export function FinancesView() {
         </div>
       </div>
 
-      {/* HERO 1: Fondo común Revolut — Colchón restante del mes */}
+      {/* HERO 1: Fondo común Revolut — Colchón restante del mes (solo en modo conjunta + personal) */}
+      {showJoint && (
       <section
         id="joint-cushion-card"
         className="rounded-[30px] nexo-glass-card border p-5 space-y-4"
@@ -590,8 +682,26 @@ export function FinancesView() {
           {t.casa.addExpenseBtn}
         </button>
       </section>
+      )}
+
+      {!showJoint && (
+        <button
+          id="finance-add-btn"
+          type="button"
+          onClick={() => openAddModal('personal', financeMode === 'simple_personal' ? 'personal' : 'household')}
+          className="w-full h-11 rounded-full bg-terracotta text-white font-bold text-[13.5px] flex items-center justify-center gap-1.5 shadow-sm hover:brightness-95 nexo-tactile"
+        >
+          <Plus className="w-4 h-4" strokeWidth={2.5} />
+          {financeMode === 'simple_personal'
+            ? isEn
+              ? 'Add personal expense'
+              : 'Añadir gasto personal'
+            : t.casa.addExpenseBtn}
+        </button>
+      )}
 
       {/* HERO 2 (separado): Cuentas personales · Saldo de liquidación entre ambos */}
+      {showSettlement && (
       <section
         id="personal-settlement-card"
         className="rounded-[26px] nexo-glass-card border px-4 py-3.5 flex items-center justify-between gap-3"
@@ -624,7 +734,7 @@ export function FinancesView() {
           ) : (
             <p
               id="finance-balance-amount"
-              className="text-[15px] font-extrabold text-sage dark:text-sage-light flex items-center gap-1.5 mt-0.5"
+              className="text-[16px] font-extrabold text-sage dark:text-sage-light flex items-center gap-1.5 mt-0.5"
             >
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               {t.casa.settledTitle}
@@ -632,8 +742,8 @@ export function FinancesView() {
           )}
           <p className="text-[10px] text-ink-soft/85 dark:text-night-muted/85 mt-0.5">
             {isEn
-              ? 'Separate from joint fund contributions.'
-              : 'Aparte del fondo común en Revolut.'}
+              ? 'Separate from joint fund contributions & private expenses.'
+              : 'Aparte del fondo común y gastos privados.'}
           </p>
         </div>
 
@@ -649,8 +759,9 @@ export function FinancesView() {
           </button>
         )}
       </section>
+      )}
 
-      {/* Selector de mes + Sub-pestañas internas */}
+      {/* Selector de mes + Sub-pestañas internas adaptadas al modo */}
       <div className="space-y-2.5">
         <div className="flex items-center justify-between gap-2">
           <select
@@ -668,32 +779,127 @@ export function FinancesView() {
           </select>
 
           <span className="text-[11.5px] font-medium text-ink-soft dark:text-night-muted tabular-nums">
-            {filteredExpenses.length}{' '}
-            {filteredExpenses.length === 1 ? t.casa.movementOne : t.casa.movementMany}
+            {(effectiveSubTab === 'bolsillo' ? personalPocketExpenses : filteredExpenses).length}{' '}
+            {(effectiveSubTab === 'bolsillo' ? personalPocketExpenses : filteredExpenses).length === 1
+              ? t.casa.movementOne
+              : t.casa.movementMany}
           </span>
         </div>
 
         <SegmentedControl<FinanceSubTab>
           ariaLabel={isEn ? 'Finance sections' : 'Secciones de cuentas'}
           compact
-          value={subTab}
+          value={effectiveSubTab}
           onChange={setSubTab}
-          options={[
-            { id: 'fondo', label: isEn ? 'Joint fund' : 'Fondo común' },
-            { id: 'gastos', label: isEn ? 'Expenses' : 'Gastos' },
-            { id: 'analisis', label: isEn ? 'Analysis' : 'Análisis' },
-          ]}
+          options={
+            financeMode === 'simple_personal'
+              ? [
+                  { id: 'bolsillo', label: isEn ? '🔒 My pocket' : '🔒 Mi bolsillo' },
+                  { id: 'analisis', label: isEn ? 'Reports' : 'Informes' },
+                ]
+              : financeMode === 'personal_only'
+              ? [
+                  { id: 'gastos', label: isEn ? 'Household' : 'Casa' },
+                  { id: 'bolsillo', label: isEn ? '🔒 My pocket' : '🔒 Mi bolsillo' },
+                  { id: 'analisis', label: isEn ? 'Reports' : 'Informes' },
+                ]
+              : [
+                  { id: 'fondo', label: isEn ? 'Joint' : 'Fondo' },
+                  { id: 'gastos', label: isEn ? 'Household' : 'Casa' },
+                  { id: 'bolsillo', label: isEn ? '🔒 Pocket' : '🔒 Bolsillo' },
+                  { id: 'analisis', label: isEn ? 'Reports' : 'Informes' },
+                ]
+          }
         />
       </div>
 
-      {subTab === 'fondo' ? (
+      {effectiveSubTab === 'fondo' ? (
         <JointFundPanel
           selectedMonth={selectedMonth}
           fmt={fmt}
-          onOpenAddJointExpense={() => openAddModal('joint')}
+          onOpenAddJointExpense={() => openAddModal('joint', 'household')}
         />
-      ) : subTab === 'analisis' ? (
-        <FinanceAnalyticsPanel selectedMonth={selectedMonth} fmt={fmt} />
+      ) : effectiveSubTab === 'analisis' ? (
+        <FinanceReportsPanel
+          selectedMonth={selectedMonth}
+          fmt={fmt}
+          defaultScope={financeMode === 'simple_personal' ? 'personal' : 'household'}
+        />
+      ) : effectiveSubTab === 'bolsillo' ? (
+        <div className="space-y-3">
+          <section className="rounded-[26px] nexo-glass-card border border-sky/25 p-4 flex items-center justify-between gap-3">
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wide text-sky dark:text-sky-light flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                {isEn ? 'Private wallet — only visible to you' : 'Mi bolsillo — solo visible para ti'}
+              </p>
+              <p className="text-[24px] font-extrabold text-ink dark:text-night-ink tabular-nums mt-0.5">
+                {fmt(personalPocketTotal)}
+              </p>
+              <p className="text-[11px] text-ink-soft dark:text-night-muted">
+                {isEn
+                  ? 'Protected by Supabase RLS. Never included in partner settlement.'
+                  : 'Protegido por RLS en Supabase. No entra en la liquidación de pareja.'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => openAddModal('personal', 'personal')}
+              className="h-9 px-3.5 rounded-full bg-ink dark:bg-night-ink text-cream dark:text-night text-[12px] font-bold shrink-0 nexo-tactile"
+            >
+              + {isEn ? 'Add' : 'Añadir'}
+            </button>
+          </section>
+
+          <section className="rounded-[28px] nexo-glass-card border divide-y divide-line/60 dark:divide-night-line overflow-hidden">
+            {personalPocketExpenses.length === 0 ? (
+              <div className="p-6 text-center space-y-1">
+                <p className="text-[24px]">🔒</p>
+                <p className="text-[13px] font-bold text-ink dark:text-night-ink">
+                  {isEn ? 'No private expenses this period' : 'Sin gastos privados en este periodo'}
+                </p>
+              </div>
+            ) : (
+              personalPocketExpenses.map((exp) => {
+                const subMeta = exp.subcategory ? SUBCATEGORY_META[exp.subcategory] : null;
+                return (
+                  <div key={exp.id} className="px-4 py-3 flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[13.5px] font-bold text-ink dark:text-night-ink truncate">
+                        {subMeta ? `${subMeta.emoji} ` : ''}{exp.title}
+                      </p>
+                      <p className="text-[11px] text-ink-soft dark:text-night-muted">
+                        {formatShortDate(exp.date)}
+                        {subMeta ? ` · ${subMeta.label}` : ''}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <span className="text-[14px] font-extrabold text-ink dark:text-night-ink tabular-nums">
+                        {fmt(exp.amount)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => openEditModal(exp)}
+                        aria-label={t.common.edit}
+                        className="p-1.5 rounded-full text-ink-soft hover:text-ink"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteExpense(exp)}
+                        aria-label={t.common.delete}
+                        className="p-1.5 rounded-full text-ink-soft hover:text-rose"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })
+            )}
+          </section>
+        </div>
       ) : (
         <div className="space-y-3">
           {/* Sub-selector compacto: Movimientos vs Recurrentes */}
@@ -931,46 +1137,165 @@ export function FinancesView() {
             </p>
           )}
 
-          {/* Origen del pago: Fondo común vs Cuenta personal */}
+          {/* Ámbito del gasto: Casa / Pareja vs Personal privado */}
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1.5">
-              {isEn ? 'Paid from' : '¿De dónde salió el dinero?'}
+              {isEn ? 'Who is this expense for?' : '¿Para quién fue este gasto?'}
             </label>
             <div className="grid grid-cols-2 gap-2">
               <button
-                id="expense-source-joint"
+                id="expense-scope-household"
                 type="button"
-                onClick={() => setFundingSource('joint')}
-                className={`h-11 px-3 rounded-full border text-[12.5px] font-bold flex items-center justify-center gap-1.5 nexo-tactile ${
-                  fundingSource === 'joint'
-                    ? 'bg-sage text-white border-sage shadow-xs'
+                onClick={() => setExpenseScope('household')}
+                className={`h-10 px-3 rounded-full border text-[12px] font-bold flex items-center justify-center gap-1.5 nexo-tactile ${
+                  expenseScope === 'household'
+                    ? 'bg-terracotta text-white border-terracotta shadow-xs'
                     : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-night-muted'
                 }`}
               >
-                <CreditCard className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Joint fund' : 'Fondo común'}</span>
+                <span>🏠 {isEn ? 'Household' : 'De la casa'}</span>
               </button>
               <button
-                id="expense-source-personal"
+                id="expense-scope-personal"
                 type="button"
-                onClick={() => setFundingSource('personal')}
-                className={`h-11 px-3 rounded-full border text-[12.5px] font-bold flex items-center justify-center gap-1.5 nexo-tactile ${
-                  fundingSource === 'personal'
-                    ? 'bg-ink dark:bg-night-ink text-cream dark:text-night border-transparent shadow-xs'
+                onClick={() => {
+                  setExpenseScope('personal');
+                  setFundingSource('personal');
+                  setReimbursementMode('none');
+                }}
+                className={`h-10 px-3 rounded-full border text-[12px] font-bold flex items-center justify-center gap-1.5 nexo-tactile ${
+                  expenseScope === 'personal'
+                    ? 'bg-sky text-white border-sky shadow-xs'
                     : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-night-muted'
                 }`}
               >
-                <UserRound className="w-3.5 h-3.5" />
-                <span>{isEn ? 'Personal' : 'Cuenta personal'}</span>
+                <Lock className="w-3.5 h-3.5" />
+                <span>{isEn ? 'Private (mine)' : 'Personal (privado)'}</span>
               </button>
             </div>
-            {fundingSource === 'joint' && (
-              <p className="text-[11px] text-sage dark:text-sage-light mt-1.5 px-1 leading-snug">
+            {expenseScope === 'personal' && (
+              <p className="text-[11px] text-sky dark:text-sky-light mt-1.5 px-1">
                 {isEn
-                  ? 'Deducts from the monthly cushion and creates zero personal debt between you.'
-                  : 'Descuenta del colchón del mes y no genera deuda personal entre ustedes.'}
+                  ? 'Only you can see this expense (enforced by Supabase RLS).'
+                  : 'Solo tú puedes ver este gasto (protegido por RLS en Supabase).'}
               </p>
             )}
+          </div>
+
+          {/* Origen del pago: Fondo común vs Cuenta personal (solo si es de la casa) */}
+          {expenseScope === 'household' && (
+            <div className="space-y-2.5">
+              {showJoint && (
+                <div>
+                  <label className="block text-[12px] font-semibold text-ink-soft dark:text-night-muted mb-1.5">
+                    {isEn ? 'Paid from' : '¿De dónde salió el dinero?'}
+                  </label>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      id="expense-source-joint"
+                      type="button"
+                      onClick={() => {
+                        setFundingSource('joint');
+                        setReimbursementMode('none');
+                      }}
+                      className={`h-11 px-3 rounded-full border text-[12.5px] font-bold flex items-center justify-center gap-1.5 nexo-tactile ${
+                        fundingSource === 'joint'
+                          ? 'bg-sage text-white border-sage shadow-xs'
+                          : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+                      }`}
+                    >
+                      <CreditCard className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Joint fund' : 'Fondo común'}</span>
+                    </button>
+                    <button
+                      id="expense-source-personal"
+                      type="button"
+                      onClick={() => {
+                        setFundingSource('personal');
+                        if (reimbursementMode === 'none') setReimbursementMode('reimburse');
+                      }}
+                      className={`h-11 px-3 rounded-full border text-[12.5px] font-bold flex items-center justify-center gap-1.5 nexo-tactile ${
+                        fundingSource === 'personal'
+                          ? 'bg-ink dark:bg-night-ink text-cream dark:text-night border-transparent shadow-xs'
+                          : 'bg-white dark:bg-night-elevated border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+                      }`}
+                    >
+                      <UserRound className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Personal' : 'Cuenta personal'}</span>
+                    </button>
+                  </div>
+                  {fundingSource === 'joint' && (
+                    <p className="text-[11px] text-sage dark:text-sage-light mt-1.5 px-1 leading-snug">
+                      {isEn
+                        ? 'Deducts from the monthly cushion and creates zero personal debt between you.'
+                        : 'Descuenta del colchón del mes y no genera deuda personal entre ustedes.'}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {/* Tratamiento cuando se pagó desde cuenta personal para la casa */}
+              {fundingSource === 'personal' && (
+                <div className="rounded-2xl bg-cream/80 dark:bg-night-elevated/70 border border-line/80 dark:border-white/10 p-3 space-y-2">
+                  <p className="text-[11px] font-bold text-ink dark:text-night-ink">
+                    {isEn ? 'How should this advance be handled?' : '¿Cómo tratamos este gasto pagado por ti?'}
+                  </p>
+                  <div className="grid grid-cols-1 gap-1.5">
+                    {(
+                      [
+                        ['extra', isEn ? '🎁 Extra contribution (no payback)' : '🎁 Aporte extra (no se cobra)'],
+                        ['reimburse', isEn ? '↩️ Reimburse from joint / partner' : '↩️ Reembolsar desde conjunta / pareja'],
+                        ['deduct_next_month', isEn ? '⏭️ Deduct from next month transfer' : '⏭️ Descontar de mi aporte del mes siguiente'],
+                      ] as [ReimbursementMode, string][]
+                    ).map(([m, label]) => (
+                      <button
+                        key={m}
+                        type="button"
+                        onClick={() => setReimbursementMode(m)}
+                        className={`h-9 px-3 rounded-xl border text-left text-[12px] font-bold transition-colors ${
+                          reimbursementMode === m
+                            ? 'bg-terracotta-soft dark:bg-terracotta/25 border-terracotta text-terracotta dark:text-terracotta-light'
+                            : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                  {reimbursementMode === 'deduct_next_month' && (
+                    <label className="block pt-1">
+                      <span className="text-[10.5px] font-semibold text-ink-soft">
+                        {isEn ? 'Month to deduct from:' : 'Mes en que se descuenta:'}
+                      </span>
+                      <input
+                        type="month"
+                        value={deductMonth}
+                        onChange={(e) => setDeductMonth(e.target.value)}
+                        className="mt-0.5 w-full h-9 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12px] tabular-nums"
+                      />
+                    </label>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Subcategoría detallada */}
+          <div>
+            <label className="block text-[11.5px] font-semibold text-ink-soft dark:text-night-muted mb-1">
+              {isEn ? 'Detailed subcategory' : 'Subcategoría (para informes)'}
+            </label>
+            <select
+              value={subcategory}
+              onChange={(e) => setSubcategory(e.target.value as ExpenseSubcategory)}
+              className="w-full h-10 px-3 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-night-ink"
+            >
+              {ALL_SUBCATEGORIES.map((sc) => (
+                <option key={sc} value={sc}>
+                  {SUBCATEGORY_META[sc].emoji} {SUBCATEGORY_META[sc].label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -1337,6 +1662,9 @@ export function FinancesView() {
           </button>
         </div>
       </Modal>
+
+      {/* Asistente guiado de configuración de Finanzas */}
+      <FinanceSetupWizard open={setupOpen} onClose={() => setSetupOpen(false)} />
     </div>
   );
 }

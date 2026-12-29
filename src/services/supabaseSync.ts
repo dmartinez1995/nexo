@@ -8,6 +8,8 @@ import type {
   Expense,
   ExpenseCategory,
   ExpenseFundingSource,
+  ExpenseScope,
+  ExpenseSubcategory,
   FinancePreferences,
   HouseholdContribution,
   HouseholdMember,
@@ -22,6 +24,8 @@ import type {
   QuestionCategory,
   RecurrenceFrequency,
   RecurringExpense,
+  ReimbursementMode,
+  ReimbursementStatus,
   ShoppingCategory,
   ShoppingItem,
   ShoppingUrgency,
@@ -140,6 +144,13 @@ export interface ExpenseRow {
   is_costco?: boolean | null;
   prorate_months?: number | null;
   funding_source?: ExpenseFundingSource | null;
+  expense_scope?: ExpenseScope | null;
+  is_private?: boolean | null;
+  owner_auth_id?: string | null;
+  subcategory?: ExpenseSubcategory | null;
+  reimbursement_mode?: ReimbursementMode | null;
+  reimbursement_status?: ReimbursementStatus | null;
+  deduct_month?: string | null;
   counts_toward_waterfall?: boolean | null;
   import_batch_id?: string | null;
 }
@@ -155,6 +166,7 @@ export interface RecurringExpenseRow {
   split_percent_a: number;
   frequency: RecurrenceFrequency;
   next_due_date: string;
+  due_day?: number | null;
   active: boolean;
   is_costco: boolean;
   prorate_months: number;
@@ -451,6 +463,21 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     createdAt: e.created_at,
     isSettlement: e.is_settlement,
     fundingSource: e.funding_source === 'joint' ? 'joint' : 'personal',
+    expenseScope: e.expense_scope === 'personal' ? 'personal' : 'household',
+    isPrivate: Boolean(e.is_private),
+    ownerUserId: e.paid_by,
+    subcategory: e.subcategory ?? undefined,
+    reimbursementMode:
+      e.reimbursement_mode === 'extra' ||
+      e.reimbursement_mode === 'reimburse' ||
+      e.reimbursement_mode === 'deduct_next_month'
+        ? e.reimbursement_mode
+        : 'none',
+    reimbursementStatus:
+      e.reimbursement_status === 'pending' || e.reimbursement_status === 'settled'
+        ? e.reimbursement_status
+        : 'none',
+    deductMonth: e.deduct_month ?? undefined,
     countsTowardWaterfall:
       typeof e.counts_toward_waterfall === 'boolean' ? e.counts_toward_waterfall : undefined,
     importBatchId: e.import_batch_id ?? undefined,
@@ -470,6 +497,7 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     splitPercentA: Number(r.split_percent_a),
     frequency: r.frequency,
     nextDueDate: r.next_due_date,
+    dueDay: typeof r.due_day === 'number' ? r.due_day : undefined,
     active: Boolean(r.active),
     fundingSource: r.funding_source === 'joint' ? 'joint' : 'personal',
     isCostco: Boolean(r.is_costco),
@@ -610,6 +638,19 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
   const finance: FinancePreferences = {
     discreetMode: Boolean(rawFin?.discreetMode),
     prorateCostco: Boolean(rawFin?.prorateCostco),
+    showFinanceTab: typeof rawFin?.showFinanceTab === 'boolean' ? rawFin.showFinanceTab : true,
+    financeMode:
+      rawFin?.financeMode === 'personal_only' ||
+      rawFin?.financeMode === 'simple_personal' ||
+      rawFin?.financeMode === 'joint_and_personal'
+        ? rawFin.financeMode
+        : 'joint_and_personal',
+    setupCompleted: Boolean(rawFin?.setupCompleted),
+    aiLookupConsent:
+      rawFin?.aiLookupConsent === 'accepted' || rawFin?.aiLookupConsent === 'declined'
+        ? rawFin.aiLookupConsent
+        : 'unset',
+    merchantRules: Array.isArray(rawFin?.merchantRules) ? rawFin.merchantRules : [],
     categoryBudgets: {
       supermercado: 450,
       alquiler: 1050,
@@ -1337,6 +1378,12 @@ export async function migrateLocalStateToCloud(
         expense_date: e.date,
         is_settlement: Boolean(e.isSettlement),
         funding_source: e.fundingSource ?? 'personal',
+        expense_scope: e.expenseScope ?? 'household',
+        is_private: Boolean(e.isPrivate ?? e.expenseScope === 'personal'),
+        subcategory: e.subcategory ?? null,
+        reimbursement_mode: e.reimbursementMode ?? 'none',
+        reimbursement_status: e.reimbursementStatus ?? 'none',
+        deduct_month: e.deductMonth ?? null,
         counts_toward_waterfall:
           typeof e.countsTowardWaterfall === 'boolean' ? e.countsTowardWaterfall : null,
         import_batch_id: e.importBatchId ?? null,
@@ -1363,6 +1410,7 @@ export async function migrateLocalStateToCloud(
         split_percent_a: r.splitPercentA,
         frequency: r.frequency,
         next_due_date: r.nextDueDate,
+        due_day: typeof r.dueDay === 'number' && r.dueDay >= 1 && r.dueDay <= 31 ? Math.round(r.dueDay) : null,
         active: r.active,
         funding_source: r.fundingSource ?? 'personal',
         is_costco: Boolean(r.isCostco),
