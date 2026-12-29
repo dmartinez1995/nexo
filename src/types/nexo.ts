@@ -4,7 +4,7 @@ export type Locale = 'es-VE' | 'es-ES' | 'en';
 
 export type MainTab = 'inicio' | 'casa' | 'economia' | 'planes' | 'nosotros';
 export type CasaSubTab = 'compra' | 'finanzas';
-export type PlanesSubTab = 'fechas' | 'bucket';
+export type PlanesSubTab = 'fechas' | 'proyectos' | 'bucket';
 export type NosotrosSubTab = 'match' | 'favoritos' | 'ajustes';
 
 export interface UserProfile {
@@ -299,6 +299,8 @@ export interface UserMood {
 
 export type CyclePhaseId = 'menstrual' | 'follicular' | 'ovulation' | 'luteal';
 
+export type CycleStage = 'regular' | 'perimenopause' | 'menopause' | 'paused';
+
 export type CycleSymptomId =
   | 'colicos'
   | 'fatiga'
@@ -308,7 +310,14 @@ export type CycleSymptomId =
   | 'piel_sensible'
   | 'buen_humor'
   | 'energia'
-  | 'sensible';
+  | 'sensible'
+  | 'sofocos'
+  | 'sudoracion_nocturna'
+  | 'insomnio'
+  | 'niebla_mental'
+  | 'sequedad'
+  | 'dolor_articular'
+  | 'revision_medica';
 
 export interface CycleDailyLog {
   date: string; // YYYY-MM-DD
@@ -330,6 +339,7 @@ export interface CyclePrivacy {
 
 export interface CycleConfig {
   enabled: boolean;
+  stage?: CycleStage;
   ownerId: UserId;
   lastPeriodStart: string; // YYYY-MM-DD
   cycleLength: number; // e.g., 28
@@ -381,6 +391,69 @@ export interface BucketItem {
   placeNote?: string;
   createdBy: UserId;
   createdAt: string;
+}
+
+export type FutureProjectCategory =
+  | 'viaje'
+  | 'remodelacion'
+  | 'compra'
+  | 'hogar'
+  | 'experiencia'
+  | 'otro';
+
+export type FutureProjectStatus =
+  | 'exploring'
+  | 'approved'
+  | 'saving'
+  | 'in_progress'
+  | 'done'
+  | 'discarded';
+
+export type FutureProjectHorizon = 'soon' | 'this_year' | 'later';
+
+export type ProjectVote = 'yes' | 'later' | 'no';
+
+export interface ProjectNoteItem {
+  id: string;
+  text: string;
+  by: UserId;
+}
+
+export interface ProjectChecklistItem {
+  id: string;
+  text: string;
+  done: boolean;
+}
+
+export interface ProjectLinkItem {
+  id: string;
+  label: string;
+  url: string;
+}
+
+export interface FutureProject {
+  id: string;
+  title: string;
+  category: FutureProjectCategory;
+  emoji: string;
+  status: FutureProjectStatus;
+  horizon: FutureProjectHorizon;
+  description: string;
+  budgetMin?: number;
+  budgetIdeal?: number;
+  savedAmount: number;
+  monthlyTarget?: number;
+  votes: Partial<Record<UserId, ProjectVote>>;
+  pros: ProjectNoteItem[];
+  cons: ProjectNoteItem[];
+  checklist: ProjectChecklistItem[];
+  links: ProjectLinkItem[];
+  mapsUrl?: string;
+  placeName?: string;
+  targetDate?: string; // YYYY-MM-DD
+  createdBy: UserId;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export type MatchCategory = 'cenas' | 'finde' | 'en_casa';
@@ -438,6 +511,7 @@ export interface NexoState {
   contributions: HouseholdContribution[];
   importantDates: ImportantDate[];
   bucketList: BucketItem[];
+  futureProjects: FutureProject[];
   matchIdeas: MatchIdea[];
   settings: AppSettings;
 }

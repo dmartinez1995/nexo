@@ -165,6 +165,7 @@ export interface TranslationPack {
   };
   planes: {
     tabFechas: string;
+    tabProyectos: string;
     tabBucket: string;
     addDateBtn: string;
     noDatesTitle: string;
@@ -444,6 +445,7 @@ const ES_VE: TranslationPack = {
   },
   planes: {
     tabFechas: 'Fechas clave',
+    tabProyectos: 'Proyectos',
     tabBucket: 'Bucket List',
     addDateBtn: 'Agregar fecha importante',
     noDatesTitle: 'Sin cuentas regresivas todavía',
@@ -906,6 +908,7 @@ const EN: TranslationPack = {
   },
   planes: {
     tabFechas: 'Key dates',
+    tabProyectos: 'Projects',
     tabBucket: 'Bucket List',
     addDateBtn: 'Add important date',
     noDatesTitle: 'No countdowns yet',

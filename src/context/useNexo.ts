@@ -13,6 +13,7 @@ import type {
   CycleSymptomId,
   Expense,
   FinancePreferences,
+  FutureProject,
   HouseholdContribution,
   HouseholdProfile,
   ImportantDate,
@@ -22,6 +23,7 @@ import type {
   MoodId,
   NexoState,
   NotificationPreferences,
+  ProjectVote,
   QuestionCategory,
   RecurringExpense,
   ShoppingCategory,
@@ -178,6 +180,15 @@ export interface NexoContextValue {
   restoreBucketItem: (item: BucketItem) => void;
   duplicateBucketItem: (id: string) => BucketItem | null;
   reorderBucketItems: (orderedIds: string[]) => void;
+  addFutureProject: (
+    input: Omit<FutureProject, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+  ) => FutureProject;
+  updateFutureProject: (
+    id: string,
+    patch: Partial<Omit<FutureProject, 'id' | 'createdAt'>>
+  ) => void;
+  deleteFutureProject: (id: string) => void;
+  voteFutureProject: (id: string, vote: ProjectVote | null) => { matched: boolean };
   voteMatchIdea: (id: string, vote: 'like' | 'pass') => { matched: boolean; idea?: MatchIdea };
   resetMatchVote: (id: string) => void;
   saveMatchToBucket: (idea: MatchIdea) => void;

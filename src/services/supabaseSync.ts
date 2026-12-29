@@ -4,6 +4,7 @@ import type {
   CareTask,
   CycleDailyLog,
   CyclePeriodRecord,
+  CycleStage,
   CycleSymptomId,
   Expense,
   ExpenseCategory,
@@ -11,6 +12,10 @@ import type {
   ExpenseScope,
   ExpenseSubcategory,
   FinancePreferences,
+  FutureProject,
+  FutureProjectCategory,
+  FutureProjectHorizon,
+  FutureProjectStatus,
   HouseholdContribution,
   HouseholdMember,
   ImportantDate,
@@ -20,6 +25,10 @@ import type {
   MoodId,
   NexoState,
   NotificationPreferences,
+  ProjectChecklistItem,
+  ProjectLinkItem,
+  ProjectNoteItem,
+  ProjectVote,
   QuestionAnswer,
   QuestionCategory,
   RecurrenceFrequency,
@@ -207,6 +216,7 @@ export interface QuestionAnswerRow {
 export interface CycleConfigRow {
   household_id: string;
   enabled: boolean;
+  stage?: string | null;
   owner_slot: UserId;
   last_period_start: string;
   cycle_length: number;
@@ -292,6 +302,32 @@ export interface MatchIdeaRow {
   saved_to_bucket: boolean;
 }
 
+export interface FutureProjectRow {
+  household_id: string;
+  client_id: string;
+  title: string;
+  category: FutureProjectCategory;
+  emoji: string;
+  status: FutureProjectStatus;
+  horizon: FutureProjectHorizon;
+  description: string | null;
+  budget_min: number | string | null;
+  budget_ideal: number | string | null;
+  saved_amount: number | string | null;
+  monthly_target: number | string | null;
+  votes: Partial<Record<UserId, ProjectVote>> | null;
+  pros: ProjectNoteItem[] | null;
+  cons: ProjectNoteItem[] | null;
+  checklist: ProjectChecklistItem[] | null;
+  links: ProjectLinkItem[] | null;
+  maps_url: string | null;
+  place_name: string | null;
+  target_date: string | null;
+  created_by: UserId;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface CloudBundle {
   household: HouseholdRow;
   member: HouseholdMemberRow;
@@ -311,6 +347,7 @@ export interface CloudBundle {
   cycleDayNotes: CycleDayNotesRow[];
   importantDates: ImportantDateRow[];
   bucketItems: BucketItemRow[];
+  futureProjects: FutureProjectRow[];
   matchIdeas: MatchIdeaRow[];
 }
 
@@ -628,6 +665,31 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     };
   });
 
+  const futureProjects: FutureProject[] = (bundle.futureProjects ?? []).map((p) => ({
+    id: p.client_id,
+    title: p.title,
+    category: p.category,
+    emoji: p.emoji || '✈️',
+    status: p.status,
+    horizon: p.horizon,
+    description: p.description ?? '',
+    budgetMin: p.budget_min != null ? Number(p.budget_min) : undefined,
+    budgetIdeal: p.budget_ideal != null ? Number(p.budget_ideal) : undefined,
+    savedAmount: Number(p.saved_amount ?? 0),
+    monthlyTarget: p.monthly_target != null ? Number(p.monthly_target) : undefined,
+    votes: p.votes && typeof p.votes === 'object' ? p.votes : {},
+    pros: Array.isArray(p.pros) ? p.pros : [],
+    cons: Array.isArray(p.cons) ? p.cons : [],
+    checklist: Array.isArray(p.checklist) ? p.checklist : [],
+    links: Array.isArray(p.links) ? p.links : [],
+    mapsUrl: p.maps_url ?? undefined,
+    placeName: p.place_name ?? undefined,
+    targetDate: p.target_date ?? undefined,
+    createdBy: p.created_by,
+    createdAt: p.created_at,
+    updatedAt: p.updated_at,
+  }));
+
   const cc = bundle.cycleConfig;
   const lastQuestionPromptByUser: Partial<Record<UserId, string>> = {};
   if (member.last_question_prompt_date) {
@@ -702,6 +764,7 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     contributions,
     importantDates,
     bucketList,
+    futureProjects,
     matchIdeas,
     settings: {
       locale: member.locale || 'es-VE',
@@ -717,6 +780,14 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
       notifications: normalizeNotifications(member.notifications),
       cycle: {
         enabled: cc?.enabled ?? true,
+        stage: (
+          cc?.stage === 'perimenopause' ||
+          cc?.stage === 'menopause' ||
+          cc?.stage === 'paused' ||
+          cc?.stage === 'regular'
+            ? cc.stage
+            : 'regular'
+        ) as CycleStage,
         ownerId: cc?.owner_slot ?? 'B',
         lastPeriodStart: cc?.last_period_start ?? formatTodayLocal(),
         cycleLength: Number(cc?.cycle_length ?? 28),
@@ -856,6 +927,7 @@ export async function fetchCloudState(
     cdnRes,
     dateRes,
     bktRes,
+    projRes,
     matchRes,
   ] = await Promise.all([
     supabase.from('households').select('*').eq('id', householdId).single(),
@@ -876,6 +948,7 @@ export async function fetchCloudState(
     supabase.from('cycle_day_notes').select('*').eq('household_id', householdId),
     supabase.from('important_dates').select('*').eq('household_id', householdId).order('event_date', { ascending: true }),
     supabase.from('bucket_items').select('*').eq('household_id', householdId).order('sort_order', { ascending: true }),
+    supabase.from('future_projects').select('*').eq('household_id', householdId).order('updated_at', { ascending: false }),
     supabase.from('match_ideas').select('*').eq('household_id', householdId).order('created_at', { ascending: false }),
   ]);
 
@@ -901,6 +974,7 @@ export async function fetchCloudState(
     cycleDayNotes: (cdnRes.data ?? []) as CycleDayNotesRow[],
     importantDates: (dateRes.data ?? []) as ImportantDateRow[],
     bucketItems: (bktRes.data ?? []) as BucketItemRow[],
+    futureProjects: (projRes.data ?? []) as FutureProjectRow[],
     matchIdeas: (matchRes.data ?? []) as MatchIdeaRow[],
   };
 
@@ -1097,6 +1171,22 @@ export async function executeSyncOp(
       err = error;
       break;
     }
+    case 'UPSERT_FUTURE_PROJECT': {
+      const { error } = await supabase
+        .from('future_projects')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,client_id' });
+      err = error;
+      break;
+    }
+    case 'DELETE_FUTURE_PROJECT': {
+      const { error } = await supabase
+        .from('future_projects')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('client_id', String(payload.client_id));
+      err = error;
+      break;
+    }
     case 'UPSERT_MATCH_IDEA': {
       const { error } = await supabase
         .from('match_ideas')
@@ -1208,6 +1298,7 @@ const REALTIME_TABLES = [
   'cycle_day_notes',
   'important_dates',
   'bucket_items',
+  'future_projects',
   'match_ideas',
 ] as const;
 
@@ -1495,6 +1586,38 @@ export async function migrateLocalStateToCloud(
       count += rows.length;
     }
 
+    // 8b. Proyectos / Decisiones futuras
+    if ((localState.futureProjects ?? []).length > 0) {
+      const rows = localState.futureProjects.map((p) => ({
+        household_id: householdId,
+        client_id: p.id,
+        title: p.title,
+        category: p.category,
+        emoji: p.emoji,
+        status: p.status,
+        horizon: p.horizon,
+        description: p.description ?? '',
+        budget_min: p.budgetMin ?? null,
+        budget_ideal: p.budgetIdeal ?? null,
+        saved_amount: p.savedAmount ?? 0,
+        monthly_target: p.monthlyTarget ?? null,
+        votes: p.votes ?? {},
+        pros: p.pros ?? [],
+        cons: p.cons ?? [],
+        checklist: p.checklist ?? [],
+        links: p.links ?? [],
+        maps_url: p.mapsUrl ?? null,
+        place_name: p.placeName ?? null,
+        target_date: p.targetDate ?? null,
+        created_by: p.createdBy,
+      }));
+      const { error } = await supabase
+        .from('future_projects')
+        .upsert(rows, { onConflict: 'household_id,client_id' });
+      if (error) throw error;
+      count += rows.length;
+    }
+
     // 9. Match de planes
     if (localState.matchIdeas.length > 0) {
       const rows = localState.matchIdeas.map((m) => ({
@@ -1549,6 +1672,7 @@ export async function migrateLocalStateToCloud(
       .from('cycle_configs')
       .update({
         enabled: cyc.enabled,
+        stage: cyc.stage ?? 'regular',
         owner_slot: cyc.ownerId,
         last_period_start: cyc.lastPeriodStart,
         cycle_length: cyc.cycleLength,

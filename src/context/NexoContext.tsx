@@ -61,6 +61,7 @@ import type {
   CycleSymptomId,
   Expense,
   FinancePreferences,
+  FutureProject,
   HouseholdContribution,
   HouseholdProfile,
   ImportantDate,
@@ -70,6 +71,7 @@ import type {
   MoodId,
   NexoState,
   NotificationPreferences,
+  ProjectVote,
   QuestionCategory,
   RecurringExpense,
   ShoppingCategory,
@@ -132,6 +134,13 @@ type Action =
   | { type: 'UPDATE_BUCKET'; id: string; patch: Partial<Omit<BucketItem, 'id'>> }
   | { type: 'DELETE_BUCKET'; id: string }
   | { type: 'REORDER_BUCKET'; orderedIds: string[] }
+  | { type: 'ADD_FUTURE_PROJECT'; item: FutureProject }
+  | {
+      type: 'UPDATE_FUTURE_PROJECT';
+      id: string;
+      patch: Partial<Omit<FutureProject, 'id' | 'createdAt'>>;
+    }
+  | { type: 'DELETE_FUTURE_PROJECT'; id: string }
   | { type: 'VOTE_MATCH'; id: string; userId: UserId; vote: 'like' | 'pass' }
   | { type: 'RESET_MATCH_VOTE'; id: string; userId: UserId }
   | { type: 'MARK_MATCH_SAVED'; id: string }
@@ -432,6 +441,28 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
         ),
       };
     }
+
+    case 'ADD_FUTURE_PROJECT':
+      return {
+        ...state,
+        futureProjects: [action.item, ...(state.futureProjects ?? [])],
+      };
+
+    case 'UPDATE_FUTURE_PROJECT':
+      return {
+        ...state,
+        futureProjects: (state.futureProjects ?? []).map((p) =>
+          p.id === action.id
+            ? { ...p, ...action.patch, updatedAt: new Date().toISOString() }
+            : p
+        ),
+      };
+
+    case 'DELETE_FUTURE_PROJECT':
+      return {
+        ...state,
+        futureProjects: (state.futureProjects ?? []).filter((p) => p.id !== action.id),
+      };
 
     case 'VOTE_MATCH':
       return {
@@ -2434,6 +2465,129 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     [syncOp]
   );
 
+  const serializeFutureProject = (p: FutureProject) => ({
+    client_id: p.id,
+    title: p.title,
+    category: p.category,
+    emoji: p.emoji,
+    status: p.status,
+    horizon: p.horizon,
+    description: p.description ?? '',
+    budget_min: p.budgetMin ?? null,
+    budget_ideal: p.budgetIdeal ?? null,
+    saved_amount: p.savedAmount ?? 0,
+    monthly_target: p.monthlyTarget ?? null,
+    votes: p.votes ?? {},
+    pros: p.pros ?? [],
+    cons: p.cons ?? [],
+    checklist: p.checklist ?? [],
+    links: p.links ?? [],
+    maps_url: p.mapsUrl ?? null,
+    place_name: p.placeName ?? null,
+    target_date: p.targetDate ?? null,
+    created_by: p.createdBy,
+    updated_at: p.updatedAt,
+  });
+
+  const addFutureProject = useCallback(
+    (
+      input: Omit<FutureProject, 'id' | 'createdBy' | 'createdAt' | 'updatedAt'>
+    ): FutureProject => {
+      const nowIso = new Date().toISOString();
+      const item: FutureProject = {
+        ...input,
+        id: createId('proj'),
+        title: input.title.trim(),
+        description: (input.description ?? '').trim(),
+        savedAmount: Math.max(0, Number(input.savedAmount) || 0),
+        votes: input.votes ?? {},
+        pros: input.pros ?? [],
+        cons: input.cons ?? [],
+        checklist: input.checklist ?? [],
+        links: input.links ?? [],
+        createdBy: stateRef.current.activeUserId,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      dispatch({ type: 'ADD_FUTURE_PROJECT', item });
+      syncOp('UPSERT_FUTURE_PROJECT', serializeFutureProject(item));
+      pushToast(item.title, { emoji: item.emoji || '✨', tone: 'success' });
+      return item;
+    },
+    [pushToast, syncOp]
+  );
+
+  const updateFutureProject = useCallback(
+    (id: string, patch: Partial<Omit<FutureProject, 'id' | 'createdAt'>>) => {
+      const target = (stateRef.current.futureProjects ?? []).find((p) => p.id === id);
+      if (!target) return;
+      const merged: FutureProject = {
+        ...target,
+        ...patch,
+        updatedAt: new Date().toISOString(),
+      };
+      dispatch({ type: 'UPDATE_FUTURE_PROJECT', id, patch });
+      syncOp('UPSERT_FUTURE_PROJECT', serializeFutureProject(merged));
+    },
+    [syncOp]
+  );
+
+  const deleteFutureProject = useCallback(
+    (id: string) => {
+      const target = (stateRef.current.futureProjects ?? []).find((p) => p.id === id);
+      dispatch({ type: 'DELETE_FUTURE_PROJECT', id });
+      syncOp('DELETE_FUTURE_PROJECT', { client_id: id });
+      if (target) {
+        pushToast(
+          locale === 'en' ? `Deleted "${target.title}"` : `Eliminado "${target.title}"`,
+          {
+            emoji: '🗑️',
+            tone: 'neutral',
+            actionLabel: locale === 'en' ? 'Undo' : 'Deshacer',
+            onAction: () => {
+              dispatch({ type: 'ADD_FUTURE_PROJECT', item: target });
+              syncOp('UPSERT_FUTURE_PROJECT', serializeFutureProject(target));
+            },
+          }
+        );
+      }
+    },
+    [locale, pushToast, syncOp]
+  );
+
+  const voteFutureProject = useCallback(
+    (id: string, vote: ProjectVote | null): { matched: boolean } => {
+      const cur = stateRef.current;
+      const target = (cur.futureProjects ?? []).find((p) => p.id === id);
+      if (!target) return { matched: false };
+      const nextVotes: Partial<Record<UserId, ProjectVote>> = { ...(target.votes ?? {}) };
+      if (vote === null) {
+        delete nextVotes[cur.activeUserId];
+      } else {
+        nextVotes[cur.activeUserId] = vote;
+      }
+      const otherId: UserId = cur.activeUserId === 'A' ? 'B' : 'A';
+      const matched = vote === 'yes' && nextVotes[otherId] === 'yes';
+      const merged: FutureProject = {
+        ...target,
+        votes: nextVotes,
+        updatedAt: new Date().toISOString(),
+      };
+      dispatch({ type: 'UPDATE_FUTURE_PROJECT', id, patch: { votes: nextVotes } });
+      syncOp('UPSERT_FUTURE_PROJECT', serializeFutureProject(merged));
+      if (matched) {
+        pushToast(
+          locale === 'en'
+            ? `Match! Both want "${target.title}"`
+            : `¡Match! Ambos quieren «${target.title}»`,
+          { emoji: '✨', tone: 'success' }
+        );
+      }
+      return { matched };
+    },
+    [locale, pushToast, syncOp]
+  );
+
   const voteMatchIdea = useCallback(
     (id: string, vote: 'like' | 'pass'): { matched: boolean; idea?: MatchIdea } => {
       const cur = stateRef.current;
@@ -2601,6 +2755,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'UPDATE_CYCLE', patch });
       const dbPatch: Record<string, unknown> = {};
       if (typeof patch.enabled === 'boolean') dbPatch.enabled = patch.enabled;
+      if (patch.stage !== undefined) dbPatch.stage = patch.stage;
       if (patch.ownerId) dbPatch.owner_slot = patch.ownerId;
       if (patch.lastPeriodStart) dbPatch.last_period_start = patch.lastPeriodStart;
       if (typeof patch.cycleLength === 'number') dbPatch.cycle_length = patch.cycleLength;
@@ -2913,6 +3068,10 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       restoreBucketItem,
       duplicateBucketItem,
       reorderBucketItems,
+      addFutureProject,
+      updateFutureProject,
+      deleteFutureProject,
+      voteFutureProject,
       voteMatchIdea,
       resetMatchVote,
       saveMatchToBucket,
@@ -3003,6 +3162,10 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       restoreBucketItem,
       duplicateBucketItem,
       reorderBucketItems,
+      addFutureProject,
+      updateFutureProject,
+      deleteFutureProject,
+      voteFutureProject,
       voteMatchIdea,
       resetMatchVote,
       saveMatchToBucket,

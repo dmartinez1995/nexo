@@ -14,15 +14,18 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
-import type { CyclePhaseId } from '../../types/nexo';
+import type { CyclePhaseId, CycleStage } from '../../types/nexo';
 import { getShortName } from '../../utils/names';
 import {
   calculateCycleStatus,
   computeCyclePatterns,
+  computeWellnessSymptomCounts,
   CYCLE_PHASES,
-  CYCLE_SYMPTOMS,
+  CYCLE_STAGE_META,
   getCycleDayOverlay,
   getSymptomMeta,
+  getSymptomsForStage,
+  isPeriodTrackingActive,
   predictNextCycles,
 } from '../../utils/cycle';
 import { formatLocalISO } from '../../utils/dates';
@@ -31,6 +34,7 @@ import { Modal } from '../ui/Modal';
 const WEEKDAYS_ES = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
 const WEEKDAYS_EN = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 const PHASE_ORDER: CyclePhaseId[] = ['menstrual', 'follicular', 'ovulation', 'luteal'];
+const STAGE_ORDER: CycleStage[] = ['regular', 'perimenopause', 'menopause', 'paused'];
 
 export function CycleModule() {
   const {
@@ -46,6 +50,13 @@ export function CycleModule() {
   } = useNexo();
 
   const cycle = state.settings.cycle;
+  const stage: CycleStage = cycle.stage ?? 'regular';
+  const stageMeta = CYCLE_STAGE_META[stage];
+  const stageCopy = stageMeta.copy[locale];
+  const trackPeriod = isPeriodTrackingActive(stage);
+  const isWellnessOnly = !trackPeriod;
+  const stageSymptoms = useMemo(() => getSymptomsForStage(stage), [stage]);
+
   const isOwner = state.activeUserId === cycle.ownerId;
   const cycleOwner = state.users[cycle.ownerId];
   const partnerName = getShortName(state.users[cycle.ownerId === 'A' ? 'B' : 'A'].name);
@@ -66,6 +77,7 @@ export function CycleModule() {
 
   // Modal de ajustes rápidos del ciclo
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [stageDraft, setStageDraft] = useState<CycleStage>(stage);
   const [lastPeriodDraft, setLastPeriodDraft] = useState(cycle.lastPeriodStart);
   const [cycleLenDraft, setCycleLenDraft] = useState(String(cycle.cycleLength));
   const [periodLenDraft, setPeriodLenDraft] = useState(String(cycle.periodLength));
@@ -73,6 +85,7 @@ export function CycleModule() {
   const status = useMemo(() => calculateCycleStatus(cycle), [cycle]);
   const predictions = useMemo(() => predictNextCycles(cycle, 6), [cycle]);
   const patterns = useMemo(() => computeCyclePatterns(cycle), [cycle]);
+  const wellnessSummary = useMemo(() => computeWellnessSymptomCounts(cycle, 90), [cycle]);
 
   const phaseCopy = t.cyclePhases[status.phase.id];
   const isEn = locale === 'en';
@@ -85,7 +98,11 @@ export function CycleModule() {
     saveNote: t.common.save,
     privacyTitle: isEn ? 'Privacy & sharing' : 'Privacidad selectiva',
     privacyAlways: isEn
-      ? 'Always shared: phase & cycle day'
+      ? isWellnessOnly
+        ? 'Always shared: current stage'
+        : 'Always shared: phase & cycle day'
+      : isWellnessOnly
+      ? 'Siempre visible: etapa actual'
       : 'Siempre visible: fase y día del ciclo',
     shareSymptomsLabel: isEn ? 'Share physical symptoms' : 'Compartir síntomas físicos',
     shareNotesLabel: isEn ? 'Share private daily notes' : 'Compartir notas del día',
@@ -94,13 +111,25 @@ export function CycleModule() {
       : `${cycleOwner.name} mantiene sus síntomas en privado.`,
     partnerTodaySymptoms: isEn ? 'Logged today' : 'Síntomas de hoy',
     partnerTodayNote: isEn ? 'Shared note' : 'Nota compartida',
-    patternsTitle: isEn ? 'History & Patterns' : 'Historial y Patrones',
+    patternsTitle: isWellnessOnly
+      ? isEn
+        ? 'Wellness summary (90d)'
+        : 'Resumen de bienestar (90d)'
+      : isEn
+      ? 'History & Patterns'
+      : 'Historial y Patrones',
     avgCycleLabel: isEn ? 'Average cycle' : 'Duración media',
     cyclesTracked: isEn ? 'recorded cycles' : 'ciclos registrados',
     noPatternsYet: isEn
       ? 'Keep logging symptoms to spot patterns.'
       : 'Sigue registrando síntomas para ver patrones.',
-    calendarTitle: isEn ? '6-Month Cycle Calendar' : 'Calendario y predicción (6 meses)',
+    calendarTitle: isWellnessOnly
+      ? isEn
+        ? 'Wellness Calendar'
+        : 'Calendario de bienestar'
+      : isEn
+      ? '6-Month Cycle Calendar'
+      : 'Calendario y predicción (6 meses)',
     legendReal: isEn ? 'Period' : 'Periodo',
     legendPred: isEn ? 'Est. period' : 'Estimado',
     legendFertile: isEn ? 'Fertile' : 'Fértil',
@@ -125,7 +154,17 @@ export function CycleModule() {
     cycle.privacy.shareSymptoms &&
     Boolean(
       todayLog?.symptoms.some((s) =>
-        ['colicos', 'fatiga', 'dolor_cabeza', 'hinchazon', 'sensible'].includes(s)
+        [
+          'colicos',
+          'fatiga',
+          'dolor_cabeza',
+          'hinchazon',
+          'sensible',
+          'sofocos',
+          'sudoracion_nocturna',
+          'insomnio',
+          'dolor_articular',
+        ].includes(s)
       )
     );
 
@@ -164,6 +203,7 @@ export function CycleModule() {
   };
 
   const openSettingsModal = () => {
+    setStageDraft(stage);
     setLastPeriodDraft(cycle.lastPeriodStart);
     setCycleLenDraft(String(cycle.cycleLength));
     setPeriodLenDraft(String(cycle.periodLength));
@@ -175,6 +215,7 @@ export function CycleModule() {
     const cLen = Math.max(20, Math.min(45, Number(cycleLenDraft) || 28));
     const pLen = Math.max(2, Math.min(10, Number(periodLenDraft) || 5));
     updateCycle({
+      stage: stageDraft,
       lastPeriodStart: lastPeriodDraft,
       cycleLength: cLen,
       periodLength: pLen,
@@ -194,11 +235,24 @@ export function CycleModule() {
       className="rounded-[30px] nexo-glass-card border p-4 sm:p-5 space-y-4"
     >
       {/* Cabecera */}
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[15px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
-          <Droplets className="w-4 h-4 text-rose" />
-          {t.inicio.cycleTitle}
-        </h3>
+      <div className="flex items-center justify-between gap-2 flex-wrap">
+        <div className="flex items-center gap-2 min-w-0">
+          <h3 className="text-[15px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2 truncate">
+            <Droplets className={`w-4 h-4 shrink-0 ${isWellnessOnly ? 'text-sage' : 'text-rose'}`} />
+            {isWellnessOnly
+              ? isEn
+                ? 'Wellness & tracking'
+                : 'Bienestar y seguimiento'
+              : t.inicio.cycleTitle}
+          </h3>
+          {stage !== 'regular' && (
+            <span
+              className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-bold ${stageMeta.softBgClass} ${stageMeta.textColorClass}`}
+            >
+              {stageMeta.emoji} {stageCopy.label}
+            </span>
+          )}
+        </div>
 
         <div className="flex items-center gap-1.5">
           {isOwner && (
@@ -230,74 +284,108 @@ export function CycleModule() {
         </div>
       </div>
 
-      {/* Anillo + estado actual (siempre visible para ambos) */}
-      <div className="flex items-center gap-4">
-        <div className="relative w-[100px] h-[100px] shrink-0 flex items-center justify-center">
-          {/* Halo animado suave acorde al color de la fase */}
-          <span
-            aria-hidden="true"
-            className="absolute inset-1 rounded-full animate-nexo-pulse-soft pointer-events-none"
-            style={{ backgroundColor: status.phase.color }}
-          />
-          <svg className="relative w-full h-full -rotate-90" viewBox="0 0 96 96" aria-hidden="true">
-            <circle
-              cx="48"
-              cy="48"
-              r={radius}
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="8"
-              className="text-cream-deep dark:text-night-elevated"
-            />
-            <circle
-              cx="48"
-              cy="48"
-              r={radius}
-              fill="none"
-              stroke={status.phase.color}
-              strokeWidth="8"
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={strokeDashoffset}
-              className="transition-all duration-700 ease-out"
-            />
-          </svg>
-          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-            <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-soft dark:text-[#9C9288] leading-none">
-              {t.inicio.dayLabel}
-            </span>
+      {/* Anillo de ciclo (regular / perimenopausia) o medallón de bienestar (menopausia / pausado) */}
+      {isWellnessOnly ? (
+        <div className="flex items-center gap-4">
+          <div
+            className={`relative w-[88px] h-[88px] rounded-[28px] shrink-0 flex flex-col items-center justify-center ${stageMeta.softBgClass}`}
+          >
+            <span className="text-[34px] leading-none">{stageMeta.emoji}</span>
+          </div>
+          <div className="flex-1 min-w-0 space-y-1">
             <span
-              id="cycle-day-value"
-              className="text-[24px] font-extrabold text-ink dark:text-[#F4EFEA] leading-none mt-0.5 tabular-nums"
+              id="cycle-phase-badge"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-bold ${stageMeta.softBgClass} ${stageMeta.textColorClass}`}
             >
-              {status.dayOfCycle}
+              {stageCopy.label}
             </span>
-            <span className="text-[10px] font-medium text-ink-soft dark:text-[#9C9288] leading-none mt-0.5">
-              {t.inicio.ofLabel} {status.cycleLength}
-            </span>
+            <p className="text-[12.5px] text-ink dark:text-[#E7E0D8] leading-snug">
+              {stageCopy.personalSummary}
+            </p>
+            <p className="text-[11px] font-semibold text-ink-soft dark:text-[#A89F95] tabular-nums">
+              {isEn
+                ? `${wellnessSummary.totalLoggedDays} check-in days in last 90 days`
+                : `${wellnessSummary.totalLoggedDays} días registrados en los últimos 90 días`}
+            </p>
           </div>
         </div>
+      ) : (
+        <div className="flex items-center gap-4">
+          <div className="relative w-[100px] h-[100px] shrink-0 flex items-center justify-center">
+            {/* Halo animado suave acorde al color de la fase */}
+            <span
+              aria-hidden="true"
+              className="absolute inset-1 rounded-full animate-nexo-pulse-soft pointer-events-none"
+              style={{ backgroundColor: status.phase.color }}
+            />
+            <svg className="relative w-full h-full -rotate-90" viewBox="0 0 96 96" aria-hidden="true">
+              <circle
+                cx="48"
+                cy="48"
+                r={radius}
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="8"
+                className="text-cream-deep dark:text-night-elevated"
+              />
+              <circle
+                cx="48"
+                cy="48"
+                r={radius}
+                fill="none"
+                stroke={status.phase.color}
+                strokeWidth="8"
+                strokeLinecap="round"
+                strokeDasharray={circumference}
+                strokeDashoffset={strokeDashoffset}
+                className="transition-all duration-700 ease-out"
+              />
+            </svg>
+            <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+              <span className="text-[10px] font-semibold uppercase tracking-wide text-ink-soft dark:text-[#9C9288] leading-none">
+                {t.inicio.dayLabel}
+              </span>
+              <span
+                id="cycle-day-value"
+                className="text-[24px] font-extrabold text-ink dark:text-[#F4EFEA] leading-none mt-0.5 tabular-nums"
+              >
+                {status.dayOfCycle}
+              </span>
+              <span className="text-[10px] font-medium text-ink-soft dark:text-[#9C9288] leading-none mt-0.5">
+                {t.inicio.ofLabel} {status.cycleLength}
+              </span>
+            </div>
+          </div>
 
-        <div className="flex-1 min-w-0">
-          <span
-            id="cycle-phase-badge"
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-bold ${status.phase.softBgClass} ${status.phase.textColorClass}`}
-          >
-            <span className="inline-block animate-nexo-float">{status.phase.emoji}</span>
-            <span>{phaseCopy.label}</span>
-          </span>
-          <p className="text-[12.5px] font-semibold text-ink dark:text-[#E7E0D8] mt-2">
-            {phaseCopy.energyLevel}
-          </p>
-          <p className="text-[11.5px] text-ink-soft dark:text-[#A89F95] mt-0.5">
-            {t.inicio.nextPeriodPrefix}{' '}
-            <strong className="text-ink dark:text-[#F4EFEA]">
-              {status.daysUntilNextPeriod} {t.inicio.daysWord}
-            </strong>
-            .
-          </p>
+          <div className="flex-1 min-w-0">
+            <span
+              id="cycle-phase-badge"
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11.5px] font-bold ${status.phase.softBgClass} ${status.phase.textColorClass}`}
+            >
+              <span className="inline-block animate-nexo-float">{status.phase.emoji}</span>
+              <span>{phaseCopy.label}</span>
+            </span>
+            <p className="text-[12.5px] font-semibold text-ink dark:text-[#E7E0D8] mt-2">
+              {phaseCopy.energyLevel}
+            </p>
+            {stage === 'perimenopause' ? (
+              <p className="text-[11.5px] text-amber dark:text-amber-light mt-0.5 font-medium">
+                {isEn
+                  ? 'Variable cycles · estimate only (no late-period alerts).'
+                  : 'Ciclos variables · estimación orientativa (sin alertas de retraso).'}
+              </p>
+            ) : (
+              <p className="text-[11.5px] text-ink-soft dark:text-[#A89F95] mt-0.5">
+                {t.inicio.nextPeriodPrefix}{' '}
+                <strong className="text-ink dark:text-[#F4EFEA]">
+                  {status.daysUntilNextPeriod} {t.inicio.daysWord}
+                </strong>
+                .
+              </p>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* PANEL DE PRIVACIDAD SELECTIVA (Solo Ella / owner) */}
       {isOwner && privacyOpen && (
@@ -358,16 +446,16 @@ export function CycleModule() {
         <div className="space-y-3">
           <div
             id="cycle-partner-translator"
-            className={`rounded-2xl p-3.5 space-y-2.5 ${status.phase.softBgClass}`}
+            className={`rounded-2xl p-3.5 space-y-2.5 ${stage !== 'regular' ? stageMeta.softBgClass : status.phase.softBgClass}`}
           >
             <div className="flex items-center gap-1.5">
-              <Sparkles className={`w-4 h-4 ${status.phase.textColorClass}`} />
-              <p className={`text-[12.5px] font-bold ${status.phase.textColorClass}`}>
-                {labels.adviceOfDay} · {phaseCopy.partnerTipTitle}
+              <Sparkles className={`w-4 h-4 ${stage !== 'regular' ? stageMeta.textColorClass : status.phase.textColorClass}`} />
+              <p className={`text-[12.5px] font-bold ${stage !== 'regular' ? stageMeta.textColorClass : status.phase.textColorClass}`}>
+                {labels.adviceOfDay} · {stage !== 'regular' ? stageCopy.partnerTipTitle : phaseCopy.partnerTipTitle}
               </p>
             </div>
             <p className="text-[12.5px] text-ink dark:text-[#EFE9E2] leading-relaxed">
-              {phaseCopy.partnerTipBody}
+              {stage !== 'regular' ? stageCopy.partnerTipBody : phaseCopy.partnerTipBody}
             </p>
             {hasToughSymptomsToday && (
               <p className="text-[11.5px] font-semibold text-ink/90 dark:text-[#F4EFEA] bg-white/55 dark:bg-black/20 rounded-xl px-2.5 py-1.5">
@@ -379,7 +467,7 @@ export function CycleModule() {
                 {labels.supportIdeasTitle}
               </p>
               <div className="flex flex-wrap gap-1.5">
-                {phaseCopy.partnerIdeas.map((idea) => (
+                {(stage !== 'regular' ? stageCopy.partnerIdeas : phaseCopy.partnerIdeas).map((idea) => (
                   <span
                     key={idea}
                     className="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-white/80 dark:bg-black/25 text-ink dark:text-[#F4EFEA]"
@@ -436,55 +524,59 @@ export function CycleModule() {
           )}
         </div>
       ) : (
-        /* VISTA PROPIETARIA (Ella): Resumen + "Hoy empezó mi periodo" + Registro rápido de síntomas y nota */
+        /* VISTA PROPIETARIA (Ella): Resumen + "Hoy empezó mi periodo" (si aplica) + Registro rápido */
         <div className="space-y-3">
-          <div className="rounded-2xl p-3.5 bg-cream dark:bg-night-elevated space-y-2.5">
-            <p className="text-[12.5px] text-ink dark:text-[#E7E0D8] leading-relaxed">
-              {phaseCopy.personalSummary}
-            </p>
-            <div className="flex items-center justify-between gap-2 flex-wrap">
-              <span className="text-[11px] text-ink-soft dark:text-[#9C9288]">
-                {t.inicio.ownerHint}
-              </span>
-              <button
-                id="cycle-started-today-btn"
-                type="button"
-                onClick={startPeriodToday}
-                className="shrink-0 px-3 py-1.5 rounded-xl bg-rose text-white text-[11.5px] font-bold active:scale-95 transition-transform"
-              >
-                {t.inicio.startedToday}
-              </button>
+          {!isWellnessOnly && (
+            <div className="rounded-2xl p-3.5 bg-cream dark:bg-night-elevated space-y-2.5">
+              <p className="text-[12.5px] text-ink dark:text-[#E7E0D8] leading-relaxed">
+                {stage === 'perimenopause' ? stageCopy.personalSummary : phaseCopy.personalSummary}
+              </p>
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] text-ink-soft dark:text-[#9C9288]">
+                  {t.inicio.ownerHint}
+                </span>
+                <button
+                  id="cycle-started-today-btn"
+                  type="button"
+                  onClick={startPeriodToday}
+                  className="shrink-0 px-3 py-1.5 rounded-xl bg-rose text-white text-[11.5px] font-bold active:scale-95 transition-transform"
+                >
+                  {t.inicio.startedToday}
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Registro rápido de síntomas y nota (para la fecha seleccionada) */}
           <div className="rounded-2xl bg-cream/70 dark:bg-night-elevated/70 border border-line/70 dark:border-night-line p-3.5 space-y-3">
             <div className="flex items-center justify-between gap-2 flex-wrap">
               <span className="text-[12.5px] font-bold text-ink dark:text-night-ink">
-                {labels.todayLog} · <span className="text-rose dark:text-rose-light">{selectedDateISO === todayISO ? (isEn ? 'Today' : 'Hoy') : selectedDateISO}</span>
+                {labels.todayLog} · <span className={isWellnessOnly ? 'text-sage dark:text-sage-light' : 'text-rose dark:text-rose-light'}>{selectedDateISO === todayISO ? (isEn ? 'Today' : 'Hoy') : selectedDateISO}</span>
               </span>
-              <button
-                type="button"
-                onClick={() => toggleCyclePeriodDay(selectedDateISO)}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all active:scale-95 ${
-                  selectedLog.isPeriodDay
-                    ? 'bg-rose text-white border-rose shadow-xs'
-                    : 'bg-white dark:bg-night-surface text-ink-soft dark:text-night-muted border-line dark:border-night-line hover:border-rose/50'
-                }`}
-              >
-                🩸 {labels.periodDay}
-              </button>
+              {!isWellnessOnly && (
+                <button
+                  type="button"
+                  onClick={() => toggleCyclePeriodDay(selectedDateISO)}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border transition-all active:scale-95 ${
+                    selectedLog.isPeriodDay
+                      ? 'bg-rose text-white border-rose shadow-xs'
+                      : 'bg-white dark:bg-night-surface text-ink-soft dark:text-night-muted border-line dark:border-night-line hover:border-rose/50'
+                  }`}
+                >
+                  🩸 {labels.periodDay}
+                </button>
+              )}
             </div>
 
             {/* Chips clicables de síntomas con indicación clara de despliegue */}
             {(() => {
               const PREVIEW_COUNT = 6;
               const visibleSymptoms = symptomsExpanded
-                ? CYCLE_SYMPTOMS
-                : CYCLE_SYMPTOMS.filter(
+                ? stageSymptoms
+                : stageSymptoms.filter(
                     (sym, idx) => idx < PREVIEW_COUNT || selectedLog.symptoms.includes(sym.id)
                   );
-              const hiddenCount = CYCLE_SYMPTOMS.length - visibleSymptoms.length;
+              const hiddenCount = stageSymptoms.length - visibleSymptoms.length;
               return (
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2 text-[10.5px] font-semibold text-ink-soft dark:text-night-muted">
@@ -529,7 +621,9 @@ export function CycleModule() {
                           onClick={() => toggleCycleSymptom(selectedDateISO, sym.id)}
                           className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-full text-[11.5px] font-semibold border transition-all active:scale-95 ${
                             active
-                              ? 'bg-rose text-white border-rose shadow-xs'
+                              ? isWellnessOnly
+                                ? 'bg-sage text-white border-sage shadow-xs'
+                                : 'bg-rose text-white border-rose shadow-xs'
                               : 'bg-white dark:bg-night-surface text-ink dark:text-night-ink border-line dark:border-night-line hover:border-rose/45'
                           }`}
                         >
@@ -668,20 +762,29 @@ export function CycleModule() {
             </div>
 
             {/* Leyenda */}
-            <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-1 text-[10.5px] font-medium text-ink-soft dark:text-[#A89F95]">
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose" /> {labels.legendReal}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-rose-soft border border-dashed border-rose" /> {labels.legendPred}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-sage-soft border border-sage/40" /> {labels.legendFertile}
-              </span>
-              <span className="inline-flex items-center gap-1">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber" /> {labels.legendOvulation}
-              </span>
-            </div>
+            {isWellnessOnly ? (
+              <div className="flex items-center justify-center pt-1 text-[10.5px] font-medium text-ink-soft dark:text-[#A89F95]">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-rose" />{' '}
+                  {isEn ? 'Day with wellness log' : 'Día con nota o síntoma registrado'}
+                </span>
+              </div>
+            ) : (
+              <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 pt-1 text-[10.5px] font-medium text-ink-soft dark:text-[#A89F95]">
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose" /> {labels.legendReal}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-full bg-rose-soft border border-dashed border-rose" /> {labels.legendPred}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-full bg-sage-soft border border-sage/40" /> {labels.legendFertile}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="w-2.5 h-2.5 rounded-full bg-amber" /> {labels.legendOvulation}
+                </span>
+              </div>
+            )}
           </div>
         )}
       </div>
@@ -708,116 +811,193 @@ export function CycleModule() {
 
           {patternsOpen && (
             <div className="mt-3 space-y-2.5">
-              <div className="flex items-center justify-between rounded-2xl bg-cream dark:bg-night-elevated px-3.5 py-2.5">
-                <span className="text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2]">
-                  {labels.avgCycleLabel}
-                </span>
-                <span className="text-[13.5px] font-extrabold text-ink dark:text-[#F4EFEA] tabular-nums">
-                  {patterns.averageCycleLength} {t.inicio.daysWord}
-                  {patterns.recordedCyclesCount > 0 && (
-                    <span className="text-[11px] font-medium text-ink-soft ml-1.5">
-                      ({patterns.recordedCyclesCount} {labels.cyclesTracked})
+              {isWellnessOnly ? (
+                <div className="rounded-2xl bg-cream/80 dark:bg-night-elevated/80 p-3 space-y-2.5">
+                  <div className="flex items-center justify-between text-[12px]">
+                    <span className="font-semibold text-ink-soft dark:text-[#B6ACA2]">
+                      {isEn ? 'Logged check-in days (90d)' : 'Días registrados (90d)'}
                     </span>
-                  )}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                {PHASE_ORDER.map((pid) => {
-                  const list = patterns.topSymptomsByPhase[pid];
-                  const meta = CYCLE_PHASES[pid];
-                  return (
-                    <div
-                      key={pid}
-                      className="rounded-2xl bg-cream/70 dark:bg-night-elevated/70 p-2.5 space-y-1.5"
-                    >
-                      <p className={`text-[11.5px] font-bold flex items-center gap-1 ${meta.textColorClass}`}>
-                        <span>{meta.emoji}</span>
-                        <span>{t.cyclePhases[pid].label}</span>
-                      </p>
-                      {list.length === 0 ? (
-                        <p className="text-[10.5px] text-ink-soft dark:text-[#9C9288]">
-                          {labels.noPatternsYet}
-                        </p>
-                      ) : (
-                        <div className="flex flex-wrap gap-1">
-                          {list.map((entry) => {
-                            const sm = getSymptomMeta(entry.id);
-                            return (
-                              <span
-                                key={entry.id}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white dark:bg-night-surface text-[10.5px] font-semibold text-ink dark:text-[#E7E0D8]"
-                              >
-                                {sm.emoji} {sm.labels[locale]}
-                              </span>
-                            );
-                          })}
-                        </div>
-                      )}
+                    <span className="font-extrabold text-ink dark:text-[#F4EFEA] tabular-nums">
+                      {wellnessSummary.totalLoggedDays}
+                    </span>
+                  </div>
+                  {wellnessSummary.topSymptoms.length === 0 ? (
+                    <p className="text-[11px] text-ink-soft dark:text-[#9C9288]">
+                      {labels.noPatternsYet}
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {wellnessSummary.topSymptoms.map((entry) => {
+                        const sm = getSymptomMeta(entry.id);
+                        return (
+                          <span
+                            key={entry.id}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white dark:bg-night-surface text-[11px] font-semibold text-ink dark:text-[#E7E0D8]"
+                          >
+                            {sm.emoji} {sm.labels[locale]}
+                            <span className="text-sage dark:text-sage-light font-extrabold tabular-nums">
+                              ×{entry.count}
+                            </span>
+                          </span>
+                        );
+                      })}
                     </div>
-                  );
-                })}
-              </div>
+                  )}
+                </div>
+              ) : (
+                <>
+                  <div className="flex items-center justify-between rounded-2xl bg-cream dark:bg-night-elevated px-3.5 py-2.5">
+                    <span className="text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2]">
+                      {labels.avgCycleLabel}
+                    </span>
+                    <span className="text-[13.5px] font-extrabold text-ink dark:text-[#F4EFEA] tabular-nums">
+                      {patterns.averageCycleLength} {t.inicio.daysWord}
+                      {patterns.recordedCyclesCount > 0 && (
+                        <span className="text-[11px] font-medium text-ink-soft ml-1.5">
+                          ({patterns.recordedCyclesCount} {labels.cyclesTracked})
+                        </span>
+                      )}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {PHASE_ORDER.map((pid) => {
+                      const list = patterns.topSymptomsByPhase[pid];
+                      const meta = CYCLE_PHASES[pid];
+                      return (
+                        <div
+                          key={pid}
+                          className="rounded-2xl bg-cream/70 dark:bg-night-elevated/70 p-2.5 space-y-1.5"
+                        >
+                          <p className={`text-[11.5px] font-bold flex items-center gap-1 ${meta.textColorClass}`}>
+                            <span>{meta.emoji}</span>
+                            <span>{t.cyclePhases[pid].label}</span>
+                          </p>
+                          {list.length === 0 ? (
+                            <p className="text-[10.5px] text-ink-soft dark:text-[#9C9288]">
+                              {labels.noPatternsYet}
+                            </p>
+                          ) : (
+                            <div className="flex flex-wrap gap-1">
+                              {list.map((entry) => {
+                                const sm = getSymptomMeta(entry.id);
+                                return (
+                                  <span
+                                    key={entry.id}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white dark:bg-night-surface text-[10.5px] font-semibold text-ink dark:text-[#E7E0D8]"
+                                  >
+                                    {sm.emoji} {sm.labels[locale]}
+                                  </span>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>
       )}
 
-      {/* Modal ajustes de ciclo */}
+      {/* Modal ajustes de ciclo / etapa */}
       <Modal
         open={settingsOpen}
         onClose={() => setSettingsOpen(false)}
-        title={t.inicio.cycleAdjust}
+        title={isEn ? 'Cycle & wellness stage' : 'Ajustes y etapa actual'}
         subtitle={cycleOwner.name}
       >
         <form onSubmit={handleSaveSettings} className="space-y-4">
-          <div>
-            <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-              {t.nosotros.lastPeriodLabel}
+          <div className="space-y-1.5">
+            <label className="block text-[12px] font-bold text-ink-soft dark:text-[#B6ACA2]">
+              {isEn ? 'Current stage' : 'Etapa actual'}
             </label>
-            <input
-              id="cycle-last-period-input"
-              type="date"
-              required
-              value={lastPeriodDraft}
-              onChange={(e) => setLastPeriodDraft(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
-            />
+            <div className="grid grid-cols-1 gap-2">
+              {STAGE_ORDER.map((sid) => {
+                const sm = CYCLE_STAGE_META[sid];
+                const sc = sm.copy[locale];
+                const active = stageDraft === sid;
+                return (
+                  <button
+                    key={sid}
+                    id={`cycle-stage-option-${sid}`}
+                    type="button"
+                    onClick={() => setStageDraft(sid)}
+                    className={`w-full text-left p-3 rounded-2xl border transition-all nexo-tactile flex items-start gap-2.5 ${
+                      active
+                        ? 'border-sage bg-sage-soft/70 dark:bg-sage/20'
+                        : 'border-line dark:border-night-line bg-white dark:bg-night-elevated'
+                    }`}
+                  >
+                    <span className="text-[20px] leading-none mt-0.5">{sm.emoji}</span>
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-bold text-ink dark:text-[#F4EFEA]">
+                        {sc.label}
+                      </p>
+                      <p className="text-[11px] text-ink-soft dark:text-[#A89F95] mt-0.5">
+                        {sc.shortDesc}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-                {t.nosotros.cycleLengthLabel}
-              </label>
-              <input
-                type="number"
-                min={20}
-                max={45}
-                value={cycleLenDraft}
-                onChange={(e) => setCycleLenDraft(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] font-bold text-ink dark:text-[#F4EFEA]"
-              />
-            </div>
-            <div>
-              <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
-                {labels.legendReal} ({t.inicio.daysWord})
-              </label>
-              <input
-                type="number"
-                min={2}
-                max={10}
-                value={periodLenDraft}
-                onChange={(e) => setPeriodLenDraft(e.target.value)}
-                className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] font-bold text-ink dark:text-[#F4EFEA]"
-              />
-            </div>
-          </div>
+          {(stageDraft === 'regular' || stageDraft === 'perimenopause') && (
+            <>
+              <div>
+                <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
+                  {t.nosotros.lastPeriodLabel}
+                </label>
+                <input
+                  id="cycle-last-period-input"
+                  type="date"
+                  required
+                  value={lastPeriodDraft}
+                  onChange={(e) => setLastPeriodDraft(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] text-ink dark:text-[#F4EFEA]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
+                    {t.nosotros.cycleLengthLabel}
+                  </label>
+                  <input
+                    type="number"
+                    min={20}
+                    max={45}
+                    value={cycleLenDraft}
+                    onChange={(e) => setCycleLenDraft(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] font-bold text-ink dark:text-[#F4EFEA]"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[12px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1.5">
+                    {labels.legendReal} ({t.inicio.daysWord})
+                  </label>
+                  <input
+                    type="number"
+                    min={2}
+                    max={10}
+                    value={periodLenDraft}
+                    onChange={(e) => setPeriodLenDraft(e.target.value)}
+                    className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] font-bold text-ink dark:text-[#F4EFEA]"
+                  />
+                </div>
+              </div>
+            </>
+          )}
 
           <button
             id="cycle-save-btn"
             type="submit"
-            className="w-full h-12 rounded-2xl bg-rose text-white font-bold text-[14px]"
+            className="w-full h-12 rounded-2xl bg-sage text-white font-bold text-[14px]"
           >
             {t.common.save}
           </button>

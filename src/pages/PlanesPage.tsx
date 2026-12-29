@@ -33,6 +33,7 @@ import { ConfettiBurst } from '../components/ui/ConfettiBurst';
 import { FilterPillBar } from '../components/ui/FilterPillBar';
 import { Modal } from '../components/ui/Modal';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
+import { FutureProjectsView } from '../components/planes/FutureProjectsView';
 
 const PLACE_CATEGORY_CHIPS = [
   'Restaurante',
@@ -169,6 +170,9 @@ export function PlanesPage() {
   }, [bucketFilter, bucketStatus, state.bucketList]);
 
   const pendingBucketCount = state.bucketList.filter((b) => !b.completed).length;
+  const activeProjectsCount = (state.futureProjects ?? []).filter(
+    (p) => p.status !== 'done' && p.status !== 'discarded'
+  ).length;
 
   const isEn = locale === 'en';
 
@@ -377,6 +381,7 @@ export function PlanesPage() {
         onChange={setSubTab}
         options={[
           { id: 'fechas', label: t.planes.tabFechas },
+          { id: 'proyectos', label: t.planes.tabProyectos, badge: activeProjectsCount },
           { id: 'bucket', label: t.planes.tabBucket, badge: pendingBucketCount },
         ]}
       />
@@ -585,6 +590,8 @@ export function PlanesPage() {
             </div>
           )}
         </div>
+      ) : subTab === 'proyectos' ? (
+        <FutureProjectsView onPromotedToDate={() => setSubTab('fechas')} />
       ) : (
         <div className="space-y-3">
           <div className="flex items-center gap-2">

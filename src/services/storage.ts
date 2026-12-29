@@ -209,6 +209,9 @@ export function normalizeState(raw: unknown): NexoState {
     matchIdeas: Array.isArray(raw.matchIdeas)
       ? (raw.matchIdeas as NexoState['matchIdeas'])
       : fallback.matchIdeas,
+    futureProjects: Array.isArray(raw.futureProjects)
+      ? (raw.futureProjects as NexoState['futureProjects'])
+      : [],
     settings: {
       locale: normalizeLocale(rawSettings.locale, fallback.settings.locale),
       darkMode: Boolean(rawSettings.darkMode),
@@ -297,6 +300,13 @@ export function normalizeState(raw: unknown): NexoState {
         : fallback.settings.notifications,
       cycle: {
         enabled: typeof rawCycle.enabled === 'boolean' ? rawCycle.enabled : fallback.settings.cycle.enabled,
+        stage:
+          rawCycle.stage === 'perimenopause' ||
+          rawCycle.stage === 'menopause' ||
+          rawCycle.stage === 'paused' ||
+          rawCycle.stage === 'regular'
+            ? rawCycle.stage
+            : 'regular',
         ownerId: rawCycle.ownerId === 'A' ? 'A' : 'B',
         lastPeriodStart:
           typeof rawCycle.lastPeriodStart === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(rawCycle.lastPeriodStart)
