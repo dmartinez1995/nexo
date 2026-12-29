@@ -27,7 +27,7 @@ import type {
 import { buildGoogleCalendarUrl, downloadICSFile } from '../utils/calendar';
 import { checkDateCycleOverlap, predictNextCycles } from '../utils/cycle';
 import { formatFullDateEs, formatLocalISO, getCountdownDays } from '../utils/dates';
-import { buildPlaceShareText, cleanMapsUrl, copyToClipboard } from '../utils/maps';
+import { buildPlaceShareText, cleanMapsUrl, copyToClipboard, parseMapsInput } from '../utils/maps';
 import { getShortName } from '../utils/names';
 import { ConfettiBurst } from '../components/ui/ConfettiBurst';
 import { FilterPillBar } from '../components/ui/FilterPillBar';
@@ -521,8 +521,32 @@ export function PlanesPage() {
                             className="px-2.5 py-1.5 rounded-xl bg-sky-soft dark:bg-sky/20 text-sky dark:text-[#93C5FD] text-[11px] font-bold flex items-center gap-1 active:scale-95 transition-transform"
                           >
                             <MapPin className="w-3.5 h-3.5" />
-                            Maps
+                            {isEn ? 'Open in Maps' : 'Abrir en Maps'}
                           </a>
+                        )}
+
+                        {(item.location || item.placeZone) && (
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const addr = [item.placeName || item.location, item.placeZone]
+                                .filter(Boolean)
+                                .join(', ');
+                              const ok = await copyToClipboard(addr);
+                              pushToast(
+                                ok
+                                  ? isEn
+                                    ? 'Address copied'
+                                    : 'Dirección copiada'
+                                  : addr,
+                                { emoji: '📋', tone: ok ? 'success' : 'neutral' }
+                              );
+                            }}
+                            className="px-2.5 py-1.5 rounded-xl bg-cream-deep dark:bg-night-elevated text-ink-soft dark:text-[#D9D0C6] text-[11px] font-bold flex items-center gap-1 active:scale-95 transition-transform"
+                          >
+                            <Copy className="w-3.5 h-3.5" />
+                            {isEn ? 'Copy' : 'Copiar'}
+                          </button>
                         )}
 
                         {extraHref && (
@@ -959,45 +983,80 @@ export function PlanesPage() {
             ))}
           </div>
 
-          {/* Lugar / Google Maps / Presupuesto */}
-          <div className="grid grid-cols-2 gap-2.5">
+          {/* Bloque Google Maps inteligente */}
+          <div className="rounded-2xl bg-sky-soft/40 dark:bg-sky/10 border border-sky/20 p-3 space-y-2.5">
             <div>
-              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
-                📍 {isEn ? 'Place / address' : 'Lugar o dirección'}
+              <label className="block text-[11.5px] font-bold text-ink dark:text-[#F4EFEA] mb-1">
+                🗺️ {isEn ? 'Google Maps link or shared text' : 'Enlace o texto de Google Maps'}
               </label>
-              <input
-                type="text"
-                value={dateLocation}
-                onChange={(e) => setDateLocation(e.target.value)}
-                placeholder="Ej: Restaurante..."
-                className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-[#F4EFEA]"
-              />
+              <div className="flex gap-1.5">
+                <input
+                  type="text"
+                  value={dateMapsUrl}
+                  onChange={(e) => setDateMapsUrl(e.target.value)}
+                  onPaste={(e) => {
+                    const pasted = e.clipboardData.getData('text');
+                    const parsed = parseMapsInput(pasted);
+                    if (parsed.mapsUrl || parsed.placeName || parsed.placeZone) {
+                      e.preventDefault();
+                      if (parsed.mapsUrl) setDateMapsUrl(parsed.mapsUrl);
+                      const combined = [parsed.placeName, parsed.placeZone].filter(Boolean).join(', ');
+                      if (combined && !dateLocation.trim()) setDateLocation(combined);
+                      if (parsed.placeNote && !dateNote.trim()) setDateNote(parsed.placeNote);
+                      pushToast(isEn ? 'Place detected from Maps' : 'Datos extraídos de Maps', {
+                        emoji: '🗺️',
+                        tone: 'success',
+                      });
+                    }
+                  }}
+                  placeholder={isEn ? 'Paste Google Maps link or text…' : 'Pega enlace o texto de Google Maps…'}
+                  className="flex-1 min-w-0 h-9 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12px] text-ink dark:text-[#F4EFEA]"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const parsed = parseMapsInput(dateMapsUrl);
+                    if (parsed.mapsUrl) setDateMapsUrl(parsed.mapsUrl);
+                    const combined = [parsed.placeName, parsed.placeZone].filter(Boolean).join(', ');
+                    if (combined) setDateLocation(combined);
+                    if (parsed.placeNote && !dateNote.trim()) setDateNote(parsed.placeNote);
+                    if (parsed.mapsUrl || combined) {
+                      pushToast(isEn ? 'Fields updated' : 'Campos rellenados', { emoji: '✨', tone: 'success' });
+                    }
+                  }}
+                  className="px-2.5 h-9 rounded-xl bg-sky text-white text-[11px] font-bold shrink-0"
+                >
+                  {isEn ? 'Fill' : 'Extraer'}
+                </button>
+              </div>
             </div>
-            <div>
-              <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
-                💰 {isEn ? 'Budget (opt.)' : 'Presupuesto (opc.)'}
-              </label>
-              <input
-                type="text"
-                value={dateBudget}
-                onChange={(e) => setDateBudget(e.target.value)}
-                placeholder="Ej: ~80 €"
-                className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[13px] text-ink dark:text-[#F4EFEA]"
-              />
-            </div>
-          </div>
 
-          <div>
-            <label className="block text-[11.5px] font-semibold text-ink-soft mb-1">
-              🗺️ {isEn ? 'Google Maps link (optional)' : 'Enlace de Google Maps (opcional)'}
-            </label>
-            <input
-              type="text"
-              value={dateMapsUrl}
-              onChange={(e) => setDateMapsUrl(e.target.value)}
-              placeholder="https://maps.google.com/..."
-              className="w-full h-10 px-3 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
-            />
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-ink-soft mb-0.5">
+                  📍 {isEn ? 'Place / zone' : 'Lugar o dirección'}
+                </label>
+                <input
+                  type="text"
+                  value={dateLocation}
+                  onChange={(e) => setDateLocation(e.target.value)}
+                  placeholder="Ej: Restaurante, barrio…"
+                  className="w-full h-9 px-2.5 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-ink-soft mb-0.5">
+                  💰 {isEn ? 'Budget (opt.)' : 'Presupuesto (opc.)'}
+                </label>
+                <input
+                  type="text"
+                  value={dateBudget}
+                  onChange={(e) => setDateBudget(e.target.value)}
+                  placeholder="Ej: ~80 €"
+                  className="w-full h-9 px-2.5 rounded-xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
+                />
+              </div>
+            </div>
           </div>
 
           <div>
@@ -1106,18 +1165,23 @@ export function PlanesPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    const cleaned = cleanMapsUrl(bucketMapsUrl.trim(), bucketPlaceName.trim() || undefined);
-                    if (cleaned) {
-                      setBucketMapsUrl(cleaned);
+                    const parsed = parseMapsInput(bucketMapsUrl.trim());
+                    const cleaned =
+                      parsed.mapsUrl || cleanMapsUrl(bucketMapsUrl.trim(), bucketPlaceName.trim() || undefined);
+                    if (cleaned) setBucketMapsUrl(cleaned);
+                    if (parsed.placeName && !bucketPlaceName.trim()) setBucketPlaceName(parsed.placeName);
+                    if (parsed.placeZone && !bucketPlaceZone.trim()) setBucketPlaceZone(parsed.placeZone);
+                    if (parsed.placeNote && !bucketPlaceNote.trim()) setBucketPlaceNote(parsed.placeNote);
+                    if (cleaned || parsed.placeName) {
                       pushToast(
-                        isEn ? 'Link cleaned' : 'Enlace limpiado',
-                        { emoji: '🧹', tone: 'success' }
+                        isEn ? 'Link cleaned & fields filled' : 'Enlace limpiado y datos extraídos',
+                        { emoji: '🗺️', tone: 'success' }
                       );
                     }
                   }}
                   className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-sage-soft dark:bg-sage/25 text-sage dark:text-sage-light nexo-tactile"
                 >
-                  {isEn ? 'Clean link' : 'Limpiar enlace'}
+                  {isEn ? 'Clean & extract' : 'Extraer y limpiar'}
                 </button>
               )}
             </div>

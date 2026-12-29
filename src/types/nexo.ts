@@ -15,6 +15,7 @@ export interface UserProfile {
   avatarEmoji: string;
   accentColor: string;
   email?: string;
+  birthDate?: string; // YYYY-MM-DD (opcional)
   isAdmin?: boolean;
   onboardingDone?: boolean;
   favorites: UserFavorites;
@@ -173,6 +174,10 @@ export interface Expense {
   isSettlement?: boolean;
   /** Origen del pago: 'joint' (fondo común Revolut, no genera deuda personal) o 'personal' (default legado). */
   fundingSource?: ExpenseFundingSource;
+  /** Si true, el gasto pertenece a la cascada de fijos del fondo común (evita doble descuento). */
+  countsTowardWaterfall?: boolean;
+  /** ID del lote de importación para revertir una importación completa sin tocar gastos manuales. */
+  importBatchId?: string;
   note?: string;
   merchant?: string;
   isCostco?: boolean;
@@ -212,6 +217,8 @@ export interface HouseholdContribution {
 export interface FinancePreferences {
   discreetMode: boolean;
   prorateCostco: boolean;
+  /** Permite ocultar la pestaña de Economía en Ajustes para una vista más minimalista (default: true). */
+  showFinanceTab?: boolean;
   categoryBudgets: Partial<Record<ExpenseCategory, number>>;
   jointAccount: JointAccountConfig;
 }
@@ -284,6 +291,8 @@ export interface ImportantDate {
   recurringYearly: boolean;
   note?: string;
   location?: string;
+  placeName?: string;
+  placeZone?: string;
   mapsUrl?: string;
   extraUrl?: string;
   budget?: string;

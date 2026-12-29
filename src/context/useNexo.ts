@@ -141,9 +141,10 @@ export interface NexoContextValue {
   deleteShoppingItem: (id: string) => void;
   updateFinancePrefs: (patch: Partial<FinancePreferences>) => void;
   addExpense: (input: Omit<Expense, 'id' | 'createdAt'>) => void;
-  addExpensesBatch: (items: Omit<Expense, 'id' | 'createdAt'>[]) => void;
+  addExpensesBatch: (items: Omit<Expense, 'id' | 'createdAt'>[], batchId?: string) => string;
   updateExpense: (id: string, patch: Partial<Omit<Expense, 'id'>>) => void;
   deleteExpense: (id: string) => void;
+  deleteExpenseBatch: (batchId: string) => number;
   addRecurringExpense: (input: Omit<RecurringExpense, 'id'>) => void;
   updateRecurringExpense: (id: string, patch: Partial<Omit<RecurringExpense, 'id'>>) => void;
   deleteRecurringExpense: (id: string) => void;
@@ -151,6 +152,7 @@ export interface NexoContextValue {
   addContribution: (input: Omit<HouseholdContribution, 'id' | 'createdAt'>) => void;
   deleteContribution: (id: string) => void;
   addImportantDate: (input: Omit<ImportantDate, 'id'>) => void;
+  upsertImportantDate: (item: ImportantDate) => void;
   updateImportantDate: (id: string, patch: Partial<Omit<ImportantDate, 'id'>>) => void;
   deleteImportantDate: (id: string) => void;
   addBucketItem: (input: {

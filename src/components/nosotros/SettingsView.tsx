@@ -42,6 +42,7 @@ export function SettingsView() {
     isHouseholdMigratedFlag,
     updateUserName,
     updateSettings,
+    updateFinancePrefs,
     updateCycle,
     regenerateInviteCode,
     logout,
@@ -160,6 +161,51 @@ export function SettingsView() {
 
       {/* Moneda de la casa */}
       <CurrencySettingsCard />
+
+      {/* Visibilidad de pestaña Economía (modo minimalista) */}
+      <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-[14px] font-bold text-ink dark:text-[#F4EFEA]">
+            {isEn ? 'Show Economy tab' : 'Mostrar pestaña de Economía'}
+          </h3>
+          <p className="text-[11.5px] text-ink-soft dark:text-[#A89F95] mt-0.5">
+            {isEn
+              ? 'Hide it anytime for a minimalist shopping-only view.'
+              : 'Desactívala si prefieres una vista más minimalista solo con Mercado.'}
+          </p>
+        </div>
+        <button
+          id="settings-toggle-finance-tab"
+          type="button"
+          role="switch"
+          aria-checked={state.settings.finance.showFinanceTab !== false}
+          onClick={() => {
+            const next = state.settings.finance.showFinanceTab === false;
+            updateFinancePrefs({ showFinanceTab: next });
+            pushToast(
+              next
+                ? isEn
+                  ? 'Economy tab visible'
+                  : 'Pestaña Economía activada'
+                : isEn
+                ? 'Economy tab hidden'
+                : 'Pestaña Economía oculta',
+              { emoji: next ? '💶' : '✨', tone: 'neutral' }
+            );
+          }}
+          className={`w-12 h-7 rounded-full p-0.5 transition-colors shrink-0 ${
+            state.settings.finance.showFinanceTab !== false
+              ? 'bg-sage'
+              : 'bg-line dark:bg-night-elevated'
+          }`}
+        >
+          <span
+            className={`block w-6 h-6 rounded-full bg-white shadow-xs transition-transform ${
+              state.settings.finance.showFinanceTab !== false ? 'translate-x-5' : 'translate-x-0'
+            }`}
+          />
+        </button>
+      </section>
 
       {/* Nube y sincronización (Supabase) */}
       <section

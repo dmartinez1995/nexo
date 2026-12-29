@@ -44,6 +44,7 @@
 @layer base {
   html,
   body {
+    color-scheme: light;
     font-family: var(--font-sans);
     background:
       radial-gradient(120% 80% at 15% 0%, #FBF3E8 0%, rgba(245, 239, 228, 0) 58%),
@@ -57,6 +58,7 @@
 
   html.dark,
   html.dark body {
+    color-scheme: dark;
     background:
       radial-gradient(120% 70% at 12% 0%, rgba(181, 68, 41, 0.14) 0%, rgba(20, 18, 16, 0) 56%),
       radial-gradient(90% 65% at 88% 14%, rgba(56, 117, 101, 0.13) 0%, rgba(20, 18, 16, 0) 56%),
@@ -285,17 +287,15 @@ html.dark .nexo-glass-dock {
 }
 
 .nexo-glass-card {
-  background-color: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(12px) saturate(135%);
-  -webkit-backdrop-filter: blur(12px) saturate(135%);
-  border-color: rgba(230, 223, 211, 0.78);
+  background-color: rgba(255, 255, 255, 0.94);
+  border-color: rgba(230, 223, 211, 0.82);
   box-shadow:
     0 4px 20px rgba(29, 27, 24, 0.04),
     0 1px 0 rgba(255, 255, 255, 0.82) inset;
 }
 
 html.dark .nexo-glass-card {
-  background-color: rgba(27, 24, 21, 0.88);
+  background-color: rgba(27, 24, 21, 0.94);
   border-color: rgba(255, 255, 255, 0.09);
   box-shadow:
     0 6px 24px rgba(0, 0, 0, 0.34),
@@ -304,8 +304,8 @@ html.dark .nexo-glass-card {
 
 .nexo-glass-modal {
   background-color: rgba(250, 248, 245, 0.93);
-  backdrop-filter: blur(22px) saturate(150%);
-  -webkit-backdrop-filter: blur(22px) saturate(150%);
+  backdrop-filter: blur(20px) saturate(145%);
+  -webkit-backdrop-filter: blur(20px) saturate(145%);
   border-color: rgba(255, 255, 255, 0.72);
   box-shadow:
     0 24px 60px rgba(20, 18, 16, 0.22),
@@ -321,15 +321,34 @@ html.dark .nexo-glass-modal {
 }
 
 .nexo-glass-chip {
-  background-color: rgba(255, 255, 255, 0.8);
-  backdrop-filter: blur(12px) saturate(140%);
-  -webkit-backdrop-filter: blur(12px) saturate(140%);
-  border-color: rgba(230, 223, 211, 0.82);
+  background-color: rgba(255, 255, 255, 0.9);
+  border-color: rgba(230, 223, 211, 0.86);
 }
 
 html.dark .nexo-glass-chip {
-  background-color: rgba(37, 33, 29, 0.8);
+  background-color: rgba(37, 33, 29, 0.9);
   border-color: rgba(255, 255, 255, 0.11);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .nexo-glass-bar,
+  .nexo-glass-dock,
+  .nexo-glass-modal {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .nexo-glass-bar,
+  .nexo-glass-dock,
+  .nexo-glass-modal {
+    background-color: #FAF7F2;
+  }
+
+  html.dark .nexo-glass-bar,
+  html.dark .nexo-glass-dock,
+  html.dark .nexo-glass-modal {
+    background-color: #1B1815;
+  }
 }
 
 .nexo-tactile {

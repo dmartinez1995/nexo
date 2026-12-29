@@ -13,14 +13,18 @@ const ACCOUNT_NUM_RE = /\b(?:\d[\s-]?){10,24}\d\b/g;
 // DNI / NIE / CIF español
 const ES_ID_RE = /\b(?:\d{8}[A-Z]|[XYZ]\d{7}[A-Z]|[ABCDEFGHJKLMNPQRSUVW]\d{7}[0-9A-J])\b/gi;
 
+// Tarjetas enmascaradas tipo 416598******2301 o **4493* o 4165 98** **** 2301
+const MASKED_CARD_RE =
+  /(?:\b\d{4,6}[\s-]?[*xX•]{4,8}[\s-]?\d{2,4}\b|\*{2,}\d{3,6}\*?)/g;
+
 // Etiquetas habituales de titular/ordenante/beneficiario en extractos bancarios
 const HOLDER_LABEL_RE =
   /\b(titular|ordenante|beneficiario|pagador|account\s+holder)\s*[:=-]\s*[^\n;|,]{2,60}/gi;
 
 /**
  * Sanitiza texto financiero en cliente antes de guardar o exportar:
- * oculta IBAN, números de cuenta/tarjeta, DNI/NIE/CIF y nombres junto a
- * etiquetas de titular/ordenante/beneficiario.
+ * oculta IBAN, números de cuenta/tarjeta (completos o enmascarados), DNI/NIE/CIF
+ * y nombres junto a etiquetas de titular/ordenante/beneficiario.
  */
 export function sanitizeFinanceText(raw: string): SanitizeResult {
   if (!raw) return { text: '', redactedCount: 0, types: [] };
@@ -48,6 +52,14 @@ export function sanitizeFinanceText(raw: string): SanitizeResult {
     redactedCount++;
     typesSet.add('DNI/NIE');
     return '[DOC OCULTO]';
+  });
+
+  text = text.replace(MASKED_CARD_RE, (match) => {
+    const digits = match.replace(/\D/g, '');
+    const last = digits.slice(-4) || '••••';
+    redactedCount++;
+    typesSet.add('tarjeta');
+    return `tarjeta •••• ${last}`;
   });
 
   text = text.replace(ACCOUNT_NUM_RE, (match) => {

@@ -449,6 +449,13 @@ export interface JointFundSummary {
  * Colchón restante = Aportes base − Fijos comprometidos (cascada) − Gasto variable del fondo común.
  * Los gastos de 'alquiler' y 'suministros' pagados desde el fondo común se reportan aparte en
  * `jointFixedExpensesLogged` para evitar descontarlos dos veces junto a la cascada de fijos.
+ *
+ * TODO(auditoria): Reemplazar inferencia por categoría ('alquiler'/'suministros') por flag
+ * explícito `countsTowardWaterfall` (o `waterfallPriorityId`) para cubrir fijos en otras
+ * categorías, gastos puntuales fuera de cascada y reembolsos (hoy se omiten importes <= 0).
+ * TODO(auditoria): `households.finance_prefs` se sincroniza completo (last-write-wins en
+ * `UPDATE_HOUSEHOLD_SETTINGS`); evaluar fusión por clave/mes, tabla separada o RPC atómica
+ * para `actualByMonth`, `paidMonths`, orden de prioridades y `discreetMode` local.
  */
 export function calculateJointFundSummary(
   expenses: Expense[],
@@ -510,7 +517,11 @@ export function calculateJointFundSummary(
     if (slice <= 0) continue;
 
     if (exp.fundingSource === 'joint') {
-      if (exp.category === 'alquiler' || exp.category === 'suministros') {
+      const isWaterfallFixed =
+        typeof exp.countsTowardWaterfall === 'boolean'
+          ? exp.countsTowardWaterfall
+          : exp.category === 'alquiler' || exp.category === 'suministros';
+      if (isWaterfallFixed) {
         jointFixedLoggedCents += slice;
       } else {
         jointVariableCents += slice;

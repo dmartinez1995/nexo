@@ -13,6 +13,7 @@ import {
   Pencil,
   Plus,
   Trash2,
+  Undo2,
   Upload,
   UserRound,
 } from 'lucide-react';
@@ -80,6 +81,7 @@ export function FinancesView() {
     addExpense,
     updateExpense,
     deleteExpense,
+    deleteExpenseBatch,
     updateFinancePrefs,
     pushToast,
   } = useNexo();
@@ -100,6 +102,90 @@ export function FinancesView() {
   const [settleConfirmOpen, setSettleConfirmOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [undoMenuOpen, setUndoMenuOpen] = useState(false);
+  const [revertConfirmOpen, setRevertConfirmOpen] = useState(false);
+  const [lastBatch, setLastBatch] = useState<{ batchId: string; count: number } | null>(() => {
+    try {
+      const raw = localStorage.getItem('nexo_last_import_batch');
+      return raw ? (JSON.parse(raw) as { batchId: string; count: number }) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [lastAction, setLastAction] = useState<{ label: string; run: () => void } | null>(null);
+  const [hasSnapshot, setHasSnapshot] = useState<boolean>(() => {
+    try {
+      return Boolean(localStorage.getItem('nexo_finance_snapshot'));
+    } catch {
+      return false;
+    }
+  });
+
+  const saveSnapshot = () => {
+    try {
+      localStorage.setItem(
+        'nexo_finance_snapshot',
+        JSON.stringify({ jointAccount: fin.jointAccount, savedAt: new Date().toISOString() })
+      );
+      setHasSnapshot(true);
+    } catch {
+      // Ignorar cuota de almacenamiento
+    }
+  };
+
+  const restoreSnapshot = () => {
+    try {
+      const raw = localStorage.getItem('nexo_finance_snapshot');
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { jointAccount?: typeof fin.jointAccount };
+      if (parsed.jointAccount) {
+        updateFinancePrefs({ jointAccount: parsed.jointAccount });
+        pushToast(
+          isEn ? 'Previous local snapshot restored' : 'Snapshot local previo restaurado',
+          { emoji: '⏪', tone: 'success' }
+        );
+      }
+    } catch {
+      pushToast(isEn ? 'Could not restore snapshot' : 'No se pudo restaurar el snapshot', { emoji: '⚠️' });
+    }
+    setUndoMenuOpen(false);
+  };
+
+  const handleDeleteExpense = (exp: Expense) => {
+    deleteExpense(exp.id);
+    const restoreFn = () => {
+      addExpense({
+        title: exp.title,
+        amount: exp.amount,
+        category: exp.category,
+        paidBy: exp.paidBy,
+        splitType: exp.splitType,
+        splitPercentA: exp.splitPercentA,
+        date: exp.date,
+        isSettlement: exp.isSettlement,
+        fundingSource: exp.fundingSource,
+        countsTowardWaterfall: exp.countsTowardWaterfall,
+        importBatchId: exp.importBatchId,
+        note: exp.note,
+        merchant: exp.merchant,
+        isCostco: exp.isCostco,
+        prorateMonths: exp.prorateMonths,
+      });
+    };
+    setLastAction({
+      label: isEn ? `Restore "${exp.title}"` : `Restaurar "${exp.title}"`,
+      run: restoreFn,
+    });
+    pushToast(isEn ? `Deleted "${exp.title}"` : `Eliminado "${exp.title}"`, {
+      emoji: '🗑️',
+      tone: 'neutral',
+      actionLabel: isEn ? 'Undo' : 'Deshacer',
+      onAction: () => {
+        restoreFn();
+        setLastAction(null);
+      },
+    });
+  };
 
   const [modalOpen, setModalOpen] = useState(false);
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
@@ -321,11 +407,67 @@ export function FinancesView() {
           <span>{isEn ? (discreet ? 'Amounts hidden' : 'Discreet') : discreet ? 'Importes ocultos' : 'Modo discreto'}</span>
         </button>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 relative">
+          <button
+            id="finance-undo-btn"
+            type="button"
+            onClick={() => setUndoMenuOpen((v) => !v)}
+            aria-expanded={undoMenuOpen}
+            className="h-9 px-3 rounded-full nexo-glass-chip border text-[12px] font-bold text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink flex items-center gap-1.5 nexo-tactile"
+          >
+            <Undo2 className="w-3.5 h-3.5 text-amber dark:text-amber-light" />
+            <span className="hidden sm:inline">{isEn ? 'Undo' : 'Deshacer'}</span>
+          </button>
+
+          {undoMenuOpen && (
+            <div className="absolute right-0 top-11 z-40 w-64 rounded-2xl nexo-glass-modal border p-1.5 shadow-xl space-y-1">
+              <button
+                type="button"
+                disabled={!lastAction}
+                onClick={() => {
+                  lastAction?.run();
+                  setLastAction(null);
+                  setUndoMenuOpen(false);
+                }}
+                className="w-full text-left px-3 py-2 rounded-xl text-[12px] font-semibold text-ink dark:text-night-ink hover:bg-cream-deep dark:hover:bg-night-elevated disabled:opacity-40"
+              >
+                {lastAction ? `↩️ ${lastAction.label}` : isEn ? 'Undo last action' : 'Deshacer última acción'}
+              </button>
+              <button
+                type="button"
+                disabled={!lastBatch}
+                onClick={() => {
+                  setUndoMenuOpen(false);
+                  setRevertConfirmOpen(true);
+                }}
+                className="w-full text-left px-3 py-2 rounded-xl text-[12px] font-semibold text-rose dark:text-rose-light hover:bg-rose-soft/60 dark:hover:bg-rose/15 disabled:opacity-40"
+              >
+                {lastBatch
+                  ? isEn
+                    ? `Revert last import (${lastBatch.count})`
+                    : `Revertir última importación (${lastBatch.count})`
+                  : isEn
+                  ? 'No import batch to revert'
+                  : 'Sin importación reciente'}
+              </button>
+              <button
+                type="button"
+                disabled={!hasSnapshot}
+                onClick={restoreSnapshot}
+                className="w-full text-left px-3 py-2 rounded-xl text-[12px] font-semibold text-ink dark:text-night-ink hover:bg-cream-deep dark:hover:bg-night-elevated disabled:opacity-40"
+              >
+                {isEn ? 'Restore previous snapshot' : 'Restaurar snapshot local previo'}
+              </button>
+            </div>
+          )}
+
           <button
             id="finance-import-btn"
             type="button"
-            onClick={() => setImportOpen(true)}
+            onClick={() => {
+              saveSnapshot();
+              setImportOpen(true);
+            }}
             className="h-9 px-3.5 rounded-full nexo-glass-chip border text-[12px] font-bold text-ink dark:text-night-ink flex items-center gap-1.5 nexo-tactile"
           >
             <Upload className="w-3.5 h-3.5 text-terracotta dark:text-terracotta-light" />
@@ -666,7 +808,7 @@ export function FinancesView() {
                             </span>
                             <button
                               type="button"
-                              onClick={() => deleteExpense(exp.id)}
+                              onClick={() => handleDeleteExpense(exp)}
                               aria-label={t.common.delete}
                               className="p-1.5 rounded-full text-ink-soft hover:text-rose hover:bg-white/60 dark:hover:bg-black/20 nexo-tactile"
                             >
@@ -753,7 +895,7 @@ export function FinancesView() {
                             </button>
                             <button
                               type="button"
-                              onClick={() => deleteExpense(exp.id)}
+                              onClick={() => handleDeleteExpense(exp)}
                               aria-label={`${t.common.delete} ${exp.title}`}
                               className="p-1.5 rounded-full text-ink-soft dark:text-night-muted hover:text-rose dark:hover:text-rose-light hover:bg-rose-soft/60 dark:hover:bg-rose/20 nexo-tactile"
                             >
@@ -1073,7 +1215,76 @@ export function FinancesView() {
       </Modal>
 
       {/* Modal: Importar facturas / extractos sanitizados */}
-      <FinanceImportModal open={importOpen} onClose={() => setImportOpen(false)} />
+      <FinanceImportModal
+        open={importOpen}
+        onClose={() => setImportOpen(false)}
+        onImported={(batchId, count) => {
+          const info = { batchId, count };
+          setLastBatch(info);
+          try {
+            localStorage.setItem('nexo_last_import_batch', JSON.stringify(info));
+          } catch {
+            // Ignorar cuota
+          }
+          setLastAction({
+            label: isEn ? `Revert import (${count})` : `Revertir importación (${count})`,
+            run: () => {
+              const removed = deleteExpenseBatch(batchId);
+              setLastBatch(null);
+              localStorage.removeItem('nexo_last_import_batch');
+              pushToast(
+                isEn ? `Reverted ${removed} imported items` : `Revertidos ${removed} movimientos del lote`,
+                { emoji: '↩️', tone: 'neutral' }
+              );
+            },
+          });
+        }}
+      />
+
+      {/* Confirmación ligera: revertir última importación completa */}
+      <Modal
+        open={revertConfirmOpen}
+        onClose={() => setRevertConfirmOpen(false)}
+        title={isEn ? 'Revert last import batch' : 'Revertir última importación'}
+        subtitle={
+          lastBatch
+            ? isEn
+              ? `Removes only the ${lastBatch.count} movements from this batch. Manual expenses stay untouched.`
+              : `Solo se eliminarán los ${lastBatch.count} movimientos creados en este lote. Tus gastos manuales no se tocan.`
+            : undefined
+        }
+      >
+        <div className="flex items-center justify-end gap-2 pt-2">
+          <button
+            type="button"
+            onClick={() => setRevertConfirmOpen(false)}
+            className="h-10 px-4 rounded-xl border border-line dark:border-night-line text-[12.5px] font-bold text-ink-soft"
+          >
+            {t.common.cancel}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              if (lastBatch) {
+                const removed = deleteExpenseBatch(lastBatch.batchId);
+                setLastBatch(null);
+                setLastAction(null);
+                localStorage.removeItem('nexo_last_import_batch');
+                pushToast(
+                  isEn
+                    ? `Reverted ${removed} movements`
+                    : `Se revirtieron ${removed} movimientos`,
+                  { emoji: '↩️', tone: 'success' }
+                );
+              }
+              setRevertConfirmOpen(false);
+            }}
+            className="h-10 px-4 rounded-xl bg-rose text-white text-[12.5px] font-bold"
+          >
+            {isEn ? 'Revert batch' : 'Revertir lote'}
+          </button>
+        </div>
+      </Modal>
 
       {/* Modal: Exportación sanitizada */}
       <Modal

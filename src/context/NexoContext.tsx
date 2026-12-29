@@ -1905,6 +1905,9 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     expense_date: expense.date,
     is_settlement: Boolean(expense.isSettlement),
     funding_source: expense.fundingSource ?? 'personal',
+    counts_toward_waterfall:
+      typeof expense.countsTowardWaterfall === 'boolean' ? expense.countsTowardWaterfall : null,
+    import_batch_id: expense.importBatchId ?? null,
     note: expense.note ?? null,
     merchant: expense.merchant ?? null,
     is_costco: Boolean(expense.isCostco),
@@ -1929,11 +1932,13 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   );
 
   const addExpensesBatch = useCallback(
-    (items: Omit<Expense, 'id' | 'createdAt'>[]) => {
-      if (items.length === 0) return;
+    (items: Omit<Expense, 'id' | 'createdAt'>[], providedBatchId?: string): string => {
+      const batchId = providedBatchId || createId('batch');
+      if (items.length === 0) return batchId;
       const nowIso = new Date().toISOString();
       const created: Expense[] = items.map((input, idx) => ({
         ...input,
+        importBatchId: input.importBatchId ?? batchId,
         id: `${createId('exp')}-${idx}`,
         createdAt: nowIso,
       }));
@@ -1947,6 +1952,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
           : `${created.length} movimientos importados`,
         { emoji: '🧾', tone: 'success' }
       );
+      return batchId;
     },
     [locale, pushToast, syncOp]
   );
@@ -1970,6 +1976,18 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       pushToast(t.common.delete, { tone: 'neutral' });
     },
     [pushToast, syncOp, t.common.delete]
+  );
+
+  const deleteExpenseBatch = useCallback(
+    (batchId: string): number => {
+      const targets = stateRef.current.expenses.filter((e) => e.importBatchId === batchId);
+      for (const exp of targets) {
+        dispatch({ type: 'DELETE_EXPENSE', id: exp.id });
+        syncOp('DELETE_EXPENSE', { client_id: exp.id });
+      }
+      return targets.length;
+    },
+    [syncOp]
   );
 
   const serializeRecurring = (r: RecurringExpense) => ({
@@ -2109,6 +2127,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         recurring_yearly: item.recurringYearly,
         note: item.note ?? null,
         location: item.location ?? null,
+        place_name: item.placeName ?? null,
+        place_zone: item.placeZone ?? null,
         maps_url: item.mapsUrl ?? null,
         extra_url: item.extraUrl ?? null,
         budget: item.budget ?? null,
@@ -2116,6 +2136,33 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       pushToast(input.title, { emoji: input.emoji, tone: 'success' });
     },
     [pushToast, syncOp]
+  );
+
+  const upsertImportantDate = useCallback(
+    (item: ImportantDate) => {
+      const exists = stateRef.current.importantDates.some((d) => d.id === item.id);
+      if (exists) {
+        dispatch({ type: 'UPDATE_DATE', id: item.id, patch: item });
+      } else {
+        dispatch({ type: 'ADD_DATE', item });
+      }
+      syncOp('UPSERT_IMPORTANT_DATE', {
+        client_id: item.id,
+        title: item.title,
+        event_date: item.date,
+        emoji: item.emoji,
+        date_type: item.type,
+        recurring_yearly: item.recurringYearly,
+        note: item.note ?? null,
+        location: item.location ?? null,
+        place_name: item.placeName ?? null,
+        place_zone: item.placeZone ?? null,
+        maps_url: item.mapsUrl ?? null,
+        extra_url: item.extraUrl ?? null,
+        budget: item.budget ?? null,
+      });
+    },
+    [syncOp]
   );
 
   const updateImportantDate = useCallback(
@@ -2133,6 +2180,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
           recurring_yearly: merged.recurringYearly,
           note: merged.note ?? null,
           location: merged.location ?? null,
+          place_name: merged.placeName ?? null,
+          place_zone: merged.placeZone ?? null,
           maps_url: merged.mapsUrl ?? null,
           extra_url: merged.extraUrl ?? null,
           budget: merged.budget ?? null,
@@ -2761,6 +2810,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       addExpensesBatch,
       updateExpense,
       deleteExpense,
+      deleteExpenseBatch,
       addRecurringExpense,
       updateRecurringExpense,
       deleteRecurringExpense,
@@ -2768,6 +2818,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       addContribution,
       deleteContribution,
       addImportantDate,
+      upsertImportantDate,
       updateImportantDate,
       deleteImportantDate,
       addBucketItem,
@@ -2848,6 +2899,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       addExpensesBatch,
       updateExpense,
       deleteExpense,
+      deleteExpenseBatch,
       addRecurringExpense,
       updateRecurringExpense,
       deleteRecurringExpense,
@@ -2855,6 +2907,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       addContribution,
       deleteContribution,
       addImportantDate,
+      upsertImportantDate,
       updateImportantDate,
       deleteImportantDate,
       addBucketItem,

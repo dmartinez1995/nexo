@@ -12,6 +12,15 @@ interface CasaPageProps {
 export function CasaPage({ subTab, onSubTabChange }: CasaPageProps) {
   const { t, state } = useNexo();
   const cartCount = state.shopping.filter((i) => i.inCart).length;
+  const showFinance = state.settings.finance.showFinanceTab !== false;
+
+  if (!showFinance) {
+    return (
+      <div className="space-y-4">
+        <ShoppingView />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">

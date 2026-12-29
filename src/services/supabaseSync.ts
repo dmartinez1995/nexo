@@ -140,6 +140,8 @@ export interface ExpenseRow {
   is_costco?: boolean | null;
   prorate_months?: number | null;
   funding_source?: ExpenseFundingSource | null;
+  counts_toward_waterfall?: boolean | null;
+  import_batch_id?: string | null;
 }
 
 export interface RecurringExpenseRow {
@@ -236,6 +238,8 @@ export interface ImportantDateRow {
   recurring_yearly: boolean;
   note: string | null;
   location: string | null;
+  place_name?: string | null;
+  place_zone?: string | null;
   maps_url: string | null;
   extra_url: string | null;
   budget: string | null;
@@ -447,6 +451,9 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     createdAt: e.created_at,
     isSettlement: e.is_settlement,
     fundingSource: e.funding_source === 'joint' ? 'joint' : 'personal',
+    countsTowardWaterfall:
+      typeof e.counts_toward_waterfall === 'boolean' ? e.counts_toward_waterfall : undefined,
+    importBatchId: e.import_batch_id ?? undefined,
     note: e.note ?? undefined,
     merchant: e.merchant ?? undefined,
     isCostco: Boolean(e.is_costco),
@@ -549,6 +556,8 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     recurringYearly: d.recurring_yearly,
     note: d.note ?? undefined,
     location: d.location ?? undefined,
+    placeName: d.place_name ?? undefined,
+    placeZone: d.place_zone ?? undefined,
     mapsUrl: d.maps_url ?? undefined,
     extraUrl: d.extra_url ?? undefined,
     budget: d.budget ?? undefined,
@@ -1328,6 +1337,9 @@ export async function migrateLocalStateToCloud(
         expense_date: e.date,
         is_settlement: Boolean(e.isSettlement),
         funding_source: e.fundingSource ?? 'personal',
+        counts_toward_waterfall:
+          typeof e.countsTowardWaterfall === 'boolean' ? e.countsTowardWaterfall : null,
+        import_batch_id: e.importBatchId ?? null,
         note: e.note ?? null,
         merchant: e.merchant ?? null,
         is_costco: Boolean(e.isCostco),
@@ -1393,6 +1405,8 @@ export async function migrateLocalStateToCloud(
         recurring_yearly: d.recurringYearly,
         note: d.note ?? null,
         location: d.location ?? null,
+        place_name: d.placeName ?? null,
+        place_zone: d.placeZone ?? null,
         maps_url: d.mapsUrl ?? null,
         extra_url: d.extraUrl ?? null,
         budget: d.budget ?? null,

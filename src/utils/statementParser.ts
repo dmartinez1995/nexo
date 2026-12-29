@@ -1,35 +1,187 @@
 import { isCostcoStore } from '../data/stores';
-import type { Expense, ExpenseCategory, SplitType, UserId } from '../types/nexo';
+import type {
+  Expense,
+  ExpenseCategory,
+  ExpenseFundingSource,
+  SplitType,
+  UserId,
+} from '../types/nexo';
 import { sanitizeFinanceText } from './privacySanitizer';
+
+export type StatementFormat = 'iso' | 'revolut' | 'bbva' | 'generic';
 
 export interface ParsedCsvTable {
   headers: string[];
   rows: string[][];
   delimiter: string;
+  format: StatementFormat;
 }
 
 export interface ColumnMapping {
   date: number;
   title: number;
   amount: number;
+  outflow: number;
+  inflow: number;
   category: number;
   merchant: number;
   paidBy: number;
+  type: number;
 }
 
 export interface ExpenseImportDraft {
   id: string;
   include: boolean;
+  /** YYYY-MM-DD o '' si no pudo parsearse (nunca se rellena con la fecha de hoy). */
   date: string;
+  rawDate?: string;
+  dateInvalid: boolean;
   title: string;
+  /** Importe siempre positivo en € (o divisa). */
   amount: number;
+  direction: 'expense' | 'income';
   category: ExpenseCategory;
   merchant: string;
   paidBy: UserId;
   splitType: SplitType;
+  fundingSource: ExpenseFundingSource;
+  countsTowardWaterfall: boolean;
   isCostco: boolean;
   prorateMonths: number;
   redactions: number;
+  isInternalTransfer?: boolean;
+  possibleDuplicate?: boolean;
+}
+
+export interface ImportSummary {
+  format: StatementFormat;
+  formatLabel: string;
+  dateMin: string | null;
+  dateMax: string | null;
+  expenseCount: number;
+  incomeCount: number;
+  outflowTotal: number;
+  inflowTotal: number;
+  invalidDateCount: number;
+  duplicateCount: number;
+  internalCount: number;
+  totalRedactions: number;
+}
+
+const SPANISH_MONTHS: Record<string, string> = {
+  ene: '01',
+  enero: '01',
+  jan: '01',
+  feb: '02',
+  febrero: '02',
+  mar: '03',
+  marzo: '03',
+  abr: '04',
+  abril: '04',
+  apr: '04',
+  may: '05',
+  mayo: '05',
+  jun: '06',
+  junio: '06',
+  jul: '07',
+  julio: '07',
+  ago: '08',
+  agosto: '08',
+  aug: '08',
+  sep: '09',
+  sept: '09',
+  septiembre: '09',
+  set: '09',
+  oct: '10',
+  octubre: '10',
+  nov: '11',
+  noviembre: '11',
+  dic: '12',
+  diciembre: '12',
+  dec: '12',
+};
+
+const DATE_TOKEN_RE =
+  /(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4}|\d{1,2}\s+(?:ene|enero|jan|feb|febrero|mar|marzo|abr|abril|apr|may|mayo|jun|junio|jul|julio|ago|agosto|aug|sept?|septiembre|set|oct|octubre|nov|noviembre|dic|diciembre|dec)\.?\s+\d{2,4})/i;
+
+const BBVA_FOOTER_RE =
+  /BANCO BILBAO VIZCAYA|ARGENTARIA|REGISTRO MERCANTIL|NIF\s+[A-Z]-?\d|Página\s+\d+\s+de\s+\d+|^\s*\d{1,3}\/\d{1,3}\s*$/i;
+
+const INTERNAL_TRANSFER_RE =
+  /(traspaso\s+programa\s+tu\s+cuenta|traspaso\s+a\s+tarjeta|traspaso\s+entre\s+cuentas|traspaso\s+interno|recarga\s+(?:de\s+)?revolut|top[\s-]?up\s+revolut|hucha\s+bbva|apartado\s+ahorro|mi\s+meta|transferencia\s+a\s+cuenta\s+propia)/i;
+
+const FORMAT_LABELS: Record<StatementFormat, string> = {
+  revolut: 'Revolut',
+  bbva: 'BBVA',
+  iso: 'Nexo / ISO normalizado',
+  generic: 'CSV / Extracto genérico',
+};
+
+export function getFormatLabel(format: StatementFormat): string {
+  return FORMAT_LABELS[format];
+}
+
+function normHeader(h: string): string {
+  return h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}
+
+function isValidCalendarDate(y: number, m: number, d: number): boolean {
+  if (y < 1990 || y > 2100 || m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(y, m - 1, d);
+  return dt.getFullYear() === y && dt.getMonth() === m - 1 && dt.getDate() === d;
+}
+
+/**
+ * Parsea fechas ISO, españolas numéricas y españolas textuales SIN usar `new Date()`
+ * como fallback. Devuelve `null` si la fecha es inválida o irreconocible.
+ */
+export function parseFlexibleDateStrict(raw: string): string | null {
+  const clean = raw.trim().replace(/,+/g, ' ').replace(/\s+/g, ' ');
+  if (!clean) return null;
+
+  // ISO: YYYY-MM-DD (opcional hora detrás)
+  const iso = clean.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s].*)?$/);
+  if (iso) {
+    const y = Number(iso[1]);
+    const m = Number(iso[2]);
+    const d = Number(iso[3]);
+    if (isValidCalendarDate(y, m, d)) {
+      return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    return null;
+  }
+
+  // Numérica española: DD/MM/YYYY o DD-MM-YYYY o DD/MM/YY
+  const dmy = clean.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})(?:\s+.*)?$/);
+  if (dmy) {
+    const d = Number(dmy[1]);
+    const m = Number(dmy[2]);
+    const y = dmy[3].length === 2 ? Number(`20${dmy[3]}`) : Number(dmy[3]);
+    if (isValidCalendarDate(y, m, d)) {
+      return `${String(y).padStart(4, '0')}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    }
+    return null;
+  }
+
+  // Textual española: "31 dic 2024", "2 ene 2025", "1 sept 2026", "28 dic. 2026"
+  const textMatch = clean.match(/^(\d{1,2})\s+(?:de\s+)?([a-záéíóú]+)\.?\s+(?:de\s+)?(\d{2,4})$/i);
+  if (textMatch) {
+    const d = Number(textMatch[1]);
+    const monKey = normHeader(textMatch[2]);
+    const mStr = SPANISH_MONTHS[monKey];
+    const y = textMatch[3].length === 2 ? Number(`20${textMatch[3]}`) : Number(textMatch[3]);
+    if (mStr && isValidCalendarDate(y, Number(mStr), d)) {
+      return `${String(y).padStart(4, '0')}-${mStr}-${String(d).padStart(2, '0')}`;
+    }
+  }
+
+  return null;
+}
+
+/** Compatibilidad legacy (devuelve string vacío si no es válida en lugar de hoy). */
+export function parseFlexibleDate(raw: string, fallbackISO?: string): string {
+  const parsed = parseFlexibleDateStrict(raw);
+  return parsed ?? fallbackISO ?? '';
 }
 
 function detectDelimiter(sample: string): string {
@@ -66,23 +218,40 @@ function splitCsvLine(line: string, delimiter: string): string[] {
   return result;
 }
 
+export function detectStatementFormatFromHeaders(headers: string[]): StatementFormat {
+  const joined = headers.map(normHeader).join(' | ');
+  if (
+    /dinero saliente|dinero entrante|money out|money in/.test(joined) &&
+    /fecha de la transaccion|descripcion|description/.test(joined)
+  ) {
+    return 'revolut';
+  }
+  if (/fechavalor/.test(joined) && /concepto/.test(joined) && /tipo/.test(joined)) {
+    return 'iso';
+  }
+  if (/fecha valor/.test(joined) && /concepto/.test(joined) && /importe/.test(joined)) {
+    return 'bbva';
+  }
+  if (/fecha/.test(joined) && /concepto/.test(joined) && /importe/.test(joined) && /saldo/.test(joined)) {
+    return 'iso';
+  }
+  return 'generic';
+}
+
 export function parseCsvRaw(rawText: string): ParsedCsvTable {
   const cleaned = rawText.replace(/^\uFEFF/, '').trim();
-  if (!cleaned) return { headers: [], rows: [], delimiter: ',' };
+  if (!cleaned) return { headers: [], rows: [], delimiter: ',', format: 'generic' };
   const delimiter = detectDelimiter(cleaned);
   const lines = cleaned
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter((l) => l.length > 0);
-  if (lines.length === 0) return { headers: [], rows: [], delimiter };
+    .filter((l) => l.length > 0 && !BBVA_FOOTER_RE.test(l));
+  if (lines.length === 0) return { headers: [], rows: [], delimiter, format: 'generic' };
 
   const headers = splitCsvLine(lines[0], delimiter);
   const rows = lines.slice(1).map((line) => splitCsvLine(line, delimiter));
-  return { headers, rows, delimiter };
-}
-
-function normHeader(h: string): string {
-  return h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+  const format = detectStatementFormatFromHeaders(headers);
+  return { headers, rows, delimiter, format };
 }
 
 export function autoDetectColumnMapping(headers: string[]): ColumnMapping {
@@ -90,38 +259,68 @@ export function autoDetectColumnMapping(headers: string[]): ColumnMapping {
     date: -1,
     title: -1,
     amount: -1,
+    outflow: -1,
+    inflow: -1,
     category: -1,
     merchant: -1,
     paidBy: -1,
+    type: -1,
   };
 
   headers.forEach((h, idx) => {
     const n = normHeader(h);
-    if (mapping.date === -1 && /(fecha|date|f\.?\s*valor|operaci)/.test(n)) mapping.date = idx;
-    else if (
+    if (mapping.outflow === -1 && /(dinero\s*saliente|saliente|money\s*out|debito|cargo)/.test(n)) {
+      mapping.outflow = idx;
+    } else if (mapping.inflow === -1 && /(dinero\s*entrante|entrante|money\s*in|credito|abono)/.test(n)) {
+      mapping.inflow = idx;
+    } else if (
+      mapping.date === -1 &&
+      /(fecha\s*de\s*la\s*transaccion|^fecha$|date|operaci)/.test(n)
+    ) {
+      mapping.date = idx;
+    } else if (
       mapping.title === -1 &&
       /(concepto|descrip|detalle|movimiento|title|concept)/.test(n)
-    )
+    ) {
       mapping.title = idx;
-    else if (mapping.amount === -1 && /(importe|monto|amount|total|cargo|eur|€)/.test(n))
+    } else if (mapping.amount === -1 && /(importe|monto|amount|total|eur|€)/.test(n)) {
       mapping.amount = idx;
-    else if (mapping.category === -1 && /(categor|tipo|grupo)/.test(n)) mapping.category = idx;
-    else if (mapping.merchant === -1 && /(comercio|tienda|merchant|establec)/.test(n))
+    } else if (mapping.type === -1 && /^tipo$/.test(n)) {
+      mapping.type = idx;
+    } else if (mapping.category === -1 && /(categor|grupo)/.test(n)) {
+      mapping.category = idx;
+    } else if (mapping.merchant === -1 && /(comercio|tienda|merchant|establec)/.test(n)) {
       mapping.merchant = idx;
-    else if (mapping.paidBy === -1 && /(pagado|usuario|quien|payer)/.test(n)) mapping.paidBy = idx;
+    } else if (mapping.paidBy === -1 && /(pagado|usuario|quien|payer)/.test(n)) {
+      mapping.paidBy = idx;
+    }
   });
 
-  if (mapping.title === -1 && headers.length >= 2) mapping.title = mapping.date === 0 ? 1 : 0;
-  if (mapping.amount === -1 && headers.length >= 2) mapping.amount = headers.length - 1;
+  if (mapping.date === -1) {
+    headers.forEach((h, idx) => {
+      if (mapping.date === -1 && /fecha|valor/.test(normHeader(h))) mapping.date = idx;
+    });
+  }
+
+  if (mapping.title === -1 && headers.length >= 2) {
+    mapping.title = mapping.date === 0 ? 1 : 0;
+  }
+  if (mapping.amount === -1 && mapping.outflow === -1 && mapping.inflow === -1 && headers.length >= 2) {
+    mapping.amount = headers.length - 1;
+  }
   return mapping;
 }
 
 export function parseLocalizedAmount(raw: string): number | null {
   if (!raw) return null;
-  let clean = raw.replace(/[€$£\sA-Za-z]/g, '').trim();
+  let clean = raw.replace(/[€$£\sA-Za-z\u00A0]/g, '').trim();
   if (!clean) return null;
-  const negative = clean.startsWith('-') || (clean.startsWith('(') && clean.endsWith(')'));
-  clean = clean.replace(/^[+-]/, '').replace(/[()]/g, '');
+  const negative =
+    clean.startsWith('-') ||
+    clean.endsWith('-') ||
+    (clean.startsWith('(') && clean.endsWith(')'));
+  clean = clean.replace(/^[+-]/, '').replace(/[+-]$/, '').replace(/[()]/g, '');
+  if (!clean) return null;
 
   const lastComma = clean.lastIndexOf(',');
   const lastDot = clean.lastIndexOf('.');
@@ -144,33 +343,26 @@ export function parseLocalizedAmount(raw: string): number | null {
   return Math.round((negative ? -num : num) * 100) / 100;
 }
 
-export function parseFlexibleDate(raw: string, fallbackISO: string): string {
-  const clean = raw.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(clean)) return clean;
-  const dmy = clean.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{2,4})$/);
-  if (dmy) {
-    const d = dmy[1].padStart(2, '0');
-    const m = dmy[2].padStart(2, '0');
-    const y = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
-    return `${y}-${m}-${d}`;
-  }
-  return fallbackISO;
-}
-
 export function guessExpenseCategory(text: string): ExpenseCategory {
   const n = normHeader(text);
   if (
-    /(mercadona|carrefour|lidl|aldi|dia|alcampo|supercor|ahorramas|costco|fruteria|super|compra|panaderia|carniceria|hipercor)/.test(
+    /(mercadona|carrefour|lidl|aldi|dia|alcampo|supercor|ahorramas|costco|fruteria|super|compra|panaderia|carniceria|hipercor|primaprix|bonarea)/.test(
       n
     )
   )
     return 'supermercado';
-  if (/(alquiler|renta|hipoteca|comunidad|vivienda)/.test(n)) return 'alquiler';
-  if (/(luz|iberdrola|endesa|naturgy|gas|agua|fibra|internet|digi|movistar|orange|vodafone|electric)/.test(n))
+  if (/(alquiler|renta|hipoteca|comunidad|vivienda|inmobiliaria)/.test(n)) return 'alquiler';
+  if (
+    /(luz|iberdrola|endesa|naturgy|gas|agua|fibra|internet|digi|movistar|orange|vodafone|o2|lowi|electric|telefonia)/.test(
+      n
+    )
+  )
     return 'suministros';
-  if (/(cine|restaurante|bar|cafe|netflix|spotify|disney|hbo|ocio|teatro|uber eats|glovo|cena|viaje|hotel)/.test(
-    n
-  ))
+  if (
+    /(cine|restaurante|bar|cafe|netflix|spotify|disney|hbo|ocio|teatro|uber eats|glovo|cena|viaje|hotel|ryanair|renfe|vueling|amazon|zara)/.test(
+      n
+    )
+  )
     return 'ocio';
   return 'otros';
 }
@@ -185,111 +377,362 @@ function normalizeCategoryInput(raw: string | undefined, concept: string): Expen
   return guessExpenseCategory(concept);
 }
 
+export function isLikelyInternalTransfer(text: string): boolean {
+  return INTERNAL_TRANSFER_RE.test(normHeader(text));
+}
+
+function buildDraft(params: {
+  id: string;
+  rawDate: string;
+  rawTitle: string;
+  rawMerchant?: string;
+  rawCategory?: string;
+  signedAmount: number;
+  paidBy: UserId;
+  defaultFundingSource: ExpenseFundingSource;
+}): ExpenseImportDraft {
+  const parsedDate = parseFlexibleDateStrict(params.rawDate);
+  const dateInvalid = parsedDate === null;
+
+  const sTitle = sanitizeFinanceText(params.rawTitle || params.rawMerchant || 'Movimiento importado');
+  const sMerchant = sanitizeFinanceText(params.rawMerchant ?? '');
+  const cleanTitle = sTitle.text.replace(/\s+/g, ' ').trim();
+  const fullText = `${cleanTitle} ${sMerchant.text}`;
+  const isCostco = isCostcoStore(fullText);
+  const isInternal = isLikelyInternalTransfer(fullText);
+  const category = normalizeCategoryInput(params.rawCategory, fullText);
+  const direction: 'expense' | 'income' = params.signedAmount > 0 ? 'income' : 'expense';
+  const countsTowardWaterfall =
+    direction === 'expense' && (category === 'alquiler' || category === 'suministros');
+
+  return {
+    id: params.id,
+    include: direction === 'expense' && !isInternal && !dateInvalid,
+    date: parsedDate ?? '',
+    rawDate: params.rawDate || undefined,
+    dateInvalid,
+    title: cleanTitle.slice(0, 90) || 'Movimiento importado',
+    amount: Math.abs(params.signedAmount),
+    direction,
+    category,
+    merchant: (sMerchant.text || (isCostco ? 'Costco' : '')).slice(0, 50),
+    paidBy: params.paidBy,
+    splitType: '50_50',
+    fundingSource: params.defaultFundingSource,
+    countsTowardWaterfall,
+    isCostco,
+    prorateMonths: isCostco ? 2 : 1,
+    redactions: sTitle.redactedCount + sMerchant.redactedCount,
+    isInternalTransfer: isInternal,
+  };
+}
+
 export function mapCsvRowsToDrafts(
   rows: string[][],
   mapping: ColumnMapping,
   defaultPaidBy: UserId,
-  fallbackDateISO: string
+  _unusedFallbackISO?: string,
+  defaultFundingSource: ExpenseFundingSource = 'joint'
 ): ExpenseImportDraft[] {
-  return rows
+  const drafts = rows
     .map((row, idx): ExpenseImportDraft | null => {
       const rawTitle = (mapping.title >= 0 ? row[mapping.title] : '') ?? '';
       const rawMerchant = (mapping.merchant >= 0 ? row[mapping.merchant] : '') ?? '';
-      const rawAmt = (mapping.amount >= 0 ? row[mapping.amount] : '') ?? '';
-      const parsedAmt = parseLocalizedAmount(rawAmt);
-      if (parsedAmt === null || Math.abs(parsedAmt) < 0.01) return null;
+      const rawDate = (mapping.date >= 0 ? row[mapping.date] : '') ?? '';
+      const rawCategory = (mapping.category >= 0 ? row[mapping.category] : undefined) ?? undefined;
+      const rawType = normHeader((mapping.type >= 0 ? row[mapping.type] : '') ?? '');
 
-      const sTitle = sanitizeFinanceText(rawTitle || rawMerchant || 'Movimiento importado');
-      const sMerchant = sanitizeFinanceText(rawMerchant);
-      const fullText = `${sTitle.text} ${sMerchant.text}`;
-      const isCostco = isCostcoStore(fullText);
+      if (!rawTitle.trim() && !rawMerchant.trim() && !rawDate.trim()) return null;
+
+      let signedAmt: number | null = null;
+      if (mapping.outflow >= 0 || mapping.inflow >= 0) {
+        const out = mapping.outflow >= 0 ? parseLocalizedAmount(row[mapping.outflow] ?? '') : null;
+        const inc = mapping.inflow >= 0 ? parseLocalizedAmount(row[mapping.inflow] ?? '') : null;
+        if (out !== null && Math.abs(out) >= 0.01) signedAmt = -Math.abs(out);
+        else if (inc !== null && Math.abs(inc) >= 0.01) signedAmt = Math.abs(inc);
+      }
+      if (signedAmt === null && mapping.amount >= 0) {
+        const parsed = parseLocalizedAmount(row[mapping.amount] ?? '');
+        if (parsed !== null && Math.abs(parsed) >= 0.01) {
+          signedAmt = parsed;
+          if (/gasto|cargo|debito|salida/.test(rawType) && signedAmt > 0) signedAmt = -signedAmt;
+          if (/ingreso|abono|entrada/.test(rawType) && signedAmt < 0) signedAmt = Math.abs(signedAmt);
+        }
+      }
+      if (signedAmt === null) return null;
+
       const paidRaw = normHeader((mapping.paidBy >= 0 ? row[mapping.paidBy] : '') ?? '');
       const paidBy: UserId = paidRaw === 'b' ? 'B' : paidRaw === 'a' ? 'A' : defaultPaidBy;
 
-      return {
+      return buildDraft({
         id: `imp-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-        include: true,
-        date:
-          mapping.date >= 0 && row[mapping.date]
-            ? parseFlexibleDate(row[mapping.date], fallbackDateISO)
-            : fallbackDateISO,
-        title: sTitle.text.slice(0, 80),
-        amount: Math.abs(parsedAmt),
-        category: normalizeCategoryInput(
-          mapping.category >= 0 ? row[mapping.category] : undefined,
-          fullText
-        ),
-        merchant: sMerchant.text.slice(0, 50),
+        rawDate,
+        rawTitle,
+        rawMerchant,
+        rawCategory,
+        signedAmount: signedAmt,
         paidBy,
-        splitType: '50_50',
-        isCostco,
-        prorateMonths: isCostco ? 2 : 1,
-        redactions: sTitle.redactedCount + sMerchant.redactedCount,
-      };
+        defaultFundingSource,
+      });
     })
     .filter((d): d is ExpenseImportDraft => d !== null);
+
+  return drafts;
+}
+
+function parseBbvaPdfText(
+  rawText: string,
+  defaultPaidBy: UserId,
+  defaultFundingSource: ExpenseFundingSource
+): ExpenseImportDraft[] {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !BBVA_FOOTER_RE.test(l));
+
+  const drafts: ExpenseImportDraft[] = [];
+  const startRe = /^(\d{2}\/\d{2}\/\d{4})\s+(\d{2}\/\d{2}\/\d{4})\s*(.*)$/;
+  const amountEndRe = /([+-]?\d{1,3}(?:[.,]\d{3})*[.,]\d{2})\s*€?(?:\s+[+-]?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}\s*€?)?\s*$/;
+
+  let current: { date: string; lines: string[] } | null = null;
+  const blocks: { date: string; lines: string[] }[] = [];
+
+  for (const line of lines) {
+    if (/^FECHA\s+FECHA\s+VALOR|^ÚLTIMOS\s+MOVIMIENTOS|^SALDO\s+DISPONIBLE/i.test(line)) {
+      continue;
+    }
+    const m = line.match(startRe);
+    if (m) {
+      if (current) blocks.push(current);
+      current = { date: m[1], lines: m[3] ? [m[3]] : [] };
+    } else if (current) {
+      current.lines.push(line);
+    }
+  }
+  if (current) blocks.push(current);
+
+  blocks.forEach((blk, idx) => {
+    const joined = blk.lines.join(' ').replace(/\s+/g, ' ').trim();
+    const amtMatch = joined.match(amountEndRe);
+    if (!amtMatch) return;
+    const parsedAmt = parseLocalizedAmount(amtMatch[1]);
+    if (parsedAmt === null || Math.abs(parsedAmt) < 0.01) return;
+
+    const concept = joined.slice(0, amtMatch.index).trim() || 'Movimiento BBVA';
+    drafts.push(
+      buildDraft({
+        id: `bbva-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        rawDate: blk.date,
+        rawTitle: concept,
+        signedAmount: parsedAmt,
+        paidBy: defaultPaidBy,
+        defaultFundingSource,
+      })
+    );
+  });
+
+  // BBVA lista en orden descendente -> invertir a cronológico ascendente
+  return drafts.reverse();
+}
+
+function parseRevolutPdfText(
+  rawText: string,
+  defaultPaidBy: UserId,
+  defaultFundingSource: ExpenseFundingSource
+): ExpenseImportDraft[] {
+  const lines = rawText
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter((l) => l.length > 0 && !/^(Fecha de la transacción|Revolut Ltd|Página\s+\d+)/i.test(l));
+
+  const drafts: ExpenseImportDraft[] = [];
+  const lineDateRe =
+    /^(\d{1,2}\s+(?:ene|enero|feb|febrero|mar|marzo|abr|abril|may|mayo|jun|junio|jul|julio|ago|agosto|sept?|septiembre|set|oct|octubre|nov|noviembre|dic|diciembre)\.?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\s+(.*)$/i;
+  const moneyRe = /([+-]?\d{1,3}(?:[.,]\d{3})*[.,]\d{2})\s*€/g;
+
+  lines.forEach((line, idx) => {
+    const m = line.match(lineDateRe);
+    if (!m) return;
+    const rawDate = m[1];
+    const rest = m[2];
+    const matches = Array.from(rest.matchAll(moneyRe));
+    if (matches.length === 0) return;
+
+    // En Revolut PDF suele haber [Saliente/Entrante, Saldo] al final de la línea
+    const amountMatch = matches.length >= 2 ? matches[matches.length - 2] : matches[0];
+    const parsedAmt = parseLocalizedAmount(amountMatch[1]);
+    if (parsedAmt === null || Math.abs(parsedAmt) < 0.01) return;
+
+    const concept = rest
+      .slice(0, amountMatch.index)
+      .replace(DATE_TOKEN_RE, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+
+    // Heurística de signo si Revolut no pone '-' explícito en PDF
+    const looksIncome = /^(transferencia de|abono|reembolso|devoluci|ingreso|recarga)/i.test(concept);
+    const signedAmount =
+      parsedAmt < 0 ? parsedAmt : looksIncome ? Math.abs(parsedAmt) : -Math.abs(parsedAmt);
+
+    drafts.push(
+      buildDraft({
+        id: `rev-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+        rawDate,
+        rawTitle: concept || 'Movimiento Revolut',
+        signedAmount,
+        paidBy: defaultPaidBy,
+        defaultFundingSource,
+      })
+    );
+  });
+
+  return drafts;
 }
 
 /**
- * Extrae borradores de líneas pegadas de una factura o estado de cuenta
- * (sin enviar datos a ningún servidor ni API bancaria).
+ * Extrae borradores de texto pegado o PDF extraído en local (Revolut, BBVA, ISO o genérico).
+ * Nunca inventa la fecha de hoy si falta una fecha válida.
  */
 export function parseStatementLines(
   rawText: string,
   defaultPaidBy: UserId,
-  fallbackDateISO: string
-): { drafts: ExpenseImportDraft[]; totalRedactions: number } {
-  const lines = rawText
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+  _unusedFallbackISO?: string,
+  defaultFundingSource: ExpenseFundingSource = 'joint'
+): { drafts: ExpenseImportDraft[]; totalRedactions: number; format: StatementFormat } {
+  const norm = normHeader(rawText.slice(0, 2000));
+  let format: StatementFormat = 'generic';
+  let drafts: ExpenseImportDraft[] = [];
 
-  let totalRedactions = 0;
-  const drafts: ExpenseImportDraft[] = [];
+  if (
+    /ultimos movimientos|banco bilbao vizcaya|traspaso programa tu cuenta|abono de nomina/.test(norm) ||
+    /\d{2}\/\d{2}\/\d{4}\s+\d{2}\/\d{2}\/\d{4}/.test(rawText)
+  ) {
+    format = 'bbva';
+    drafts = parseBbvaPdfText(rawText, defaultPaidBy, defaultFundingSource);
+  } else if (
+    /revolut|dinero saliente|dinero entrante|fecha de la transaccion/.test(norm)
+  ) {
+    format = 'revolut';
+    drafts = parseRevolutPdfText(rawText, defaultPaidBy, defaultFundingSource);
+  }
 
-  lines.forEach((line, idx) => {
-    const sanitized = sanitizeFinanceText(line);
-    totalRedactions += sanitized.redactedCount;
-    const text = sanitized.text;
+  // Fallback genérico línea a línea si no hubo coincidencia específica
+  if (drafts.length === 0) {
+    const lines = rawText
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l.length > 0 && !BBVA_FOOTER_RE.test(l));
 
-    const dateMatch = text.match(/(\d{4}-\d{2}-\d{2}|\d{1,2}[/-]\d{1,2}[/-]\d{2,4})/);
-    const dateISO = dateMatch ? parseFlexibleDate(dateMatch[1], fallbackDateISO) : fallbackDateISO;
+    lines.forEach((line, idx) => {
+      const dateMatch = line.match(DATE_TOKEN_RE);
+      const rawDate = dateMatch ? dateMatch[1] : '';
+      const amountMatches = Array.from(
+        line.matchAll(/[+-]?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}\s*€?|\b\d+\s*€/g)
+      );
+      if (amountMatches.length === 0) return;
 
-    const amountMatches = Array.from(text.matchAll(/-?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}\s*€?|\b\d+\s*€/g));
-    if (amountMatches.length === 0) return;
+      const lastAmt = amountMatches[amountMatches.length - 1][0];
+      const parsedAmt = parseLocalizedAmount(lastAmt);
+      if (parsedAmt === null || Math.abs(parsedAmt) < 0.01) return;
 
-    const lastAmt = amountMatches[amountMatches.length - 1][0];
-    const parsedAmt = parseLocalizedAmount(lastAmt);
-    if (parsedAmt === null || Math.abs(parsedAmt) < 0.01) return;
+      const concept = line
+        .replace(dateMatch?.[0] ?? '', '')
+        .replace(lastAmt, '')
+        .replace(/[|;\t]+/g, ' ')
+        .replace(/\s+/g, ' ')
+        .replace(/^[-–—:,\s]+|[-–—:,\s]+$/g, '')
+        .trim();
 
-    let concept = text
-      .replace(dateMatch?.[0] ?? '', '')
-      .replace(lastAmt, '')
-      .replace(/[|;\t]+/g, ' ')
-      .replace(/\s+/g, ' ')
-      .replace(/^[-–—:,\s]+|[-–—:,\s]+$/g, '')
-      .trim();
-
-    if (!concept) concept = 'Gasto importado';
-    const isCostco = isCostcoStore(concept);
-
-    drafts.push({
-      id: `line-${idx}-${Math.random().toString(36).slice(2, 6)}`,
-      include: true,
-      date: dateISO,
-      title: concept.slice(0, 80),
-      amount: Math.abs(parsedAmt),
-      category: guessExpenseCategory(concept),
-      merchant: isCostco ? 'Costco' : '',
-      paidBy: defaultPaidBy,
-      splitType: '50_50',
-      isCostco,
-      prorateMonths: isCostco ? 2 : 1,
-      redactions: sanitized.redactedCount,
+      drafts.push(
+        buildDraft({
+          id: `line-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+          rawDate,
+          rawTitle: concept || 'Movimiento importado',
+          signedAmount: parsedAmt,
+          paidBy: defaultPaidBy,
+          defaultFundingSource,
+        })
+      );
     });
-  });
+  }
 
-  return { drafts, totalRedactions };
+  const totalRedactions = drafts.reduce((acc, d) => acc + d.redactions, 0);
+  return { drafts, totalRedactions, format };
+}
+
+/**
+ * Marca posibles duplicados comparando (fecha + importe redondeado + título normalizado)
+ * contra los gastos ya guardados en Nexo.
+ */
+export function markPossibleDuplicates(
+  drafts: ExpenseImportDraft[],
+  existing: Expense[]
+): ExpenseImportDraft[] {
+  const existingKeys = new Set<string>();
+  for (const e of existing) {
+    const key = `${e.date}|${Math.round(e.amount * 100)}|${normHeader(e.title).slice(0, 18)}`;
+    existingKeys.add(key);
+  }
+  return drafts.map((d) => {
+    if (!d.date) return { ...d, possibleDuplicate: false };
+    const key = `${d.date}|${Math.round(d.amount * 100)}|${normHeader(d.title).slice(0, 18)}`;
+    const dup = existingKeys.has(key);
+    return {
+      ...d,
+      possibleDuplicate: dup,
+      include: dup ? false : d.include,
+    };
+  });
+}
+
+export function summarizeImportDrafts(
+  drafts: ExpenseImportDraft[],
+  format: StatementFormat
+): ImportSummary {
+  let dateMin: string | null = null;
+  let dateMax: string | null = null;
+  let expenseCount = 0;
+  let incomeCount = 0;
+  let outflowCents = 0;
+  let inflowCents = 0;
+  let invalidDateCount = 0;
+  let duplicateCount = 0;
+  let internalCount = 0;
+  let totalRedactions = 0;
+
+  for (const d of drafts) {
+    totalRedactions += d.redactions;
+    if (d.dateInvalid || !d.date) {
+      invalidDateCount++;
+    } else {
+      if (!dateMin || d.date < dateMin) dateMin = d.date;
+      if (!dateMax || d.date > dateMax) dateMax = d.date;
+    }
+    if (d.possibleDuplicate) duplicateCount++;
+    if (d.isInternalTransfer) internalCount++;
+    if (d.direction === 'income') {
+      incomeCount++;
+      inflowCents += Math.round(d.amount * 100);
+    } else {
+      expenseCount++;
+      outflowCents += Math.round(d.amount * 100);
+    }
+  }
+
+  return {
+    format,
+    formatLabel: getFormatLabel(format),
+    dateMin,
+    dateMax,
+    expenseCount,
+    incomeCount,
+    outflowTotal: outflowCents / 100,
+    inflowTotal: inflowCents / 100,
+    invalidDateCount,
+    duplicateCount,
+    internalCount,
+    totalRedactions,
+  };
 }
 
 function escapeCsvCell(value: string | number | boolean | undefined): string {
@@ -311,6 +754,8 @@ export function exportSanitizedExpensesCsv(
     'categoria',
     'comercio',
     'pagado_por',
+    'origen',
+    'en_cascada_fijos',
     'reparto',
     'porcentaje_a',
     'costco',
@@ -328,6 +773,8 @@ export function exportSanitizedExpensesCsv(
       e.category,
       cleanMerchant,
       userNames[e.paidBy] ?? e.paidBy,
+      e.fundingSource ?? 'personal',
+      e.countsTowardWaterfall ? 'si' : 'no',
       e.splitType,
       e.splitPercentA,
       e.isCostco ? 'si' : 'no',
@@ -350,6 +797,8 @@ export function exportSanitizedExpensesJson(expenses: Expense[]): string {
     category: e.category,
     merchant: sanitizeFinanceText(e.merchant ?? '').text || undefined,
     paidBy: e.paidBy,
+    fundingSource: e.fundingSource ?? 'personal',
+    countsTowardWaterfall: Boolean(e.countsTowardWaterfall),
     splitType: e.splitType,
     splitPercentA: e.splitPercentA,
     isSettlement: Boolean(e.isSettlement),
@@ -357,5 +806,9 @@ export function exportSanitizedExpensesJson(expenses: Expense[]): string {
     prorateMonths: e.prorateMonths ?? 1,
     note: e.note ? sanitizeFinanceText(e.note).text : undefined,
   }));
-  return JSON.stringify({ exportedAt: new Date().toISOString(), sanitized: true, expenses: sanitized }, null, 2);
+  return JSON.stringify(
+    { exportedAt: new Date().toISOString(), sanitized: true, expenses: sanitized },
+    null,
+    2
+  );
 }

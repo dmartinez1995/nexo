@@ -42,6 +42,7 @@ export function AuthScreen() {
     joinWithInviteCode,
     loginWithGoogle,
     completeCloudHouseholdSetup,
+    upsertImportantDate,
     requestPasswordReset,
     logout,
     enterDemo,
@@ -59,6 +60,10 @@ export function AuthScreen() {
   const [petName, setPetName] = useState('');
   const [hasKids, setHasKids] = useState(false);
   const [kidName, setKidName] = useState('');
+  const [birthDate, setBirthDate] = useState('');
+  const [anniversaryDate, setAnniversaryDate] = useState('');
+  const [startDate, setStartDate] = useState('');
+  const [movingDate, setMovingDate] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [error, setError] = useState('');
   const [infoMsg, setInfoMsg] = useState('');
@@ -72,6 +77,54 @@ export function AuthScreen() {
   const [privacyOpen, setPrivacyOpen] = useState(false);
 
   const googleBlocked = isSupabaseEnabled && !isGoogleAuthEnabled;
+
+  const persistOnboardingDates = (userRole: 'admin' | 'join') => {
+    const cleanName = name.trim() || (userRole === 'admin' ? state.users.A.name : state.users.B.name);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(birthDate)) {
+      const slot = userRole === 'admin' ? 'A' : 'B';
+      upsertImportantDate({
+        id: `onboarding-bday-${slot}`,
+        title: isEn ? `${cleanName}'s birthday` : `Cumple de ${cleanName}`,
+        date: birthDate,
+        emoji: '🎂',
+        type: 'cumple',
+        recurringYearly: true,
+        note: isEn ? 'Added during setup' : 'Añadido en la configuración inicial',
+      });
+    }
+    if (userRole === 'admin') {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(anniversaryDate)) {
+        upsertImportantDate({
+          id: 'onboarding-anniversary',
+          title: isEn ? 'Our anniversary' : 'Nuestro aniversario',
+          date: anniversaryDate,
+          emoji: '💍',
+          type: 'aniversario',
+          recurringYearly: true,
+        });
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(startDate)) {
+        upsertImportantDate({
+          id: 'onboarding-start',
+          title: isEn ? 'Day we started' : 'Fecha de inicio juntos',
+          date: startDate,
+          emoji: '💛',
+          type: 'aniversario',
+          recurringYearly: true,
+        });
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(movingDate)) {
+        upsertImportantDate({
+          id: 'onboarding-moving',
+          title: isEn ? 'Move-in anniversary' : 'Nuestra mudanza',
+          date: movingDate,
+          emoji: '🏡',
+          type: 'otro',
+          recurringYearly: true,
+        });
+      }
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -104,6 +157,8 @@ export function AuthScreen() {
             ? 'Account created! Check your email to confirm your address, then sign in.'
             : '¡Cuenta creada! Revisa tu correo para confirmar tu cuenta y luego inicia sesión.'
         );
+      } else if (mode === 'admin' || mode === 'join') {
+        persistOnboardingDates(mode);
       }
     } finally {
       setBusy(false);
@@ -595,22 +650,93 @@ export function AuthScreen() {
                     )}
                   </div>
                 </div>
+
+                {/* Fechas clave opcionales (se añaden sin duplicados a Planes → Fechas clave) */}
+                <div className="pt-2 border-t border-line/70 dark:border-night-line space-y-2">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-ink-soft dark:text-[#A89F95]">
+                    {isEn ? 'Key dates (optional)' : 'Fechas clave (opcional)'}
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    <label className="block">
+                      <span className="text-[10.5px] font-semibold text-ink-soft dark:text-[#B6ACA2]">
+                        {isEn ? '🎂 Your birthday' : '🎂 Tu cumpleaños'}
+                      </span>
+                      <input
+                        id="auth-birthdate-input"
+                        type="date"
+                        value={birthDate}
+                        onChange={(e) => setBirthDate(e.target.value)}
+                        className="mt-0.5 w-full h-9 px-2.5 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12px] text-ink dark:text-[#F4EFEA]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10.5px] font-semibold text-ink-soft dark:text-[#B6ACA2]">
+                        {isEn ? '💍 Anniversary' : '💍 Aniversario'}
+                      </span>
+                      <input
+                        id="auth-anniversary-input"
+                        type="date"
+                        value={anniversaryDate}
+                        onChange={(e) => setAnniversaryDate(e.target.value)}
+                        className="mt-0.5 w-full h-9 px-2.5 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12px] text-ink dark:text-[#F4EFEA]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10.5px] font-semibold text-ink-soft dark:text-[#B6ACA2]">
+                        {isEn ? '💛 Start date' : '💛 Inicio juntos'}
+                      </span>
+                      <input
+                        id="auth-start-input"
+                        type="date"
+                        value={startDate}
+                        onChange={(e) => setStartDate(e.target.value)}
+                        className="mt-0.5 w-full h-9 px-2.5 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12px] text-ink dark:text-[#F4EFEA]"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="text-[10.5px] font-semibold text-ink-soft dark:text-[#B6ACA2]">
+                        {isEn ? '🏡 Move-in date' : '🏡 Mudanza'}
+                      </span>
+                      <input
+                        id="auth-moving-input"
+                        type="date"
+                        value={movingDate}
+                        onChange={(e) => setMovingDate(e.target.value)}
+                        className="mt-0.5 w-full h-9 px-2.5 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12px] text-ink dark:text-[#F4EFEA]"
+                      />
+                    </label>
+                  </div>
+                </div>
               </div>
             )}
 
             {mode === 'join' && (
-              <div>
-                <label className="block text-[11.5px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1">
-                  {t.auth.inviteCodeLabel}
+              <div className="space-y-2.5">
+                <div>
+                  <label className="block text-[11.5px] font-semibold text-ink-soft dark:text-[#B6ACA2] mb-1">
+                    {t.auth.inviteCodeLabel}
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={inviteCode}
+                    onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
+                    placeholder={t.auth.inviteCodePlaceholder}
+                    className="w-full h-11 px-3.5 rounded-2xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[14px] font-mono font-bold tracking-wider uppercase text-ink dark:text-[#F4EFEA]"
+                  />
+                </div>
+                <label className="block">
+                  <span className="text-[11px] font-semibold text-ink-soft dark:text-[#B6ACA2]">
+                    {isEn ? '🎂 Your birthday (optional)' : '🎂 Tu cumpleaños (opcional)'}
+                  </span>
+                  <input
+                    id="auth-join-birthdate-input"
+                    type="date"
+                    value={birthDate}
+                    onChange={(e) => setBirthDate(e.target.value)}
+                    className="mt-1 w-full h-10 px-3 rounded-2xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[12.5px] text-ink dark:text-[#F4EFEA]"
+                  />
                 </label>
-                <input
-                  type="text"
-                  required
-                  value={inviteCode}
-                  onChange={(e) => setInviteCode(e.target.value.toUpperCase())}
-                  placeholder={t.auth.inviteCodePlaceholder}
-                  className="w-full h-11 px-3.5 rounded-2xl bg-cream dark:bg-night-elevated border border-line dark:border-night-line text-[14px] font-mono font-bold tracking-wider uppercase text-ink dark:text-[#F4EFEA]"
-                />
               </div>
             )}
 
