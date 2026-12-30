@@ -23,10 +23,18 @@ import type {
   BucketItem,
   ImportantDate,
   PlanesSubTab,
+  RecurrenceUnit,
 } from '../types/nexo';
 import { buildGoogleCalendarUrl, downloadICSFile } from '../utils/calendar';
 import { checkDateCycleOverlap, predictNextCycles } from '../utils/cycle';
-import { formatFullDateEs, formatLocalISO, getCountdownDays } from '../utils/dates';
+import {
+  formatFullDateEs,
+  formatLocalISO,
+  formatRecurrenceLabel,
+  getCountdownDays,
+  getNextOccurrenceDate,
+  resolveDateRecurrence,
+} from '../utils/dates';
 import { buildPlaceShareText, cleanMapsUrl, copyToClipboard, parseMapsInput } from '../utils/maps';
 import { getShortName } from '../utils/names';
 import { ConfettiBurst } from '../components/ui/ConfettiBurst';
@@ -104,7 +112,9 @@ export function PlanesPage() {
   const [dateValue, setDateValue] = useState(() => formatLocalISO(new Date()));
   const [dateType, setDateType] = useState<ImportantDate['type']>('cita');
   const [dateEmoji, setDateEmoji] = useState('💛');
-  const [dateRecurring, setDateRecurring] = useState(false);
+  const [dateRecUnit, setDateRecUnit] = useState<RecurrenceUnit>('none');
+  const [dateRecInterval, setDateRecInterval] = useState(1);
+  const [customRecOpen, setCustomRecOpen] = useState(false);
   const [dateNote, setDateNote] = useState('');
   const [dateLocation, setDateLocation] = useState('');
   const [dateMapsUrl, setDateMapsUrl] = useState('');
@@ -140,11 +150,17 @@ export function PlanesPage() {
 
   const sortedDates = useMemo(() => {
     return state.importantDates
-      .map((item) => ({
-        item,
-        days: getCountdownDays(item),
-        cycleOverlap: checkDateCycleOverlap(item.date, state.settings.cycle, cyclePredictions),
-      }))
+      .map((item) => {
+        const nextDate = getNextOccurrenceDate(item);
+        const rec = resolveDateRecurrence(item);
+        return {
+          item,
+          nextDate,
+          rec,
+          days: getCountdownDays(item),
+          cycleOverlap: checkDateCycleOverlap(nextDate, state.settings.cycle, cyclePredictions),
+        };
+      })
       .sort((a, b) => {
         const aFuture = a.days >= 0;
         const bFuture = b.days >= 0;
@@ -187,7 +203,9 @@ export function PlanesPage() {
     setDateValue(formatLocalISO(new Date()));
     setDateType('cita');
     setDateEmoji('💛');
-    setDateRecurring(false);
+    setDateRecUnit('none');
+    setDateRecInterval(1);
+    setCustomRecOpen(false);
     setDateNote('');
     setDateLocation('');
     setDateMapsUrl('');
@@ -197,12 +215,20 @@ export function PlanesPage() {
   };
 
   const openEditDate = (item: ImportantDate) => {
+    const rec = resolveDateRecurrence(item);
+    const isPreset =
+      rec.unit === 'none' ||
+      (rec.unit === 'weeks' && rec.interval === 1) ||
+      (rec.unit === 'months' && (rec.interval === 1 || rec.interval === 3)) ||
+      (rec.unit === 'years' && rec.interval === 1);
     setEditingDate(item);
     setDateTitle(item.title);
     setDateValue(item.date);
     setDateType(item.type);
     setDateEmoji(item.emoji);
-    setDateRecurring(item.recurringYearly);
+    setDateRecUnit(rec.unit);
+    setDateRecInterval(rec.interval);
+    setCustomRecOpen(!isPreset);
     setDateNote(item.note ?? '');
     setDateLocation(item.location ?? '');
     setDateMapsUrl(item.mapsUrl ?? '');
@@ -214,12 +240,15 @@ export function PlanesPage() {
   const handleSaveDate = (e: React.FormEvent) => {
     e.preventDefault();
     if (!dateTitle.trim() || !dateValue) return;
+    const safeInterval = Math.max(1, Math.min(365, Math.round(dateRecInterval || 1)));
     const payload = {
       title: dateTitle.trim(),
       date: dateValue,
       type: dateType,
       emoji: dateEmoji,
-      recurringYearly: dateRecurring,
+      recurringYearly: dateRecUnit === 'years' && safeInterval === 1,
+      recurrenceUnit: dateRecUnit,
+      recurrenceInterval: dateRecUnit === 'none' ? 1 : safeInterval,
       note: dateNote.trim(),
       location: dateLocation.trim() || undefined,
       mapsUrl: dateMapsUrl.trim() || undefined,
@@ -408,7 +437,7 @@ export function PlanesPage() {
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-              {sortedDates.map(({ item, days, cycleOverlap }) => {
+              {sortedDates.map(({ item, nextDate, rec, days, cycleOverlap }) => {
                 const isSoon = days >= 0 && days <= 7;
                 const isPast = days < 0;
                 const mapsHref = resolveMapsUrl(item.location, item.mapsUrl);
@@ -469,10 +498,15 @@ export function PlanesPage() {
                         </div>
 
                         <p className="text-[12px] text-ink-soft dark:text-[#A89F95] mt-1 flex items-center gap-1.5 flex-wrap">
-                          <span>{formatFullDateEs(item.date)}</span>
-                          {item.recurringYearly && (
+                          <span>
+                            {rec.unit !== 'none' && nextDate !== item.date
+                              ? `${isEn ? 'Next' : 'Próxima'}: ${formatFullDateEs(nextDate)}`
+                              : formatFullDateEs(item.date)}
+                          </span>
+                          {rec.unit !== 'none' && (
                             <span className="inline-flex items-center gap-0.5 text-[10.5px] font-semibold text-sage dark:text-[#9FD0C1]">
-                              <Repeat className="w-3 h-3" /> {t.planes.yearly}
+                              <Repeat className="w-3 h-3" />{' '}
+                              {formatRecurrenceLabel(rec.unit, rec.interval, locale)}
                             </span>
                           )}
                         </p>
@@ -1079,20 +1113,105 @@ export function PlanesPage() {
             />
           </div>
 
-          <label className="flex items-center justify-between gap-3 p-3 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line cursor-pointer">
-            <div>
-              <p className="text-[13px] font-bold text-ink dark:text-[#F4EFEA]">
-                {t.planes.repeatYearlyTitle}
-              </p>
-              <p className="text-[11px] text-ink-soft">{t.planes.repeatYearlySub}</p>
+          <div className="space-y-2.5 p-3 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <p className="text-[13px] font-bold text-ink dark:text-[#F4EFEA]">
+                  {isEn ? 'Recurrence' : 'Repetición'}
+                </p>
+                <p className="text-[11px] text-ink-soft dark:text-night-muted">
+                  {formatRecurrenceLabel(dateRecUnit, dateRecInterval, locale)}
+                </p>
+              </div>
+              <Repeat className="w-4 h-4 text-sage dark:text-[#9FD0C1] shrink-0" />
             </div>
-            <input
-              type="checkbox"
-              checked={dateRecurring}
-              onChange={(e) => setDateRecurring(e.target.checked)}
-              className="w-5 h-5 accent-terracotta"
-            />
-          </label>
+
+            <div className="flex flex-wrap gap-1.5">
+              {(
+                [
+                  { id: 'none', unit: 'none', interval: 1, label: isEn ? 'One-time' : 'Una vez' },
+                  { id: 'week', unit: 'weeks', interval: 1, label: isEn ? 'Weekly' : 'Cada semana' },
+                  { id: 'month', unit: 'months', interval: 1, label: isEn ? 'Monthly' : 'Cada mes' },
+                  { id: 'quarter', unit: 'months', interval: 3, label: isEn ? 'Every 3 mo' : 'Cada 3 meses' },
+                  { id: 'year', unit: 'years', interval: 1, label: isEn ? 'Yearly' : 'Cada año' },
+                ] as const
+              ).map((preset) => {
+                const selected =
+                  !customRecOpen &&
+                  dateRecUnit === preset.unit &&
+                  (preset.unit === 'none' || dateRecInterval === preset.interval);
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => {
+                      setDateRecUnit(preset.unit);
+                      setDateRecInterval(preset.interval);
+                      setCustomRecOpen(false);
+                    }}
+                    className={`px-2.5 py-1.5 rounded-full text-[11.5px] font-bold border transition-all active:scale-95 ${
+                      selected
+                        ? 'bg-sage text-white border-sage'
+                        : 'bg-cream dark:bg-night-surface border-line dark:border-night-line text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink'
+                    }`}
+                  >
+                    {preset.label}
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => {
+                  setCustomRecOpen(true);
+                  if (dateRecUnit === 'none') {
+                    setDateRecUnit('months');
+                    setDateRecInterval(2);
+                  }
+                }}
+                className={`px-2.5 py-1.5 rounded-full text-[11.5px] font-bold border transition-all active:scale-95 ${
+                  customRecOpen
+                    ? 'bg-terracotta text-white border-terracotta'
+                    : 'bg-cream dark:bg-night-surface border-line dark:border-night-line text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink'
+                }`}
+              >
+                {isEn ? 'Custom' : 'Personalizado'}
+              </button>
+            </div>
+
+            {dateRecUnit !== 'none' && (
+              <div className="flex items-center gap-2 pt-1">
+                <span className="text-[12px] font-semibold text-ink-soft dark:text-night-muted shrink-0">
+                  {isEn ? 'Every' : 'Cada'}
+                </span>
+                <input
+                  type="number"
+                  min={1}
+                  max={365}
+                  value={dateRecInterval}
+                  onChange={(e) => {
+                    setDateRecInterval(Math.max(1, Math.min(365, Number(e.target.value) || 1)));
+                    setCustomRecOpen(true);
+                  }}
+                  aria-label={isEn ? 'Recurrence interval' : 'Intervalo de repetición'}
+                  className="w-20 h-9 px-2.5 rounded-xl bg-cream/70 dark:bg-night-surface border border-line dark:border-night-line text-[13.5px] font-bold text-ink dark:text-night-ink text-center tabular-nums"
+                />
+                <select
+                  value={dateRecUnit}
+                  onChange={(e) => {
+                    setDateRecUnit(e.target.value as RecurrenceUnit);
+                    setCustomRecOpen(true);
+                  }}
+                  aria-label={isEn ? 'Recurrence unit' : 'Unidad de repetición'}
+                  className="flex-1 h-9 px-2.5 rounded-xl bg-cream/70 dark:bg-night-surface border border-line dark:border-night-line text-[13px] font-semibold text-ink dark:text-night-ink"
+                >
+                  <option value="days">{isEn ? 'Days' : 'Días'}</option>
+                  <option value="weeks">{isEn ? 'Weeks' : 'Semanas'}</option>
+                  <option value="months">{isEn ? 'Months' : 'Meses'}</option>
+                  <option value="years">{isEn ? 'Years' : 'Años'}</option>
+                </select>
+              </div>
+            )}
+          </div>
 
           <div>
             <label className="block text-[12px] font-semibold text-ink-soft mb-1">

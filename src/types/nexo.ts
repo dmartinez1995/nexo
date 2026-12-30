@@ -37,6 +37,9 @@ export interface HouseholdMember {
   note?: string;
 }
 
+export type RecurrenceUnit = 'none' | 'days' | 'weeks' | 'months' | 'years';
+export type CareIntervalUnit = 'days' | 'weeks' | 'months' | 'years';
+
 export interface CareTask {
   id: string;
   title: string;
@@ -46,6 +49,12 @@ export interface CareTask {
   timeLabel?: string; // ej. "08:00", "Tarde"
   lastDoneDate?: string; // YYYY-MM-DD
   doneBy?: UserId;
+  sortOrder?: number;
+  frequency?: 'daily' | 'interval';
+  intervalValue?: number; // ej. 1, 3, 15
+  intervalUnit?: CareIntervalUnit;
+  nextDueDate?: string; // YYYY-MM-DD (para tratamientos / vacunas periódicos)
+  note?: string;
 }
 
 export interface HouseholdProfile {
@@ -359,6 +368,8 @@ export interface ImportantDate {
   emoji: string;
   type: 'aniversario' | 'cumple' | 'viaje' | 'cita' | 'otro';
   recurringYearly: boolean;
+  recurrenceUnit?: RecurrenceUnit;
+  recurrenceInterval?: number;
   note?: string;
   location?: string;
   placeName?: string;

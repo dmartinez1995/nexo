@@ -36,7 +36,7 @@ import {
   subscribeHouseholdRealtime,
 } from '../services/supabaseSync';
 import { generateInviteCode, hashPassword, normalizeEmail, validatePassword } from '../utils/auth';
-import { formatLocalISO } from '../utils/dates';
+import { addIntervalLocal, formatLocalISO, parseLocalDate, resolveDateRecurrence } from '../utils/dates';
 import { calculateAvgIntervalDays } from '../utils/shoppingSuggestions';
 import { advanceDueDate } from '../utils/finance';
 import {
@@ -159,6 +159,8 @@ type Action =
   | { type: 'UPDATE_HOUSEHOLD'; patch: Partial<HouseholdProfile> }
   | { type: 'TOGGLE_CARE_TASK'; id: string; dateISO: string; userId: UserId }
   | { type: 'ADD_CARE_TASK'; task: CareTask }
+  | { type: 'UPDATE_CARE_TASK'; id: string; patch: Partial<Omit<CareTask, 'id'>> }
+  | { type: 'REORDER_CARE_TASKS'; orderedIds: string[] }
   | { type: 'DELETE_CARE_TASK'; id: string }
   | { type: 'REPLACE_STATE'; state: NexoState };
 
@@ -705,6 +707,27 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
         ...state,
         careTasks: [...state.careTasks, action.task],
       };
+
+    case 'UPDATE_CARE_TASK':
+      return {
+        ...state,
+        careTasks: state.careTasks.map((task) =>
+          task.id === action.id ? { ...task, ...action.patch } : task
+        ),
+      };
+
+    case 'REORDER_CARE_TASKS': {
+      const orderMap = new Map(action.orderedIds.map((id, idx) => [id, idx]));
+      return {
+        ...state,
+        careTasks: state.careTasks
+          .map((task, idx) => ({
+            ...task,
+            sortOrder: orderMap.has(task.id) ? orderMap.get(task.id)! : task.sortOrder ?? idx,
+          }))
+          .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)),
+      };
+    }
 
     case 'DELETE_CARE_TASK':
       return {
@@ -2265,25 +2288,39 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     [pushToast, syncOp, t.common.delete]
   );
 
+  const serializeImportantDate = (item: ImportantDate) => {
+    const rec = resolveDateRecurrence(item);
+    return {
+      client_id: item.id,
+      title: item.title,
+      event_date: item.date,
+      emoji: item.emoji,
+      date_type: item.type,
+      recurring_yearly: rec.unit === 'years' && rec.interval === 1,
+      recurrence_unit: rec.unit,
+      recurrence_interval: rec.interval,
+      note: item.note ?? null,
+      location: item.location ?? null,
+      place_name: item.placeName ?? null,
+      place_zone: item.placeZone ?? null,
+      maps_url: item.mapsUrl ?? null,
+      extra_url: item.extraUrl ?? null,
+      budget: item.budget ?? null,
+    };
+  };
+
   const addImportantDate = useCallback(
     (input: Omit<ImportantDate, 'id'>) => {
-      const item: ImportantDate = { ...input, id: createId('date') };
+      const rec = resolveDateRecurrence(input);
+      const item: ImportantDate = {
+        ...input,
+        id: createId('date'),
+        recurringYearly: rec.unit === 'years' && rec.interval === 1,
+        recurrenceUnit: rec.unit,
+        recurrenceInterval: rec.interval,
+      };
       dispatch({ type: 'ADD_DATE', item });
-      syncOp('UPSERT_IMPORTANT_DATE', {
-        client_id: item.id,
-        title: item.title,
-        event_date: item.date,
-        emoji: item.emoji,
-        date_type: item.type,
-        recurring_yearly: item.recurringYearly,
-        note: item.note ?? null,
-        location: item.location ?? null,
-        place_name: item.placeName ?? null,
-        place_zone: item.placeZone ?? null,
-        maps_url: item.mapsUrl ?? null,
-        extra_url: item.extraUrl ?? null,
-        budget: item.budget ?? null,
-      });
+      syncOp('UPSERT_IMPORTANT_DATE', serializeImportantDate(item));
       pushToast(input.title, { emoji: input.emoji, tone: 'success' });
     },
     [pushToast, syncOp]
@@ -2291,27 +2328,20 @@ export function NexoProvider({ children }: { children: ReactNode }) {
 
   const upsertImportantDate = useCallback(
     (item: ImportantDate) => {
-      const exists = stateRef.current.importantDates.some((d) => d.id === item.id);
+      const rec = resolveDateRecurrence(item);
+      const normalized: ImportantDate = {
+        ...item,
+        recurringYearly: rec.unit === 'years' && rec.interval === 1,
+        recurrenceUnit: rec.unit,
+        recurrenceInterval: rec.interval,
+      };
+      const exists = stateRef.current.importantDates.some((d) => d.id === normalized.id);
       if (exists) {
-        dispatch({ type: 'UPDATE_DATE', id: item.id, patch: item });
+        dispatch({ type: 'UPDATE_DATE', id: normalized.id, patch: normalized });
       } else {
-        dispatch({ type: 'ADD_DATE', item });
+        dispatch({ type: 'ADD_DATE', item: normalized });
       }
-      syncOp('UPSERT_IMPORTANT_DATE', {
-        client_id: item.id,
-        title: item.title,
-        event_date: item.date,
-        emoji: item.emoji,
-        date_type: item.type,
-        recurring_yearly: item.recurringYearly,
-        note: item.note ?? null,
-        location: item.location ?? null,
-        place_name: item.placeName ?? null,
-        place_zone: item.placeZone ?? null,
-        maps_url: item.mapsUrl ?? null,
-        extra_url: item.extraUrl ?? null,
-        budget: item.budget ?? null,
-      });
+      syncOp('UPSERT_IMPORTANT_DATE', serializeImportantDate(normalized));
     },
     [syncOp]
   );
@@ -2319,24 +2349,21 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   const updateImportantDate = useCallback(
     (id: string, patch: Partial<Omit<ImportantDate, 'id'>>) => {
       const target = stateRef.current.importantDates.find((d) => d.id === id);
-      dispatch({ type: 'UPDATE_DATE', id, patch });
+      const mergedBase = target ? { ...target, ...patch } : null;
+      const nextPatch = mergedBase
+        ? (() => {
+            const rec = resolveDateRecurrence(mergedBase);
+            return {
+              ...patch,
+              recurringYearly: rec.unit === 'years' && rec.interval === 1,
+              recurrenceUnit: rec.unit,
+              recurrenceInterval: rec.interval,
+            };
+          })()
+        : patch;
+      dispatch({ type: 'UPDATE_DATE', id, patch: nextPatch });
       if (target) {
-        const merged = { ...target, ...patch };
-        syncOp('UPSERT_IMPORTANT_DATE', {
-          client_id: id,
-          title: merged.title,
-          event_date: merged.date,
-          emoji: merged.emoji,
-          date_type: merged.type,
-          recurring_yearly: merged.recurringYearly,
-          note: merged.note ?? null,
-          location: merged.location ?? null,
-          place_name: merged.placeName ?? null,
-          place_zone: merged.placeZone ?? null,
-          maps_url: merged.mapsUrl ?? null,
-          extra_url: merged.extraUrl ?? null,
-          budget: merged.budget ?? null,
-        });
+        syncOp('UPSERT_IMPORTANT_DATE', serializeImportantDate({ ...target, ...nextPatch }));
       }
       pushToast(t.common.save, { tone: 'success' });
     },
@@ -2924,46 +2951,143 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     [syncOp]
   );
 
+  const serializeCareTask = useCallback(
+    (task: CareTask) => ({
+      client_id: task.id,
+      title: task.title,
+      emoji: task.emoji,
+      target_type: task.targetType,
+      target_name: task.targetName,
+      time_label: task.timeLabel ?? null,
+      last_done_date: task.lastDoneDate ?? null,
+      done_by: task.doneBy ?? null,
+      sort_order: typeof task.sortOrder === 'number' ? task.sortOrder : 0,
+      frequency: task.frequency ?? 'daily',
+      interval_value:
+        task.frequency === 'interval' ? Math.max(1, Math.round(task.intervalValue ?? 1)) : 1,
+      interval_unit: task.intervalUnit ?? 'months',
+      next_due_date: task.frequency === 'interval' ? task.nextDueDate ?? null : null,
+      note: task.note ?? null,
+    }),
+    []
+  );
+
   const toggleCareTaskToday = useCallback(
     (id: string) => {
       const today = formatLocalISO(new Date());
       const cur = stateRef.current;
       const task = cur.careTasks.find((c) => c.id === id);
       if (!task) return;
+
+      if (task.frequency === 'interval') {
+        const prev = {
+          lastDoneDate: task.lastDoneDate,
+          doneBy: task.doneBy,
+          nextDueDate: task.nextDueDate,
+        };
+        const nextDueDate = addIntervalLocal(
+          today,
+          task.intervalValue ?? 1,
+          task.intervalUnit ?? 'months'
+        );
+        const updated: CareTask = {
+          ...task,
+          lastDoneDate: today,
+          doneBy: cur.activeUserId,
+          nextDueDate,
+        };
+        dispatch({
+          type: 'UPDATE_CARE_TASK',
+          id,
+          patch: { lastDoneDate: today, doneBy: cur.activeUserId, nextDueDate },
+        });
+        syncOp('UPSERT_CARE_TASK', serializeCareTask(updated));
+        const nextShort = new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'es-ES', {
+          day: 'numeric',
+          month: 'short',
+        }).format(parseLocalDate(nextDueDate));
+        pushToast(
+          locale === 'en'
+            ? `${task.title} · next ${nextShort}`
+            : `${task.title} · próxima ${nextShort}`,
+          {
+            emoji: task.emoji,
+            tone: 'success',
+            actionLabel: locale === 'en' ? 'Undo' : 'Deshacer',
+            onAction: () => {
+              const latest = stateRef.current.careTasks.find((c) => c.id === id);
+              if (!latest) return;
+              const reverted: CareTask = { ...latest, ...prev };
+              dispatch({ type: 'UPDATE_CARE_TASK', id, patch: prev });
+              syncOp('UPSERT_CARE_TASK', serializeCareTask(reverted));
+            },
+          }
+        );
+        return;
+      }
+
       const isDoneToday = task.lastDoneDate === today;
+      const updated: CareTask = {
+        ...task,
+        lastDoneDate: isDoneToday ? undefined : today,
+        doneBy: isDoneToday ? undefined : cur.activeUserId,
+      };
       dispatch({ type: 'TOGGLE_CARE_TASK', id, dateISO: today, userId: cur.activeUserId });
-      syncOp('UPSERT_CARE_TASK', {
-        client_id: task.id,
-        title: task.title,
-        emoji: task.emoji,
-        target_type: task.targetType,
-        target_name: task.targetName,
-        time_label: task.timeLabel ?? null,
-        last_done_date: isDoneToday ? null : today,
-        done_by: isDoneToday ? null : cur.activeUserId,
-      });
+      syncOp('UPSERT_CARE_TASK', serializeCareTask(updated));
       if (!isDoneToday) pushToast(`${task.emoji} ${task.title}`, { tone: 'success' });
     },
-    [pushToast, syncOp]
+    [locale, pushToast, serializeCareTask, syncOp]
   );
 
   const addCareTask = useCallback(
     (input: Omit<CareTask, 'id'>) => {
-      const task: CareTask = { ...input, id: createId('care') };
+      const cur = stateRef.current;
+      const freq = input.frequency ?? 'daily';
+      const task: CareTask = {
+        ...input,
+        id: createId('care'),
+        sortOrder: typeof input.sortOrder === 'number' ? input.sortOrder : cur.careTasks.length,
+        frequency: freq,
+        intervalValue: freq === 'interval' ? Math.max(1, Math.round(input.intervalValue ?? 1)) : 1,
+        intervalUnit: input.intervalUnit ?? 'months',
+        nextDueDate: freq === 'interval' ? input.nextDueDate ?? formatLocalISO(new Date()) : undefined,
+        note: input.note?.trim() || undefined,
+      };
       dispatch({ type: 'ADD_CARE_TASK', task });
-      syncOp('UPSERT_CARE_TASK', {
-        client_id: task.id,
-        title: task.title,
-        emoji: task.emoji,
-        target_type: task.targetType,
-        target_name: task.targetName,
-        time_label: task.timeLabel ?? null,
-        last_done_date: task.lastDoneDate ?? null,
-        done_by: task.doneBy ?? null,
-      });
+      syncOp('UPSERT_CARE_TASK', serializeCareTask(task));
       pushToast(`${input.title}`, { emoji: input.emoji, tone: 'success' });
     },
-    [pushToast, syncOp]
+    [pushToast, serializeCareTask, syncOp]
+  );
+
+  const updateCareTask = useCallback(
+    (id: string, patch: Partial<Omit<CareTask, 'id'>>) => {
+      const target = stateRef.current.careTasks.find((c) => c.id === id);
+      if (!target) return;
+      const next: CareTask = { ...target, ...patch };
+      dispatch({ type: 'UPDATE_CARE_TASK', id, patch });
+      syncOp('UPSERT_CARE_TASK', serializeCareTask(next));
+      pushToast(locale === 'en' ? 'Reminder updated' : 'Recordatorio actualizado', {
+        emoji: next.emoji,
+        tone: 'success',
+      });
+    },
+    [locale, pushToast, serializeCareTask, syncOp]
+  );
+
+  const reorderCareTasks = useCallback(
+    (orderedIds: string[]) => {
+      dispatch({ type: 'REORDER_CARE_TASKS', orderedIds });
+      const cur = stateRef.current;
+      const orderMap = new Map(orderedIds.map((id, idx) => [id, idx]));
+      cur.careTasks.forEach((task) => {
+        if (!orderMap.has(task.id)) return;
+        const nextOrder = orderMap.get(task.id)!;
+        if (task.sortOrder === nextOrder) return;
+        syncOp('UPSERT_CARE_TASK', serializeCareTask({ ...task, sortOrder: nextOrder }));
+      });
+    },
+    [serializeCareTask, syncOp]
   );
 
   const deleteCareTask = useCallback(
@@ -3140,6 +3264,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       updateHousehold,
       toggleCareTaskToday,
       addCareTask,
+      updateCareTask,
+      reorderCareTasks,
       deleteCareTask,
       seedStarterItemsForCategory,
       exportBackup,
@@ -3235,6 +3361,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       updateHousehold,
       toggleCareTaskToday,
       addCareTask,
+      updateCareTask,
+      reorderCareTasks,
       deleteCareTask,
       seedStarterItemsForCategory,
       exportBackup,

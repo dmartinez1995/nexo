@@ -1,5 +1,5 @@
 import type { ImportantDate } from '../types/nexo';
-import { parseLocalDate } from './dates';
+import { getNextOccurrenceDate, parseLocalDate, resolveDateRecurrence } from './dates';
 
 function pad(n: number): string {
   return String(n).padStart(2, '0');
@@ -9,17 +9,25 @@ function toICSDate(d: Date): string {
   return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`;
 }
 
-function getNextOccurrence(item: Pick<ImportantDate, 'date' | 'recurringYearly'>): Date {
-  const base = parseLocalDate(item.date);
-  if (!item.recurringYearly) return base;
+function getNextOccurrence(
+  item: Pick<ImportantDate, 'date' | 'recurringYearly' | 'recurrenceUnit' | 'recurrenceInterval'>
+): Date {
+  return parseLocalDate(getNextOccurrenceDate(item));
+}
 
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  let next = new Date(today.getFullYear(), base.getMonth(), base.getDate());
-  if (next < today) {
-    next = new Date(today.getFullYear() + 1, base.getMonth(), base.getDate());
-  }
-  return next;
+function buildRRule(
+  item: Pick<ImportantDate, 'recurringYearly' | 'recurrenceUnit' | 'recurrenceInterval'>
+): string | null {
+  const { unit, interval } = resolveDateRecurrence(item);
+  if (unit === 'none') return null;
+  const freqMap = {
+    days: 'DAILY',
+    weeks: 'WEEKLY',
+    months: 'MONTHLY',
+    years: 'YEARLY',
+  } as const;
+  const base = `FREQ=${freqMap[unit]}`;
+  return interval > 1 ? `${base};INTERVAL=${interval}` : base;
 }
 
 function escapeICS(text: string): string {
@@ -43,8 +51,9 @@ export function buildGoogleCalendarUrl(item: ImportantDate): string {
     dates,
     details: item.note ? `${item.note}\n\nCreado con Nexo` : 'Creado con Nexo',
   });
-  if (item.recurringYearly) {
-    params.set('recur', 'RRULE:FREQ=YEARLY');
+  const rrule = buildRRule(item);
+  if (rrule) {
+    params.set('recur', `RRULE:${rrule}`);
   }
   return `https://calendar.google.com/calendar/render?${params.toString()}`;
 }
@@ -71,8 +80,9 @@ export function buildICSContent(item: ImportantDate): string {
     `SUMMARY:${escapeICS(`${item.emoji} ${item.title}`)}`,
     `DESCRIPTION:${escapeICS(item.note ? `${item.note}\nCreado con Nexo` : 'Creado con Nexo')}`,
   ];
-  if (item.recurringYearly) {
-    lines.push('RRULE:FREQ=YEARLY');
+  const rrule = buildRRule(item);
+  if (rrule) {
+    lines.push(`RRULE:${rrule}`);
   }
   lines.push('END:VEVENT', 'END:VCALENDAR');
   return lines.join('\r\n');

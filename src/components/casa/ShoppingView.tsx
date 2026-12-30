@@ -369,7 +369,7 @@ export function ShoppingView() {
             handleTileTap(item);
           }
         }}
-        className={`relative flex flex-col items-center justify-between text-center rounded-[22px] p-2.5 sm:p-3 min-h-[124px] nexo-tactile hover:-translate-y-0.5 select-none border animate-nexo-pop ${
+        className={`relative flex flex-col items-center justify-center gap-1.5 text-center rounded-[22px] pt-7 pb-3 px-2.5 min-h-[120px] nexo-tactile hover:-translate-y-0.5 select-none border animate-nexo-pop ${
           isCart
             ? isUrgent
               ? 'bg-gradient-to-b from-amber-soft/90 to-[#F9DFD4] dark:from-amber/22 dark:to-terracotta/18 border-terracotta/55 shadow-[0_4px_14px_rgba(181,68,41,0.16)]'
@@ -417,7 +417,7 @@ export function ShoppingView() {
           <Pencil className="w-3 h-3" />
         </button>
 
-        <div className="mt-4 mb-1.5 flex items-center justify-center">
+        <div className="flex items-center justify-center">
           <ProductGlyph value={item.emoji} size={40} />
         </div>
 

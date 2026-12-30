@@ -116,6 +116,12 @@ export interface CareTaskRow {
   time_label: string | null;
   last_done_date: string | null;
   done_by: UserId | null;
+  sort_order?: number | null;
+  frequency?: 'daily' | 'interval' | null;
+  interval_value?: number | null;
+  interval_unit?: 'days' | 'weeks' | 'months' | 'years' | null;
+  next_due_date?: string | null;
+  note?: string | null;
 }
 
 export interface ShoppingItemRow {
@@ -260,6 +266,8 @@ export interface ImportantDateRow {
   emoji: string;
   date_type: ImportantDate['type'];
   recurring_yearly: boolean;
+  recurrence_unit?: 'none' | 'days' | 'weeks' | 'months' | 'years' | null;
+  recurrence_interval?: number | null;
   note: string | null;
   location: string | null;
   place_name?: string | null;
@@ -461,16 +469,30 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     else kids.push(item);
   }
 
-  const careTasks: CareTask[] = bundle.careTasks.map((t) => ({
-    id: t.client_id,
-    title: t.title,
-    emoji: t.emoji,
-    targetType: t.target_type,
-    targetName: t.target_name,
-    timeLabel: t.time_label ?? undefined,
-    lastDoneDate: t.last_done_date ?? undefined,
-    doneBy: t.done_by ?? undefined,
-  }));
+  const careTasks: CareTask[] = bundle.careTasks
+    .map((t, idx) => ({
+      id: t.client_id,
+      title: t.title,
+      emoji: t.emoji,
+      targetType: t.target_type,
+      targetName: t.target_name,
+      timeLabel: t.time_label ?? undefined,
+      lastDoneDate: t.last_done_date ?? undefined,
+      doneBy: t.done_by ?? undefined,
+      sortOrder: typeof t.sort_order === 'number' ? t.sort_order : idx,
+      frequency: t.frequency === 'interval' ? ('interval' as const) : ('daily' as const),
+      intervalValue: typeof t.interval_value === 'number' ? t.interval_value : 1,
+      intervalUnit:
+        t.interval_unit === 'days' ||
+        t.interval_unit === 'weeks' ||
+        t.interval_unit === 'months' ||
+        t.interval_unit === 'years'
+          ? t.interval_unit
+          : 'months',
+      nextDueDate: t.next_due_date ?? undefined,
+      note: t.note ?? undefined,
+    }))
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
 
   const shopping: ShoppingItem[] = bundle.shoppingItems.map((s) => ({
     id: s.client_id,
@@ -630,6 +652,19 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     emoji: d.emoji,
     type: d.date_type,
     recurringYearly: d.recurring_yearly,
+    recurrenceUnit:
+      d.recurrence_unit === 'days' ||
+      d.recurrence_unit === 'weeks' ||
+      d.recurrence_unit === 'months' ||
+      d.recurrence_unit === 'years' ||
+      d.recurrence_unit === 'none'
+        ? d.recurrence_unit === 'none' && d.recurring_yearly
+          ? 'years'
+          : d.recurrence_unit
+        : d.recurring_yearly
+        ? 'years'
+        : 'none',
+    recurrenceInterval: typeof d.recurrence_interval === 'number' ? d.recurrence_interval : 1,
     note: d.note ?? undefined,
     location: d.location ?? undefined,
     placeName: d.place_name ?? undefined,
@@ -945,7 +980,7 @@ export async function fetchCloudState(
     supabase.from('household_members').select('*').eq('user_id', userId).single(),
     supabase.from('household_profiles').select('*').eq('household_id', householdId),
     supabase.from('household_dependents').select('*').eq('household_id', householdId),
-    supabase.from('care_tasks').select('*').eq('household_id', householdId),
+    supabase.from('care_tasks').select('*').eq('household_id', householdId).order('sort_order', { ascending: true }),
     supabase.from('shopping_items').select('*').eq('household_id', householdId).order('updated_at', { ascending: false }),
     supabase.from('expenses').select('*').eq('household_id', householdId).order('expense_date', { ascending: false }),
     supabase.from('recurring_expenses').select('*').eq('household_id', householdId).order('next_due_date', { ascending: true }),
@@ -1435,6 +1470,12 @@ export async function migrateLocalStateToCloud(
         time_label: c.timeLabel ?? null,
         last_done_date: c.lastDoneDate ?? null,
         done_by: c.doneBy ?? null,
+        sort_order: typeof c.sortOrder === 'number' ? c.sortOrder : 0,
+        frequency: c.frequency ?? 'daily',
+        interval_value: typeof c.intervalValue === 'number' ? c.intervalValue : 1,
+        interval_unit: c.intervalUnit ?? 'months',
+        next_due_date: c.nextDueDate ?? null,
+        note: c.note ?? null,
       }));
       const { error } = await supabase.from('care_tasks').upsert(rows, { onConflict: 'household_id,client_id' });
       if (error) throw error;
@@ -1554,6 +1595,8 @@ export async function migrateLocalStateToCloud(
         emoji: d.emoji,
         date_type: d.type,
         recurring_yearly: d.recurringYearly,
+        recurrence_unit: d.recurrenceUnit ?? (d.recurringYearly ? 'years' : 'none'),
+        recurrence_interval: typeof d.recurrenceInterval === 'number' ? d.recurrenceInterval : 1,
         note: d.note ?? null,
         location: d.location ?? null,
         place_name: d.placeName ?? null,

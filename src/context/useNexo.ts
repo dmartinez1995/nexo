@@ -207,6 +207,8 @@ export interface NexoContextValue {
   updateHousehold: (patch: Partial<HouseholdProfile>) => void;
   toggleCareTaskToday: (id: string) => void;
   addCareTask: (input: Omit<CareTask, 'id'>) => void;
+  updateCareTask: (id: string, patch: Partial<Omit<CareTask, 'id'>>) => void;
+  reorderCareTasks: (orderedIds: string[]) => void;
   deleteCareTask: (id: string) => void;
   seedStarterItemsForCategory: (category: 'bebes' | 'mascotas', label?: string) => void;
   exportBackup: () => string;
