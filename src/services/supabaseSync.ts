@@ -12,6 +12,7 @@ import type {
   ExpenseFundingSource,
   ExpenseScope,
   ExpenseSubcategory,
+  FinanceLoan,
   FinancePreferences,
   FutureProject,
   FutureProjectCategory,
@@ -22,6 +23,7 @@ import type {
   ImportantDate,
   IntimateDesireLevel,
   IntimateTone,
+  LoanType,
   Locale,
   MatchCategory,
   MatchIdea,
@@ -222,6 +224,32 @@ export interface QuestionAnswerRow {
   updated_at: string;
 }
 
+export interface FinanceLoanRow {
+  household_id: string;
+  client_id: string;
+  name: string;
+  lender: string | null;
+  loan_type: LoanType;
+  scope: ExpenseScope;
+  is_private: boolean;
+  owner_slot: UserId;
+  funding_source: ExpenseFundingSource;
+  initial_amount: number | string;
+  remaining_balance: number | string;
+  annual_interest_rate: number | string;
+  monthly_payment: number | string;
+  payment_day: number;
+  statement_day: number | null;
+  credit_limit: number | string | null;
+  start_date: string;
+  total_installments: number | null;
+  paid_installments: number;
+  last_paid_date: string | null;
+  active: boolean;
+  note: string | null;
+  created_at: string;
+}
+
 export interface CycleConfigRow {
   household_id: string;
   enabled: boolean;
@@ -360,6 +388,7 @@ export interface CloudBundle {
   expenses: ExpenseRow[];
   recurringExpenses: RecurringExpenseRow[];
   contributions: ContributionRow[];
+  financeLoans?: FinanceLoanRow[];
   moods: MoodRow[];
   questionAnswers: QuestionAnswerRow[];
   cycleConfig: CycleConfigRow | null;
@@ -587,6 +616,31 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     date: c.contribution_date,
     note: c.note ?? undefined,
     createdAt: c.created_at,
+  }));
+
+  const loans: FinanceLoan[] = (bundle.financeLoans ?? []).map((l) => ({
+    id: l.client_id,
+    name: l.name,
+    lender: l.lender ?? undefined,
+    loanType: l.loan_type,
+    scope: l.scope === 'household' ? 'household' : 'personal',
+    isPrivate: Boolean(l.is_private),
+    ownerUserId: l.owner_slot,
+    fundingSource: l.funding_source === 'joint' ? 'joint' : 'personal',
+    initialAmount: Number(l.initial_amount),
+    remainingBalance: Number(l.remaining_balance),
+    annualInterestRate: Number(l.annual_interest_rate),
+    monthlyPayment: Number(l.monthly_payment),
+    paymentDay: Number(l.payment_day),
+    statementDay: l.statement_day != null ? Number(l.statement_day) : undefined,
+    creditLimit: l.credit_limit != null ? Number(l.credit_limit) : undefined,
+    startDate: l.start_date,
+    totalInstallments: l.total_installments != null ? Number(l.total_installments) : undefined,
+    paidInstallments: Number(l.paid_installments ?? 0),
+    lastPaidDate: l.last_paid_date ?? undefined,
+    active: Boolean(l.active),
+    note: l.note ?? undefined,
+    createdAt: l.created_at,
   }));
 
   const moodNow = new Date().toISOString();
@@ -831,6 +885,7 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     expenses,
     recurringExpenses,
     contributions,
+    loans,
     importantDates,
     bucketList,
     futureProjects,
@@ -989,6 +1044,7 @@ export async function fetchCloudState(
     expRes,
     recRes,
     ctrRes,
+    loanRes,
     moodRes,
     qaRes,
     ccRes,
@@ -1011,6 +1067,7 @@ export async function fetchCloudState(
     supabase.from('expenses').select('*').eq('household_id', householdId).order('expense_date', { ascending: false }),
     supabase.from('recurring_expenses').select('*').eq('household_id', householdId).order('next_due_date', { ascending: true }),
     supabase.from('household_contributions').select('*').eq('household_id', householdId).order('contribution_date', { ascending: false }),
+    supabase.from('finance_loans').select('*').eq('household_id', householdId).order('created_at', { ascending: false }),
     supabase.from('moods').select('*').eq('household_id', householdId),
     supabase.from('question_answers').select('*').eq('household_id', householdId),
     supabase.from('cycle_configs').select('*').eq('household_id', householdId).maybeSingle(),
@@ -1038,6 +1095,7 @@ export async function fetchCloudState(
     expenses: (expRes.data ?? []) as ExpenseRow[],
     recurringExpenses: (recRes.data ?? []) as RecurringExpenseRow[],
     contributions: (ctrRes.data ?? []) as ContributionRow[],
+    financeLoans: (loanRes.data ?? []) as FinanceLoanRow[],
     moods: (moodRes.data ?? []) as MoodRow[],
     questionAnswers: (qaRes.data ?? []) as QuestionAnswerRow[],
     cycleConfig: (ccRes.data ?? null) as CycleConfigRow | null,
@@ -1213,6 +1271,22 @@ export async function executeSyncOp(
       err = error;
       break;
     }
+    case 'UPSERT_LOAN': {
+      const { error } = await supabase
+        .from('finance_loans')
+        .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,client_id' });
+      err = error;
+      break;
+    }
+    case 'DELETE_LOAN': {
+      const { error } = await supabase
+        .from('finance_loans')
+        .delete()
+        .eq('household_id', householdId)
+        .eq('client_id', String(payload.client_id));
+      err = error;
+      break;
+    }
     case 'UPSERT_IMPORTANT_DATE': {
       const { error } = await supabase
         .from('important_dates')
@@ -1380,6 +1454,7 @@ const REALTIME_TABLES = [
   'expenses',
   'recurring_expenses',
   'household_contributions',
+  'finance_loans',
   'moods',
   'question_answers',
   'cycle_configs',
@@ -1625,6 +1700,38 @@ export async function migrateLocalStateToCloud(
       }));
       const { error } = await supabase
         .from('household_contributions')
+        .upsert(rows, { onConflict: 'household_id,client_id' });
+      if (error) throw error;
+      count += rows.length;
+    }
+
+    if (localState.loans.length > 0) {
+      const rows = localState.loans.map((l) => ({
+        household_id: householdId,
+        client_id: l.id,
+        name: l.name,
+        lender: l.lender ?? null,
+        loan_type: l.loanType,
+        scope: l.scope,
+        is_private: Boolean(l.isPrivate),
+        owner_slot: l.ownerUserId,
+        funding_source: l.fundingSource,
+        initial_amount: l.initialAmount,
+        remaining_balance: l.remainingBalance,
+        annual_interest_rate: l.annualInterestRate,
+        monthly_payment: l.monthlyPayment,
+        payment_day: l.paymentDay,
+        statement_day: l.statementDay ?? null,
+        credit_limit: l.creditLimit ?? null,
+        start_date: l.startDate,
+        total_installments: l.totalInstallments ?? null,
+        paid_installments: l.paidInstallments,
+        last_paid_date: l.lastPaidDate ?? null,
+        active: Boolean(l.active),
+        note: l.note ?? null,
+      }));
+      const { error } = await supabase
+        .from('finance_loans')
         .upsert(rows, { onConflict: 'household_id,client_id' });
       if (error) throw error;
       count += rows.length;

@@ -200,6 +200,7 @@ export function normalizeState(raw: unknown): NexoState {
     contributions: Array.isArray(raw.contributions)
       ? (raw.contributions as NexoState['contributions'])
       : fallback.contributions,
+    loans: Array.isArray(raw.loans) ? (raw.loans as NexoState['loans']) : fallback.loans,
     importantDates: Array.isArray(raw.importantDates)
       ? (raw.importantDates as NexoState['importantDates'])
       : fallback.importantDates,

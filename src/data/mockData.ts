@@ -668,6 +668,7 @@ export function createInitialState(): NexoState {
         createdAt: isoNow,
       },
     ],
+    loans: [],
     importantDates: [
       {
         id: 'date-1',

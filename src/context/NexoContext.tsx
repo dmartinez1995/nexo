@@ -37,6 +37,7 @@ import { generateInviteCode, hashPassword, normalizeEmail, validatePassword } fr
 import { addIntervalLocal, formatLocalISO, parseLocalDate, resolveDateRecurrence } from '../utils/dates';
 import { calculateAvgIntervalDays } from '../utils/shoppingSuggestions';
 import { advanceDueDate } from '../utils/finance';
+import { computeLoanSummary } from '../utils/loans';
 import {
   NexoContext,
   type AuthResult,
@@ -59,6 +60,7 @@ import type {
   CyclePrivacy,
   CycleSymptomId,
   Expense,
+  FinanceLoan,
   FinancePreferences,
   FutureProject,
   HouseholdContribution,
@@ -128,6 +130,9 @@ type Action =
   | { type: 'DELETE_RECURRING_EXPENSE'; id: string }
   | { type: 'ADD_CONTRIBUTION'; item: HouseholdContribution }
   | { type: 'DELETE_CONTRIBUTION'; id: string }
+  | { type: 'ADD_LOAN'; item: FinanceLoan }
+  | { type: 'UPDATE_LOAN'; id: string; patch: Partial<Omit<FinanceLoan, 'id' | 'createdAt'>> }
+  | { type: 'DELETE_LOAN'; id: string }
   | { type: 'ADD_DATE'; item: ImportantDate }
   | { type: 'UPDATE_DATE'; id: string; patch: Partial<Omit<ImportantDate, 'id'>> }
   | { type: 'DELETE_DATE'; id: string }
@@ -407,6 +412,21 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       return {
         ...state,
         contributions: state.contributions.filter((c) => c.id !== action.id),
+      };
+
+    case 'ADD_LOAN':
+      return { ...state, loans: [action.item, ...state.loans] };
+
+    case 'UPDATE_LOAN':
+      return {
+        ...state,
+        loans: state.loans.map((l) => (l.id === action.id ? { ...l, ...action.patch } : l)),
+      };
+
+    case 'DELETE_LOAN':
+      return {
+        ...state,
+        loans: state.loans.filter((l) => l.id !== action.id),
       };
 
     case 'ADD_DATE':
@@ -2337,6 +2357,213 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     [pushToast, syncOp, t.common.delete]
   );
 
+  const serializeLoan = (loan: FinanceLoan) => ({
+    client_id: loan.id,
+    name: loan.name,
+    lender: loan.lender ?? null,
+    loan_type: loan.loanType,
+    scope: loan.scope,
+    is_private: Boolean(loan.isPrivate),
+    owner_slot: loan.ownerUserId,
+    funding_source: loan.fundingSource,
+    initial_amount: loan.initialAmount,
+    remaining_balance: loan.remainingBalance,
+    annual_interest_rate: loan.annualInterestRate,
+    monthly_payment: loan.monthlyPayment,
+    payment_day: Math.min(31, Math.max(1, Math.round(loan.paymentDay))),
+    statement_day:
+      loan.statementDay != null ? Math.min(31, Math.max(1, Math.round(loan.statementDay))) : null,
+    credit_limit: loan.creditLimit != null && loan.creditLimit > 0 ? loan.creditLimit : null,
+    start_date: loan.startDate,
+    total_installments:
+      loan.totalInstallments != null && loan.totalInstallments > 0
+        ? Math.round(loan.totalInstallments)
+        : null,
+    paid_installments: Math.max(0, Math.round(loan.paidInstallments)),
+    last_paid_date: loan.lastPaidDate ?? null,
+    active: Boolean(loan.active),
+    note: loan.note ?? null,
+  });
+
+  const addLoan = useCallback(
+    (input: Omit<FinanceLoan, 'id' | 'createdAt'>) => {
+      const ownerUserId = input.ownerUserId ?? stateRef.current.activeUserId;
+      const isPrivate = input.scope === 'personal' ? true : Boolean(input.isPrivate);
+      const item: FinanceLoan = {
+        ...input,
+        id: createId('loan'),
+        ownerUserId,
+        isPrivate,
+        fundingSource: input.scope === 'household' ? (input.fundingSource ?? 'joint') : 'personal',
+        createdAt: new Date().toISOString(),
+      };
+      dispatch({ type: 'ADD_LOAN', item });
+      syncOp('UPSERT_LOAN', serializeLoan(item));
+      pushToast(
+        locale === 'en' ? `Added: ${item.name}` : `Añadido: ${item.name}`,
+        { emoji: '🏦', tone: 'success' }
+      );
+    },
+    [locale, pushToast, syncOp]
+  );
+
+  const updateLoan = useCallback(
+    (id: string, patch: Partial<Omit<FinanceLoan, 'id' | 'createdAt'>>) => {
+      const target = stateRef.current.loans.find((l) => l.id === id);
+      if (!target) return;
+      const nextScope = patch.scope ?? target.scope;
+      const nextPatch: Partial<Omit<FinanceLoan, 'id' | 'createdAt'>> = {
+        ...patch,
+        isPrivate:
+          nextScope === 'personal'
+            ? true
+            : typeof patch.isPrivate === 'boolean'
+              ? patch.isPrivate
+              : target.scope === 'personal' && nextScope === 'household'
+                ? false
+                : target.isPrivate,
+      };
+      const updated: FinanceLoan = { ...target, ...nextPatch };
+      dispatch({ type: 'UPDATE_LOAN', id, patch: nextPatch });
+      syncOp('UPSERT_LOAN', serializeLoan(updated));
+    },
+    [syncOp]
+  );
+
+  const deleteLoan = useCallback(
+    (id: string) => {
+      const snapshot = stateRef.current.loans.find((l) => l.id === id);
+      dispatch({ type: 'DELETE_LOAN', id });
+      syncOp('DELETE_LOAN', { client_id: id });
+      pushToast(
+        snapshot
+          ? locale === 'en'
+            ? `Deleted: ${snapshot.name}`
+            : `Eliminado: ${snapshot.name}`
+          : t.common.delete,
+        {
+          tone: 'neutral',
+          actionLabel: snapshot ? (locale === 'en' ? 'Undo' : 'Deshacer') : undefined,
+          onAction: snapshot
+            ? () => {
+                dispatch({ type: 'ADD_LOAN', item: snapshot });
+                syncOp('UPSERT_LOAN', serializeLoan(snapshot));
+              }
+            : undefined,
+        }
+      );
+    },
+    [locale, pushToast, syncOp, t.common.delete]
+  );
+
+  const recordLoanPayment = useCallback(
+    (id: string, extraPrincipal = 0) => {
+      const target = stateRef.current.loans.find((l) => l.id === id);
+      if (!target || target.remainingBalance <= 0.01) return;
+
+      const todayISO = formatLocalISO(new Date());
+      const nowIso = new Date().toISOString();
+      const summary = computeLoanSummary(target);
+      const safeExtra = Math.max(0, Number.isFinite(extraPrincipal) ? extraPrincipal : 0);
+      const interest = summary.nextMonthInterest;
+      const regularPrincipal = summary.nextMonthPrincipal;
+      const principalApplied = Math.min(
+        target.remainingBalance,
+        Math.round((regularPrincipal + safeExtra) * 100) / 100
+      );
+      const totalCharged = Math.round((interest + principalApplied) * 100) / 100;
+      if (totalCharged <= 0) return;
+
+      const nextBalance = Math.max(
+        0,
+        Math.round((target.remainingBalance - principalApplied) * 100) / 100
+      );
+      const isHousehold = target.scope === 'household';
+      const expenseId = createId('exp');
+      const noteParts = [
+        target.lender ? `${target.lender}` : undefined,
+        `Capital: ${principalApplied.toFixed(2)}`,
+        interest > 0 ? `Intereses: ${interest.toFixed(2)}` : undefined,
+        safeExtra > 0 ? `Extra: ${safeExtra.toFixed(2)}` : undefined,
+      ].filter(Boolean);
+
+      const expense: Expense = {
+        id: expenseId,
+        title:
+          safeExtra > 0
+            ? locale === 'en'
+              ? `Payment + extra: ${target.name}`
+              : `Cuota + extra: ${target.name}`
+            : locale === 'en'
+              ? `Installment: ${target.name}`
+              : `Cuota: ${target.name}`,
+        amount: totalCharged,
+        category: 'otros',
+        subcategory: 'deudas',
+        paidBy: target.ownerUserId,
+        splitType: '50_50',
+        splitPercentA: isHousehold
+          ? stateRef.current.settings.defaultSplitPercentA
+          : target.ownerUserId === 'A'
+            ? 100
+            : 0,
+        date: todayISO,
+        createdAt: nowIso,
+        fundingSource: target.fundingSource,
+        expenseScope: isHousehold ? 'household' : 'personal',
+        isPrivate: target.isPrivate,
+        ownerUserId: target.ownerUserId,
+        countsTowardWaterfall: isHousehold && target.fundingSource === 'joint',
+        merchant: target.lender || target.name,
+        note: noteParts.join(' · '),
+      };
+
+      const loanPatch: Partial<Omit<FinanceLoan, 'id' | 'createdAt'>> = {
+        remainingBalance: nextBalance,
+        paidInstallments: target.paidInstallments + 1,
+        lastPaidDate: todayISO,
+        active: nextBalance > 0.01,
+      };
+      const updatedLoan: FinanceLoan = { ...target, ...loanPatch };
+
+      dispatch({ type: 'ADD_EXPENSE', expense });
+      dispatch({ type: 'UPDATE_LOAN', id, patch: loanPatch });
+      syncOp('UPSERT_EXPENSE', serializeExpense(expense));
+      syncOp('UPSERT_LOAN', serializeLoan(updatedLoan));
+
+      pushToast(
+        nextBalance <= 0.01
+          ? locale === 'en'
+            ? `Paid off: ${target.name}!`
+            : `¡Saldado: ${target.name}!`
+          : locale === 'en'
+            ? `Payment logged: ${target.name}`
+            : `Cuota registrada: ${target.name}`,
+        {
+          emoji: nextBalance <= 0.01 ? '🎉' : '✅',
+          tone: 'success',
+          actionLabel: locale === 'en' ? 'Undo' : 'Deshacer',
+          onAction: () => {
+            dispatch({ type: 'DELETE_EXPENSE', id: expenseId });
+            dispatch({
+              type: 'UPDATE_LOAN',
+              id,
+              patch: {
+                remainingBalance: target.remainingBalance,
+                paidInstallments: target.paidInstallments,
+                lastPaidDate: target.lastPaidDate,
+                active: target.active,
+              },
+            });
+            syncOp('DELETE_EXPENSE', { client_id: expenseId });
+            syncOp('UPSERT_LOAN', serializeLoan(target));
+          },
+        }
+      );
+    },
+    [locale, pushToast, syncOp]
+  );
+
   const serializeImportantDate = (item: ImportantDate) => {
     const rec = resolveDateRecurrence(item);
     return {
@@ -3308,6 +3535,10 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       confirmRecurringExpense,
       addContribution,
       deleteContribution,
+      addLoan,
+      updateLoan,
+      deleteLoan,
+      recordLoanPayment,
       addImportantDate,
       upsertImportantDate,
       updateImportantDate,
@@ -3406,6 +3637,10 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       confirmRecurringExpense,
       addContribution,
       deleteContribution,
+      addLoan,
+      updateLoan,
+      deleteLoan,
+      recordLoanPayment,
       addImportantDate,
       upsertImportantDate,
       updateImportantDate,

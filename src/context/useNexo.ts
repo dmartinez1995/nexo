@@ -13,6 +13,7 @@ import type {
   CyclePrivacy,
   CycleSymptomId,
   Expense,
+  FinanceLoan,
   FinancePreferences,
   FutureProject,
   HouseholdContribution,
@@ -160,6 +161,10 @@ export interface NexoContextValue {
   confirmRecurringExpense: (id: string) => void;
   addContribution: (input: Omit<HouseholdContribution, 'id' | 'createdAt'>) => void;
   deleteContribution: (id: string) => void;
+  addLoan: (input: Omit<FinanceLoan, 'id' | 'createdAt'>) => void;
+  updateLoan: (id: string, patch: Partial<Omit<FinanceLoan, 'id' | 'createdAt'>>) => void;
+  deleteLoan: (id: string) => void;
+  recordLoanPayment: (id: string, extraPrincipal?: number) => void;
   addImportantDate: (input: Omit<ImportantDate, 'id'>) => void;
   upsertImportantDate: (item: ImportantDate) => void;
   updateImportantDate: (id: string, patch: Partial<Omit<ImportantDate, 'id'>>) => void;

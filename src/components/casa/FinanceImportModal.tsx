@@ -98,6 +98,7 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
   const [discardRawImage, setDiscardRawImage] = useState(true);
   const [defaultPaidBy, setDefaultPaidBy] = useState<UserId>(state.activeUserId);
   const [defaultFundingSource, setDefaultFundingSource] = useState<ExpenseFundingSource>('joint');
+  const [importAccountKind, setImportAccountKind] = useState<'personal' | 'credit_card' | 'joint'>('joint');
   const [historicalOnly, setHistoricalOnly] = useState(false);
   const [accountLabel, setAccountLabel] = useState('');
   const [guideOpen, setGuideOpen] = useState(() => {
@@ -378,6 +379,36 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
               : d.reimbursementMode
             : 'none',
       }))
+    );
+  };
+
+  const handleSelectAccountKind = (kind: 'personal' | 'credit_card' | 'joint') => {
+    setImportAccountKind(kind);
+    const nextSource: ExpenseFundingSource = kind === 'joint' ? 'joint' : 'personal';
+    handleApplyFundingAll(nextSource);
+    if (kind === 'credit_card' && !accountLabel.trim()) {
+      setAccountLabel(isEn ? 'Credit card' : 'Tarjeta crédito');
+    }
+  };
+
+  const handleInvertDraftSigns = () => {
+    setDrafts((prev) =>
+      prev.map((d) => {
+        const nextDirection: 'expense' | 'income' = d.direction === 'expense' ? 'income' : 'expense';
+        return {
+          ...d,
+          direction: nextDirection,
+          include:
+            nextDirection === 'expense' &&
+            !d.isInternalTransfer &&
+            !d.possibleDuplicate &&
+            !d.dateInvalid,
+        };
+      })
+    );
+    pushToast(
+      isEn ? 'Signs inverted (+/-)' : 'Signos invertidos (+/-)',
+      { emoji: '⇄', tone: 'neutral' }
     );
   };
 
@@ -788,13 +819,13 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
               ? '1. Which account is this statement from?'
               : '1. ¿De qué cuenta es este extracto?'}
           </p>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button
               id="import-source-personal-btn"
               type="button"
-              onClick={() => handleApplyFundingAll('personal')}
+              onClick={() => handleSelectAccountKind('personal')}
               className={`rounded-2xl p-2.5 border text-left transition-all active:scale-[0.98] ${
-                defaultFundingSource === 'personal'
+                importAccountKind === 'personal'
                   ? 'bg-sky-soft dark:bg-sky/20 border-sky text-sky dark:text-sky-light'
                   : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft dark:text-night-muted'
               }`}
@@ -807,25 +838,50 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
               </p>
             </button>
             <button
+              id="import-source-credit-card-btn"
+              type="button"
+              onClick={() => handleSelectAccountKind('credit_card')}
+              className={`rounded-2xl p-2.5 border text-left transition-all active:scale-[0.98] ${
+                importAccountKind === 'credit_card'
+                  ? 'bg-amber-soft dark:bg-amber/20 border-amber text-[#7A4D09] dark:text-[#F2C97D]'
+                  : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+              }`}
+            >
+              <p className="text-[12px] font-bold">
+                💳 {isEn ? 'Credit card' : 'Tarjeta crédito'}
+              </p>
+              <p className="text-[10.5px] opacity-85 mt-0.5 leading-tight">
+                {isEn ? 'Private · sign-invert ready' : 'Privada · lista para invertir signos'}
+              </p>
+            </button>
+            <button
               id="import-source-joint-btn"
               type="button"
-              onClick={() => handleApplyFundingAll('joint')}
+              onClick={() => handleSelectAccountKind('joint')}
               className={`rounded-2xl p-2.5 border text-left transition-all active:scale-[0.98] ${
-                defaultFundingSource === 'joint'
+                importAccountKind === 'joint'
                   ? 'bg-sage-soft dark:bg-sage/20 border-sage text-sage dark:text-sage-light'
                   : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft dark:text-night-muted'
               }`}
             >
               <p className="text-[12px] font-bold">
-                💳 {isEn ? 'Joint account' : 'Cuenta conjunta'}
+                🤝 {isEn ? 'Joint account' : 'Cuenta conjunta'}
               </p>
               <p className="text-[10.5px] opacity-85 mt-0.5 leading-tight">
                 {isEn
-                  ? 'Shared fund (both · no need to split who paid)'
-                  : 'Fondo común (ambos · no hace falta separar quién pagó)'}
+                  ? 'Shared fund (both)'
+                  : 'Fondo común (ambos)'}
               </p>
             </button>
           </div>
+
+          {importAccountKind === 'credit_card' && (
+            <p className="text-[11px] rounded-xl bg-amber-soft/75 dark:bg-amber/15 border border-amber/30 px-2.5 py-2 text-[#7A4D09] dark:text-[#F2C97D] leading-snug">
+              {isEn
+                ? 'Tip: Monthly card-settlement debits on your checking account (e.g. "Recibo tarjeta") are automatically marked as internal transfers to avoid double counting.'
+                : 'Consejo: los cargos mensuales del recibo de tarjeta en tu cuenta corriente (ej. «Recibo tarjeta», «Liquidación tarjeta») se marcan como traspaso interno para no duplicar gastos.'}
+            </p>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center pt-0.5">
             <input
@@ -834,9 +890,13 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
               value={accountLabel}
               onChange={(e) => setAccountLabel(e.target.value)}
               placeholder={
-                isEn
-                  ? 'Account label (e.g. BBVA, Revolut)'
-                  : 'Etiqueta de cuenta (ej. BBVA, Revolut Personal)'
+                importAccountKind === 'credit_card'
+                  ? isEn
+                    ? 'Card label (e.g. Visa Oro, WiZink)'
+                    : 'Etiqueta (ej. Tarjeta crédito, WiZink)'
+                  : isEn
+                    ? 'Account label (e.g. BBVA, Revolut)'
+                    : 'Etiqueta de cuenta (ej. BBVA, Revolut Personal)'
               }
               className="h-9 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12px] text-ink dark:text-night-ink"
             />
@@ -1200,7 +1260,18 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                   </button>
                 ))}
               </div>
-              <div className="flex items-center gap-2 text-[11px] font-semibold">
+              <div className="flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                {(importAccountKind === 'credit_card' ||
+                  (summary.incomeCount > summary.expenseCount && drafts.length >= 3)) && (
+                  <button
+                    id="import-invert-signs-btn"
+                    type="button"
+                    onClick={handleInvertDraftSigns}
+                    className="px-2.5 py-1 rounded-full bg-amber-soft dark:bg-amber/20 border border-amber/40 text-[#7A4D09] dark:text-[#F2C97D] font-bold hover:opacity-90 nexo-tactile"
+                  >
+                    {isEn ? '⇄ Invert signs (+/-)' : '⇄ Invertir signos (+/-)'}
+                  </button>
+                )}
                 <button
                   type="button"
                   onClick={() => setDrafts((prev) => prev.map((d) => ({ ...d, include: d.direction === 'expense' && !d.dateInvalid })))}

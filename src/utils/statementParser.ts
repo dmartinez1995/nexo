@@ -124,10 +124,12 @@ const BBVA_FOOTER_RE =
 export interface StatementParseOptions {
   memberNames?: string[];
   historicalOnly?: boolean;
+  /** Invierte signo (+/-) para extractos de tarjetas de crédito que listan compras en positivo. */
+  invertSigns?: boolean;
 }
 
 const INTERNAL_TRANSFER_RE =
-  /(traspaso\s+programa\s+tu\s+cuenta|traspaso\s+a\s+tarjeta|traspaso\s+entre\s+cuentas|traspaso\s+interno|traspaso\s+a\s+revolut|traspaso\s+a\s+bbva|transferencia\s+a\s+revolut|transferencia\s+a\s+bbva|transferencia\s+a\s+cuenta\s+propia|transferencia\s+entre\s+cuentas|envio\s+a\s+cuenta\s+conjunta|cuenta\s+conjunta|fondo\s+comun|recarga\s+(?:de\s+)?revolut|top[\s-]?up\s+revolut|hucha\s+bbva|apartado\s+ahorro|mi\s+meta|cuenta\s+remunerada|cuenta\s+ahorro|flexible\s+cash|\bpocket\b|\bvault\b|\bboveda\b|pago\s+recibo\s+tarjeta|liquidacion\s+tarjeta|amortizacion\s+tarjeta|cambio\s+de\s+divisa|exchanged\s+to|to\s+pocket|from\s+pocket)/i;
+  /(traspaso\s+programa\s+tu\s+cuenta|traspaso\s+a\s+tarjeta|traspaso\s+entre\s+cuentas|traspaso\s+interno|traspaso\s+a\s+revolut|traspaso\s+a\s+bbva|transferencia\s+a\s+revolut|transferencia\s+a\s+bbva|transferencia\s+a\s+cuenta\s+propia|transferencia\s+entre\s+cuentas|envio\s+a\s+cuenta\s+conjunta|cuenta\s+conjunta|fondo\s+comun|recarga\s+(?:de\s+)?revolut|top[\s-]?up\s+revolut|hucha\s+bbva|apartado\s+ahorro|mi\s+meta|cuenta\s+remunerada|cuenta\s+ahorro|flexible\s+cash|\bpocket\b|\bvault\b|\bboveda\b|pago\s+recibo\s+tarjeta|recibo\s+tarjeta|cargo\s+tarjeta|cuota\s+tarjeta|pago\s+tarjeta\s+credito|cargo\s+liquidacion\s+tarjeta|liquidacion\s+tarjeta|amortizacion\s+tarjeta|cambio\s+de\s+divisa|exchanged\s+to|to\s+pocket|from\s+pocket)/i;
 
 const FORMAT_LABELS: Record<StatementFormat, string> = {
   revolut: 'Revolut',
@@ -450,7 +452,10 @@ function buildDraft(params: {
     ? normalizeCategoryInput(params.rawCategory, fullText)
     : localClass.category;
   const isCostco = localClass.isCostco || isCostcoStore(fullText);
-  const direction: 'expense' | 'income' = params.signedAmount > 0 ? 'income' : 'expense';
+  const effectiveSigned = params.options?.invertSigns
+    ? -params.signedAmount
+    : params.signedAmount;
+  const direction: 'expense' | 'income' = effectiveSigned > 0 ? 'income' : 'expense';
   const countsTowardWaterfall =
     direction === 'expense' &&
     (typeof localClass.countsTowardWaterfall === 'boolean'
@@ -482,7 +487,7 @@ function buildDraft(params: {
     rawDate: params.rawDate || undefined,
     dateInvalid,
     title: cleanTitle.slice(0, 90) || 'Movimiento importado',
-    amount: Math.abs(params.signedAmount),
+    amount: Math.abs(effectiveSigned),
     direction,
     category,
     subcategory: localClass.subcategory,

@@ -56,6 +56,7 @@ import {
 import { FilterPillBar } from '../ui/FilterPillBar';
 import { Modal } from '../ui/Modal';
 import { SegmentedControl } from '../ui/SegmentedControl';
+import { getVisibleLoans } from '../../utils/loans';
 import { JointFundPanel } from './JointFundPanel';
 import { RecurringExpensesPanel } from './RecurringExpensesPanel';
 
@@ -68,12 +69,16 @@ const FinanceReportsPanel = lazy(() =>
 const FinanceSetupWizard = lazy(() =>
   import('./FinanceSetupWizard').then((m) => ({ default: m.FinanceSetupWizard }))
 );
+const LoansPanel = lazy(() =>
+  import('./LoansPanel').then((m) => ({ default: m.LoansPanel }))
+);
 const SupermarketReceiptModal = lazy(() =>
   import('./SupermarketReceiptModal').then((m) => ({ default: m.SupermarketReceiptModal }))
 );
 
 type FinanceSubTab = 'fondo' | 'gastos' | 'bolsillo' | 'analisis';
-type GastosInnerView = 'movimientos' | 'recurrentes';
+type GastosInnerView = 'movimientos' | 'recurrentes' | 'prestamos';
+type BolsilloInnerView = 'movimientos' | 'prestamos';
 type FundingFilter = 'all' | ExpenseFundingSource;
 
 const ALL_CATEGORIES = Object.keys(EXPENSE_CATEGORY_META) as ExpenseCategory[];
@@ -117,6 +122,7 @@ export function FinancesView() {
   const currentMonth = getCurrentYearMonth();
   const [subTab, setSubTab] = useState<FinanceSubTab>('fondo');
   const [gastosView, setGastosView] = useState<GastosInnerView>('movimientos');
+  const [bolsilloView, setBolsilloView] = useState<BolsilloInnerView>('movimientos');
   const [selectedMonth, setSelectedMonth] = useState<string>(currentMonth);
   const [selectedCategory, setSelectedCategory] = useState<ExpenseCategory | 'all'>('all');
   const [fundingFilter, setFundingFilter] = useState<FundingFilter>('all');
@@ -315,6 +321,16 @@ export function FinancesView() {
     () => (state.recurringExpenses ?? []).filter((r) => r.active).length,
     [state.recurringExpenses]
   );
+
+  const { activeHouseholdLoansCount, activePersonalLoansCount } = useMemo(() => {
+    const visible = getVisibleLoans(state.loans, state.activeUserId).filter(
+      (l) => l.active && l.remainingBalance > 0.01
+    );
+    return {
+      activeHouseholdLoansCount: visible.filter((l) => l.scope === 'household').length,
+      activePersonalLoansCount: visible.filter((l) => l.scope === 'personal').length,
+    };
+  }, [state.activeUserId, state.loans]);
 
   const pctA = state.settings.defaultSplitPercentA;
 
@@ -880,84 +896,130 @@ export function FinancesView() {
         </Suspense>
       ) : effectiveSubTab === 'bolsillo' ? (
         <div className="space-y-3">
-          <section className="rounded-[26px] nexo-glass-card border border-sky/25 p-4 flex items-center justify-between gap-3">
-            <div>
-              <p className="text-[11px] font-bold uppercase tracking-wide text-sky dark:text-sky-light flex items-center gap-1.5">
-                <Lock className="w-3.5 h-3.5" />
-                {isEn ? 'Private wallet — only visible to you' : 'Mi bolsillo — solo visible para ti'}
-              </p>
-              <p className="text-[24px] font-extrabold text-ink dark:text-night-ink tabular-nums mt-0.5">
-                {fmt(personalPocketTotal)}
-              </p>
-              <p className="text-[11px] text-ink-soft dark:text-night-muted">
-                {isEn
-                  ? 'Protected by Supabase RLS. Never included in partner settlement.'
-                  : 'Protegido por RLS en Supabase. No entra en la liquidación de pareja.'}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => openAddModal('personal', 'personal')}
-              className="h-9 px-3.5 rounded-full bg-ink dark:bg-night-ink text-cream dark:text-night text-[12px] font-bold shrink-0 nexo-tactile"
-            >
-              + {isEn ? 'Add' : 'Añadir'}
-            </button>
-          </section>
+          <div className="flex items-center gap-2">
+            {(
+              [
+                { id: 'movimientos' as const, label: isEn ? 'Expenses' : 'Movimientos' },
+                {
+                  id: 'prestamos' as const,
+                  label:
+                    activePersonalLoansCount > 0
+                      ? isEn
+                        ? `🏦 My loans (${activePersonalLoansCount})`
+                        : `🏦 Mis préstamos (${activePersonalLoansCount})`
+                      : isEn
+                        ? '🏦 My loans'
+                        : '🏦 Mis préstamos',
+                },
+              ]
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setBolsilloView(opt.id)}
+                className={`h-8 px-3.5 rounded-full text-[12px] font-bold border nexo-tactile ${
+                  bolsilloView === opt.id
+                    ? 'bg-ink dark:bg-night-ink text-cream dark:text-night border-transparent'
+                    : 'nexo-glass-chip text-ink-soft dark:text-night-muted'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
 
-          <section className="rounded-[28px] nexo-glass-card border divide-y divide-line/60 dark:divide-night-line overflow-hidden">
-            {personalPocketExpenses.length === 0 ? (
-              <div className="p-6 text-center space-y-1">
-                <p className="text-[24px]">🔒</p>
-                <p className="text-[13px] font-bold text-ink dark:text-night-ink">
-                  {isEn ? 'No private expenses this period' : 'Sin gastos privados en este periodo'}
-                </p>
-              </div>
-            ) : (
-              personalPocketExpenses.map((exp) => {
-                const subMeta = exp.subcategory ? SUBCATEGORY_META[exp.subcategory] : null;
-                return (
-                  <div key={exp.id} className="px-4 py-3 flex items-center justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-[13.5px] font-bold text-ink dark:text-night-ink truncate">
-                        {subMeta ? `${subMeta.emoji} ` : ''}{exp.title}
-                      </p>
-                      <p className="text-[11px] text-ink-soft dark:text-night-muted">
-                        {formatShortDate(exp.date)}
-                        {subMeta ? ` · ${subMeta.label}` : ''}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-1.5 shrink-0">
-                      <span className="text-[14px] font-extrabold text-ink dark:text-night-ink tabular-nums">
-                        {fmt(exp.amount)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(exp)}
-                        aria-label={t.common.edit}
-                        className="p-1.5 rounded-full text-ink-soft hover:text-ink"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteExpense(exp)}
-                        aria-label={t.common.delete}
-                        className="p-1.5 rounded-full text-ink-soft hover:text-rose"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
+          {bolsilloView === 'prestamos' ? (
+            <Suspense
+              fallback={
+                <div className="rounded-3xl nexo-glass-card p-6 text-center text-[12px] text-ink-soft dark:text-night-muted">
+                  {isEn ? 'Loading loans…' : 'Cargando préstamos…'}
+                </div>
+              }
+            >
+              <LoansPanel fmt={fmt} lockScope="personal" />
+            </Suspense>
+          ) : (
+            <>
+              <section className="rounded-[26px] nexo-glass-card border border-sky/25 p-4 flex items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wide text-sky dark:text-sky-light flex items-center gap-1.5">
+                    <Lock className="w-3.5 h-3.5" />
+                    {isEn ? 'Private wallet — only visible to you' : 'Mi bolsillo — solo visible para ti'}
+                  </p>
+                  <p className="text-[24px] font-extrabold text-ink dark:text-night-ink tabular-nums mt-0.5">
+                    {fmt(personalPocketTotal)}
+                  </p>
+                  <p className="text-[11px] text-ink-soft dark:text-night-muted">
+                    {isEn
+                      ? 'Protected by Supabase RLS. Never included in partner settlement.'
+                      : 'Protegido por RLS en Supabase. No entra en la liquidación de pareja.'}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => openAddModal('personal', 'personal')}
+                  className="h-9 px-3.5 rounded-full bg-ink dark:bg-night-ink text-cream dark:text-night text-[12px] font-bold shrink-0 nexo-tactile"
+                >
+                  + {isEn ? 'Add' : 'Añadir'}
+                </button>
+              </section>
+
+              <section className="rounded-[28px] nexo-glass-card border divide-y divide-line/60 dark:divide-night-line overflow-hidden">
+                {personalPocketExpenses.length === 0 ? (
+                  <div className="p-6 text-center space-y-1">
+                    <p className="text-[24px]">🔒</p>
+                    <p className="text-[13px] font-bold text-ink dark:text-night-ink">
+                      {isEn ? 'No private expenses this period' : 'Sin gastos privados en este periodo'}
+                    </p>
                   </div>
-                );
-              })
-            )}
-          </section>
+                ) : (
+                  personalPocketExpenses.map((exp) => {
+                    const subMeta = exp.subcategory ? SUBCATEGORY_META[exp.subcategory] : null;
+                    return (
+                      <div key={exp.id} className="px-4 py-3 flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="text-[13.5px] font-bold text-ink dark:text-night-ink truncate">
+                            {subMeta ? `${subMeta.emoji} ` : ''}{exp.title}
+                          </p>
+                          <p className="text-[11px] text-ink-soft dark:text-night-muted">
+                            {formatShortDate(exp.date)}
+                            {subMeta ? ` · ${subMeta.label}` : ''}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <span className="text-[14px] font-extrabold text-ink dark:text-night-ink tabular-nums">
+                            {fmt(exp.amount)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => openEditModal(exp)}
+                            aria-label={t.common.edit}
+                            className="p-1.5 rounded-full text-ink-soft hover:text-ink"
+                          >
+                            <Pencil className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteExpense(exp)}
+                            aria-label={t.common.delete}
+                            className="p-1.5 rounded-full text-ink-soft hover:text-rose"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </section>
+            </>
+          )}
         </div>
       ) : (
         <div className="space-y-3">
-          {/* Sub-selector compacto: Movimientos vs Recurrentes + Ticket → Mercado */}
+          {/* Sub-selector compacto: Movimientos vs Recurrentes vs Préstamos + Ticket → Mercado */}
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 flex-wrap">
               {(
                 [
                   { id: 'movimientos' as const, label: isEn ? 'Ledger' : 'Movimientos' },
@@ -966,6 +1028,17 @@ export function FinancesView() {
                     label: isEn
                       ? `Recurring (${activeRecurringCount})`
                       : `Recurrentes (${activeRecurringCount})`,
+                  },
+                  {
+                    id: 'prestamos' as const,
+                    label:
+                      activeHouseholdLoansCount + activePersonalLoansCount > 0
+                        ? isEn
+                          ? `🏦 Loans (${activeHouseholdLoansCount + activePersonalLoansCount})`
+                          : `🏦 Préstamos (${activeHouseholdLoansCount + activePersonalLoansCount})`
+                        : isEn
+                          ? '🏦 Loans'
+                          : '🏦 Préstamos',
                   },
                 ]
               ).map((opt) => (
@@ -999,6 +1072,16 @@ export function FinancesView() {
 
           {gastosView === 'recurrentes' ? (
             <RecurringExpensesPanel fmt={fmt} />
+          ) : gastosView === 'prestamos' ? (
+            <Suspense
+              fallback={
+                <div className="rounded-3xl nexo-glass-card p-6 text-center text-[12px] text-ink-soft dark:text-night-muted">
+                  {isEn ? 'Loading loans…' : 'Cargando préstamos…'}
+                </div>
+              }
+            >
+              <LoansPanel fmt={fmt} defaultScope="household" />
+            </Suspense>
           ) : (
             <>
               {/* Filtro de origen: Todos | Fondo común | Personales */}

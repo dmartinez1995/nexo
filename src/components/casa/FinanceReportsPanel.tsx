@@ -19,6 +19,7 @@ import {
   type ReportScopeFilter,
 } from '../../utils/finance';
 import { getShortName } from '../../utils/names';
+import { computeLoanSummary, getVisibleLoans } from '../../utils/loans';
 import { exportSanitizedExpensesCsv } from '../../utils/statementParser';
 import { FinanceAnalyticsPanel } from './FinanceAnalyticsPanel';
 
@@ -83,6 +84,28 @@ export function FinanceReportsPanel({
       }),
     [activeRange, fin.prorateCostco, scope, state.activeUserId, state.expenses]
   );
+
+  const loansSummary = useMemo(() => {
+    const visible = getVisibleLoans(state.loans, state.activeUserId).filter(
+      (l) => l.active && l.remainingBalance > 0.01
+    );
+    const matching = scope === 'all' ? visible : visible.filter((l) => l.scope === scope);
+    if (matching.length === 0) return null;
+    let totalDebt = 0;
+    let totalMonthly = 0;
+    let totalInterest = 0;
+    for (const loan of matching) {
+      totalDebt += loan.remainingBalance;
+      totalMonthly += loan.monthlyPayment;
+      totalInterest += computeLoanSummary(loan).totalRemainingInterest;
+    }
+    return {
+      count: matching.length,
+      totalDebt: Math.round(totalDebt * 100) / 100,
+      totalMonthly: Math.round(totalMonthly * 100) / 100,
+      totalInterest: Math.round(totalInterest * 100) / 100,
+    };
+  }, [scope, state.activeUserId, state.loans]);
 
   const isUp = report.deltaAmount > 0;
   const sumSplit = Math.max(0.01, report.fixedTotal + report.variableTotal + report.extraTotal);
@@ -257,6 +280,46 @@ export function FinanceReportsPanel({
               <span>🟡 {isEn ? 'Fixed' : 'Fijos'}: {fmt(report.fixedTotal)} ({fixedPct}%)</span>
               <span>🟢 {isEn ? 'Variable' : 'Variables'}: {fmt(report.variableTotal)} ({varPct}%)</span>
               <span>🔴 {isEn ? 'Extras' : 'Extras'}: {fmt(report.extraTotal)} ({extraPct}%)</span>
+            </div>
+          </div>
+        )}
+
+        {loansSummary && (
+          <div
+            id="report-active-loans-summary"
+            className="rounded-2xl bg-cream/75 dark:bg-night-elevated/75 border border-line/70 dark:border-night-line p-3 space-y-2"
+          >
+            <p className="text-[11px] font-extrabold text-ink dark:text-night-ink">
+              🏦{' '}
+              {isEn
+                ? `Active loans & credit cards (${loansSummary.count})`
+                : `Préstamos y créditos activos (${loansSummary.count})`}
+            </p>
+            <div className="grid grid-cols-3 gap-2 text-[11.5px] tabular-nums">
+              <div>
+                <p className="text-[10px] font-semibold text-ink-soft dark:text-night-muted">
+                  {isEn ? 'Balance left' : 'Saldo vivo'}
+                </p>
+                <p className="font-extrabold text-ink dark:text-night-ink">
+                  {fmt(loansSummary.totalDebt)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold text-ink-soft dark:text-night-muted">
+                  {isEn ? 'Monthly total' : 'Cuota mensual'}
+                </p>
+                <p className="font-extrabold text-terracotta dark:text-terracotta-light">
+                  {fmt(loansSummary.totalMonthly)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[10px] font-semibold text-ink-soft dark:text-night-muted">
+                  {isEn ? 'Est. interest' : 'Intereses est.'}
+                </p>
+                <p className="font-extrabold text-amber dark:text-amber-light">
+                  {fmt(loansSummary.totalInterest)}
+                </p>
+              </div>
             </div>
           </div>
         )}

@@ -166,7 +166,45 @@ export type ExpenseSubcategory =
   | 'ocio'
   | 'compras'
   | 'familia_mascotas'
+  | 'deudas'
   | 'otros';
+
+export type LoanType =
+  | 'personal_loan'
+  | 'credit_card'
+  | 'auto_loan'
+  | 'mortgage'
+  | 'installment'
+  | 'family_loan';
+
+export interface FinanceLoan {
+  id: string;
+  name: string;
+  lender?: string;
+  loanType: LoanType;
+  scope: ExpenseScope;
+  isPrivate: boolean;
+  ownerUserId: UserId;
+  fundingSource: ExpenseFundingSource;
+  initialAmount: number;
+  remainingBalance: number;
+  /** TIN anual en % (ej. 7.5 para 7,5% TIN). */
+  annualInterestRate: number;
+  monthlyPayment: number;
+  /** Día habitual de cobro del mes (1..31). */
+  paymentDay: number;
+  /** Día de cierre/extracto para tarjetas de crédito (1..31). */
+  statementDay?: number;
+  /** Límite de crédito para calcular porcentaje de utilización (tarjetas). */
+  creditLimit?: number;
+  startDate: string; // YYYY-MM-DD
+  totalInstallments?: number;
+  paidInstallments: number;
+  lastPaidDate?: string; // YYYY-MM-DD
+  active: boolean;
+  note?: string;
+  createdAt: string;
+}
 
 export interface MerchantRule {
   pattern: string;
@@ -527,6 +565,7 @@ export interface NexoState {
   expenses: Expense[];
   recurringExpenses: RecurringExpense[];
   contributions: HouseholdContribution[];
+  loans: FinanceLoan[];
   importantDates: ImportantDate[];
   bucketList: BucketItem[];
   futureProjects: FutureProject[];

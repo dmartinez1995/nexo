@@ -22,6 +22,7 @@ export const SUBCATEGORY_META: Record<ExpenseSubcategory, { label: string; emoji
   ocio: { label: 'Ocio / Suscripciones', emoji: '🎬' },
   compras: { label: 'Compras personales', emoji: '🛍️' },
   familia_mascotas: { label: 'Mascotas / Familia', emoji: '🐾' },
+  deudas: { label: 'Préstamos y créditos', emoji: '🏦' },
   otros: { label: 'Otros', emoji: '📦' },
 };
 

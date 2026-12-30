@@ -70,6 +70,9 @@ export const SPAIN_MERCHANT_CATALOG: CatalogEntry[] = [
   // Mascotas / Familia
   { pattern: /kiwoko|tiendanimal|veterinar|zooplus|mascota|guarderia|colegio|pediatr/, label: 'Mascotas / Familia', category: 'otros', subcategory: 'familia_mascotas', likelyHousehold: true },
 
+  // Préstamos, créditos y financiación
+  { pattern: /prestamo|credito\s+personal|cuota\s+prestamo|amortizacion\s+prestamo|cetelem|cofidis|wizink|carrefour\s*pass|financiera\s+el\s+corte|klarna|sequra|aplazame|\boney\b|santander\s+consumer|bbva\s+consumer|financiacion|\brenting\b|\bleasing\b|intereses?\s+prestamo|cuota\s+financiada/, label: 'Préstamo / Crédito', category: 'otros', subcategory: 'deudas', likelyHousehold: false, countsTowardWaterfall: true },
+
   // Compras generales
   { pattern: /amazon|zara|pull\s*&\s*bear|bershka|stradivarius|massimo\s*dutti|hm\b|h&m|uniqlo|mango|primark|el\s+corte\s+ingles|decathlon|mediamarkt|pccomponentes|fnac|apple\s+store|sephora|ikea|temu|shein|aliexpress/, label: 'Compras', category: 'otros', subcategory: 'compras', likelyHousehold: false },
 ];
@@ -137,6 +140,17 @@ export function classifyMerchantLocal(
   }
 
   // 3. Heurística básica por palabras clave
+  if (/(prestamo|credito|cuota\s+financi|amortizacion|cetelem|cofidis|wizink|klarna|sequra|aplazame)/.test(n)) {
+    return {
+      category: 'otros',
+      subcategory: 'deudas',
+      scope: 'personal',
+      isCostco: false,
+      countsTowardWaterfall: true,
+      source: 'heuristic',
+      confidence: 'medium',
+    };
+  }
   if (/(mercado|super|compra|pan|fruta|carne|comida\s+casa)/.test(n)) {
     return {
       category: 'supermercado',
