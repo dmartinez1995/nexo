@@ -322,12 +322,23 @@ export type CycleSymptomId =
 
 export type CycleFlowLevel = 'spotting' | 'light' | 'medium' | 'heavy';
 
+export type IntimateTone = 'soft' | 'sensual' | 'bold';
+export type IntimateDesireLevel = 'rest' | 'cuddles' | 'open' | 'high';
+
+export interface IntimateConfig {
+  enabled: boolean;
+  tone: IntimateTone;
+  discreetMode: boolean;
+  shareSignal: boolean;
+}
+
 export interface CycleDailyLog {
   date: string; // YYYY-MM-DD
   symptoms: CycleSymptomId[];
   note: string;
   isPeriodDay?: boolean;
   flowLevel?: CycleFlowLevel;
+  desireLevel?: IntimateDesireLevel;
 }
 
 export interface CyclePeriodRecord {
@@ -349,6 +360,7 @@ export interface CycleConfig {
   cycleLength: number; // e.g., 28
   periodLength: number; // e.g., 5
   privacy: CyclePrivacy;
+  intimate?: IntimateConfig;
   dailyLogs: Record<string, CycleDailyLog>;
   periodHistory: CyclePeriodRecord[];
 }

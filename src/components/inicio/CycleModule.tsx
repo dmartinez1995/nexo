@@ -8,6 +8,7 @@ import {
   Droplets,
   Eye,
   EyeOff,
+  Heart,
   Lock,
   Settings2,
   ShoppingBag,
@@ -33,6 +34,13 @@ import {
   predictNextCycles,
 } from '../../utils/cycle';
 import { formatLocalISO } from '../../utils/dates';
+import {
+  DEFAULT_INTIMATE_CONFIG,
+  DESIRE_LEVEL_META,
+  DESIRE_LEVEL_ORDER,
+  getIntimateDailyGuidance,
+  INTIMATE_TONE_META,
+} from '../../utils/intimate';
 import { Modal } from '../ui/Modal';
 
 const WEEKDAYS_ES = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
@@ -51,6 +59,8 @@ export function CycleModule() {
     toggleCyclePeriodDay,
     setCycleFlowLevel,
     updateCyclePrivacy,
+    updateIntimateConfig,
+    setCycleDesireLevel,
     startPeriodToday,
     addShoppingItem,
     pushToast,
@@ -67,6 +77,7 @@ export function CycleModule() {
   const isOwner = state.activeUserId === cycle.ownerId;
   const cycleOwner = state.users[cycle.ownerId];
   const partnerName = getShortName(state.users[cycle.ownerId === 'A' ? 'B' : 'A'].name);
+  const intimate = cycle.intimate ?? DEFAULT_INTIMATE_CONFIG;
 
   const [todayDate] = useState(() => new Date());
   const [todayISO] = useState(() => formatLocalISO(new Date()));
@@ -79,6 +90,7 @@ export function CycleModule() {
   const [calendarOpen, setCalendarOpen] = useState(true);
   const [patternsOpen, setPatternsOpen] = useState(false);
   const [privacyOpen, setPrivacyOpen] = useState(false);
+  const [intimateOpen, setIntimateOpen] = useState(() => !intimate.discreetMode);
   const [symptomsExpanded, setSymptomsExpanded] = useState(false);
   const [guideOpen, setGuideOpen] = useState(false);
   const [phasesGuideOpen, setPhasesGuideOpen] = useState(false);
@@ -97,6 +109,32 @@ export function CycleModule() {
   const insights = useMemo(() => computeCycleInsights(cycle, locale), [cycle, locale]);
   const wellnessSummary = useMemo(() => computeWellnessSymptomCounts(cycle, 90), [cycle]);
   const phaseGuide = CYCLE_PHASE_GUIDE[status.phase.id][locale];
+  const todayDesire = cycle.dailyLogs?.[todayISO]?.desireLevel;
+  const visibleDesire = isOwner || intimate.shareSignal ? todayDesire : undefined;
+  const intimateGuidance = useMemo(
+    () =>
+      getIntimateDailyGuidance({
+        stage,
+        phaseId: status.phase.id,
+        tone: intimate.tone,
+        desireLevel: visibleDesire,
+        todaySymptoms: cycle.privacy.shareSymptoms || isOwner
+          ? cycle.dailyLogs?.[todayISO]?.symptoms ?? []
+          : [],
+        locale,
+      }),
+    [
+      cycle.dailyLogs,
+      cycle.privacy.shareSymptoms,
+      intimate.tone,
+      isOwner,
+      locale,
+      stage,
+      status.phase.id,
+      todayISO,
+      visibleDesire,
+    ]
+  );
 
   const phaseCopy = t.cyclePhases[status.phase.id];
   const isEn = locale === 'en';
@@ -501,6 +539,174 @@ export function CycleModule() {
               className="w-5 h-5 accent-rose"
             />
           </label>
+
+          {intimate.enabled && (
+            <label className="flex items-center justify-between gap-3 cursor-pointer">
+              <span className="text-[12.5px] font-semibold text-ink dark:text-[#E7E0D8] flex items-center gap-1.5">
+                {intimate.shareSignal ? (
+                  <Eye className="w-4 h-4 text-sage" />
+                ) : (
+                  <EyeOff className="w-4 h-4 text-ink-soft" />
+                )}
+                {isEn ? 'Share intimate daily signal' : 'Compartir disposición íntima del día'}
+              </span>
+              <input
+                id="privacy-share-intimate-signal"
+                type="checkbox"
+                checked={intimate.shareSignal}
+                onChange={(e) => updateIntimateConfig({ shareSignal: e.target.checked })}
+                className="w-5 h-5 accent-rose"
+              />
+            </label>
+          )}
+        </div>
+      )}
+
+      {/* ESPACIO «ÍNTIMO HOY» (100% opt-in, respeta modo discreto) */}
+      {intimate.enabled && (
+        <div
+          id="cycle-intimate-card"
+          className="rounded-2xl bg-rose-soft/35 dark:bg-rose/10 border border-rose/20 dark:border-rose/25 overflow-hidden"
+        >
+          <button
+            id="cycle-intimate-toggle-btn"
+            type="button"
+            onClick={() => setIntimateOpen((v) => !v)}
+            aria-expanded={intimateOpen}
+            className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left active:bg-rose-soft/50 transition-colors"
+          >
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-7 h-7 rounded-xl bg-rose-soft dark:bg-rose/25 flex items-center justify-center shrink-0">
+                {intimate.discreetMode && !intimateOpen ? (
+                  <Lock className="w-3.5 h-3.5 text-rose dark:text-rose-light" />
+                ) : (
+                  <Heart className="w-3.5 h-3.5 text-rose dark:text-rose-light" />
+                )}
+              </span>
+              <div className="min-w-0">
+                <p className="text-[12.5px] font-bold text-ink dark:text-night-ink truncate">
+                  {intimate.discreetMode && !intimateOpen
+                    ? isEn
+                      ? 'Intimate space · Tap to open'
+                      : 'Espacio íntimo · Tocar para abrir'
+                    : isEn
+                    ? 'Intimate today'
+                    : 'Íntimo hoy'}
+                </p>
+                {!(intimate.discreetMode && !intimateOpen) && (
+                  <p className="text-[10.5px] text-ink-soft dark:text-night-muted truncate">
+                    {INTIMATE_TONE_META[intimate.tone].emoji} {INTIMATE_TONE_META[intimate.tone].label[locale]} · {intimateGuidance.headline}
+                  </p>
+                )}
+              </div>
+            </div>
+            {intimateOpen ? (
+              <ChevronUp className="w-4 h-4 text-ink-soft shrink-0" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-ink-soft shrink-0" />
+            )}
+          </button>
+
+          {intimateOpen && (
+            <div className="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-rose/15 dark:border-rose/20">
+              {/* Termómetro rápido para ella (owner) o señal compartida para él */}
+              {isOwner ? (
+                <div className="space-y-1.5">
+                  <p className="text-[11px] font-bold text-ink-soft dark:text-night-muted">
+                    {isEn ? 'How am I feeling today? (optional)' : '¿Cómo estoy hoy? (opcional)'}
+                  </p>
+                  <div className="grid grid-cols-2 gap-1.5">
+                    {DESIRE_LEVEL_ORDER.map((lvl) => {
+                      const meta = DESIRE_LEVEL_META[lvl];
+                      const active = todayDesire === lvl;
+                      return (
+                        <button
+                          key={lvl}
+                          type="button"
+                          onClick={() => setCycleDesireLevel(todayISO, active ? undefined : lvl)}
+                          className={`px-2.5 py-2 rounded-xl border text-[11.5px] font-bold text-left transition-all active:scale-95 ${
+                            active
+                              ? meta.badgeClass
+                              : 'bg-white/80 dark:bg-night-surface border-line/70 dark:border-night-line text-ink-soft dark:text-night-muted'
+                          }`}
+                        >
+                          {meta.emoji} {meta.label[locale]}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                intimate.shareSignal && todayDesire && (
+                  <div
+                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-bold ${DESIRE_LEVEL_META[todayDesire].badgeClass}`}
+                  >
+                    <span>{DESIRE_LEVEL_META[todayDesire].emoji}</span>
+                    <span>
+                      {getShortName(cycleOwner.name)}: {DESIRE_LEVEL_META[todayDesire].partnerLabel[locale]}
+                    </span>
+                  </div>
+                )
+              )}
+
+              <p className="text-[11.5px] text-ink-soft dark:text-night-muted leading-snug">
+                {intimateGuidance.hormoneContext}
+              </p>
+
+              <div className="rounded-xl bg-white/85 dark:bg-night-surface border border-line/60 dark:border-night-line p-2.5 space-y-1">
+                <p className="text-[11px] font-bold uppercase tracking-wide text-rose dark:text-rose-light">
+                  {isOwner
+                    ? isEn
+                      ? 'For you today'
+                      : 'Para ti hoy'
+                    : isEn
+                    ? 'How to show up today'
+                    : 'Cómo acompañarla hoy'}
+                </p>
+                <p className="text-[12px] text-ink dark:text-night-ink leading-snug">
+                  {isOwner ? intimateGuidance.herTip : intimateGuidance.partnerTip}
+                </p>
+              </div>
+
+              <div className="space-y-1">
+                <p className="text-[10.5px] font-bold uppercase tracking-wide text-ink-soft dark:text-night-muted">
+                  {isEn ? 'Ideas for today' : 'Ideas para hoy'}
+                </p>
+                <ul className="space-y-1">
+                  {intimateGuidance.ideas.map((idea) => (
+                    <li
+                      key={idea}
+                      className="text-[12px] text-ink dark:text-night-ink flex items-start gap-1.5 leading-snug"
+                    >
+                      <span className="text-rose shrink-0">•</span>
+                      <span>{idea}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              {!isOwner && (
+                <p className="text-[11px] text-ink-soft dark:text-night-muted leading-snug">
+                  <strong className="text-ink dark:text-night-ink">
+                    {isEn ? 'Avoid: ' : 'Evitar: '}
+                  </strong>
+                  {intimateGuidance.avoidTip}
+                </p>
+              )}
+
+              {intimateGuidance.symptomNote && (
+                <p className="text-[11px] rounded-xl bg-amber-soft/75 dark:bg-amber/15 border border-amber/25 px-2.5 py-1.5 text-[#7A4D09] dark:text-[#F2C97D] leading-snug">
+                  {intimateGuidance.symptomNote}
+                </p>
+              )}
+
+              {intimateGuidance.fertileNotice && (
+                <p className="text-[10.5px] text-ink-soft dark:text-night-muted italic leading-snug">
+                  ℹ️ {intimateGuidance.fertileNotice}
+                </p>
+              )}
+            </div>
+          )}
         </div>
       )}
 

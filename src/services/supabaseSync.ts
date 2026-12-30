@@ -20,6 +20,8 @@ import type {
   HouseholdContribution,
   HouseholdMember,
   ImportantDate,
+  IntimateDesireLevel,
+  IntimateTone,
   Locale,
   MatchCategory,
   MatchIdea,
@@ -230,6 +232,16 @@ export interface CycleConfigRow {
   period_length: number;
   share_symptoms: boolean;
   share_notes: boolean;
+  intimate_enabled?: boolean | null;
+  intimate_tone?: IntimateTone | null;
+  intimate_discreet?: boolean | null;
+  share_intimate_signal?: boolean | null;
+}
+
+export interface CycleIntimateRow {
+  household_id: string;
+  log_date: string;
+  desire_level: IntimateDesireLevel | null;
 }
 
 export interface CyclePeriodRow {
@@ -355,6 +367,7 @@ export interface CloudBundle {
   cyclePeriodDays: CyclePeriodDayRow[];
   cycleDaySymptoms: CycleDaySymptomsRow[];
   cycleDayNotes: CycleDayNotesRow[];
+  cycleIntimateLogs?: CycleIntimateRow[];
   importantDates: ImportantDateRow[];
   bucketItems: BucketItemRow[];
   futureProjects: FutureProjectRow[];
@@ -636,6 +649,16 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
   for (const nt of bundle.cycleDayNotes) {
     ensureLog(nt.log_date).note = nt.note ?? '';
   }
+  for (const il of bundle.cycleIntimateLogs ?? []) {
+    if (
+      il.desire_level === 'rest' ||
+      il.desire_level === 'cuddles' ||
+      il.desire_level === 'open' ||
+      il.desire_level === 'high'
+    ) {
+      ensureLog(il.log_date).desireLevel = il.desire_level;
+    }
+  }
 
   const periodHistory: CyclePeriodRecord[] = bundle.cyclePeriods
     .map((p) => ({
@@ -842,6 +865,17 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
           shareSymptoms: cc?.share_symptoms ?? true,
           shareNotes: cc?.share_notes ?? true,
         },
+        intimate: {
+          enabled: Boolean(cc?.intimate_enabled),
+          tone:
+            cc?.intimate_tone === 'soft' ||
+            cc?.intimate_tone === 'sensual' ||
+            cc?.intimate_tone === 'bold'
+              ? cc.intimate_tone
+              : 'sensual',
+          discreetMode: cc?.intimate_discreet ?? true,
+          shareSignal: cc?.share_intimate_signal ?? true,
+        },
         dailyLogs,
         periodHistory,
       },
@@ -962,6 +996,7 @@ export async function fetchCloudState(
     cpdRes,
     cdsRes,
     cdnRes,
+    cilRes,
     dateRes,
     bktRes,
     projRes,
@@ -983,6 +1018,7 @@ export async function fetchCloudState(
     supabase.from('cycle_period_days').select('*').eq('household_id', householdId),
     supabase.from('cycle_day_symptoms').select('*').eq('household_id', householdId),
     supabase.from('cycle_day_notes').select('*').eq('household_id', householdId),
+    supabase.from('cycle_intimate_logs').select('*').eq('household_id', householdId),
     supabase.from('important_dates').select('*').eq('household_id', householdId).order('event_date', { ascending: true }),
     supabase.from('bucket_items').select('*').eq('household_id', householdId).order('sort_order', { ascending: true }),
     supabase.from('future_projects').select('*').eq('household_id', householdId).order('updated_at', { ascending: false }),
@@ -1009,6 +1045,7 @@ export async function fetchCloudState(
     cyclePeriodDays: (cpdRes.data ?? []) as CyclePeriodDayRow[],
     cycleDaySymptoms: (cdsRes.data ?? []) as CycleDaySymptomsRow[],
     cycleDayNotes: (cdnRes.data ?? []) as CycleDayNotesRow[],
+    cycleIntimateLogs: (cilRes.data ?? []) as CycleIntimateRow[],
     importantDates: (dateRes.data ?? []) as ImportantDateRow[],
     bucketItems: (bktRes.data ?? []) as BucketItemRow[],
     futureProjects: (projRes.data ?? []) as FutureProjectRow[],
@@ -1267,6 +1304,22 @@ export async function executeSyncOp(
       err = error;
       break;
     }
+    case 'UPSERT_CYCLE_INTIMATE': {
+      if (payload.desire_level === null || payload.desire_level === undefined) {
+        const { error } = await supabase
+          .from('cycle_intimate_logs')
+          .delete()
+          .eq('household_id', householdId)
+          .eq('log_date', String(payload.log_date));
+        err = error;
+      } else {
+        const { error } = await supabase
+          .from('cycle_intimate_logs')
+          .upsert({ ...payload, household_id: householdId }, { onConflict: 'household_id,log_date' });
+        err = error;
+      }
+      break;
+    }
   }
 
   if (err) {
@@ -1334,6 +1387,7 @@ const REALTIME_TABLES = [
   'cycle_period_days',
   'cycle_day_symptoms',
   'cycle_day_notes',
+  'cycle_intimate_logs',
   'important_dates',
   'bucket_items',
   'future_projects',
@@ -1723,6 +1777,9 @@ export async function migrateLocalStateToCloud(
         last_period_start: cyc.lastPeriodStart,
         cycle_length: cyc.cycleLength,
         period_length: cyc.periodLength,
+        intimate_enabled: Boolean(cyc.intimate?.enabled),
+        intimate_tone: cyc.intimate?.tone ?? 'sensual',
+        intimate_discreet: cyc.intimate?.discreetMode ?? true,
       })
       .eq('household_id', householdId);
     if (!ccErr) {
@@ -1733,6 +1790,7 @@ export async function migrateLocalStateToCloud(
           .update({
             share_symptoms: cyc.privacy.shareSymptoms,
             share_notes: cyc.privacy.shareNotes,
+            share_intimate_signal: cyc.intimate?.shareSignal ?? true,
           })
           .eq('household_id', householdId);
       }
@@ -1786,6 +1844,20 @@ export async function migrateLocalStateToCloud(
         .from('cycle_day_notes')
         .upsert(noteRows, { onConflict: 'household_id,log_date' });
       if (!error) count += noteRows.length;
+    }
+
+    const intimateRows = logEntries
+      .filter((l) => Boolean(l.desireLevel))
+      .map((l) => ({
+        household_id: householdId,
+        log_date: l.date,
+        desire_level: l.desireLevel ?? null,
+      }));
+    if (intimateRows.length > 0) {
+      const { error } = await supabase
+        .from('cycle_intimate_logs')
+        .upsert(intimateRows, { onConflict: 'household_id,log_date' });
+      if (!error) count += intimateRows.length;
     }
 
     return { ok: true, importedCount: count };

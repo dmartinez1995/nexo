@@ -326,6 +326,25 @@ export function normalizeState(raw: unknown): NexoState {
                   : fallback.settings.cycle.privacy.shareNotes,
             }
           : fallback.settings.cycle.privacy,
+        intimate: isRecord(rawCycle.intimate)
+          ? {
+              enabled: Boolean(rawCycle.intimate.enabled),
+              tone:
+                rawCycle.intimate.tone === 'soft' ||
+                rawCycle.intimate.tone === 'sensual' ||
+                rawCycle.intimate.tone === 'bold'
+                  ? rawCycle.intimate.tone
+                  : 'sensual',
+              discreetMode:
+                typeof rawCycle.intimate.discreetMode === 'boolean'
+                  ? rawCycle.intimate.discreetMode
+                  : true,
+              shareSignal:
+                typeof rawCycle.intimate.shareSignal === 'boolean'
+                  ? rawCycle.intimate.shareSignal
+                  : true,
+            }
+          : { enabled: false, tone: 'sensual', discreetMode: true, shareSignal: true },
         dailyLogs: isRecord(rawCycle.dailyLogs)
           ? (rawCycle.dailyLogs as NexoState['settings']['cycle']['dailyLogs'])
           : fallback.settings.cycle.dailyLogs,

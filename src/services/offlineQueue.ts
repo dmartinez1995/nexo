@@ -30,7 +30,8 @@ export type SyncOpName =
   | 'UPSERT_CYCLE_PERIOD'
   | 'UPSERT_CYCLE_PERIOD_DAY'
   | 'UPSERT_CYCLE_SYMPTOMS'
-  | 'UPSERT_CYCLE_NOTE';
+  | 'UPSERT_CYCLE_NOTE'
+  | 'UPSERT_CYCLE_INTIMATE';
 
 export interface QueuedSyncOp {
   id: string;

@@ -121,8 +121,13 @@ const DATE_TOKEN_RE =
 const BBVA_FOOTER_RE =
   /BANCO BILBAO VIZCAYA|ARGENTARIA|REGISTRO MERCANTIL|NIF\s+[A-Z]-?\d|Página\s+\d+\s+de\s+\d+|^\s*\d{1,3}\/\d{1,3}\s*$/i;
 
+export interface StatementParseOptions {
+  memberNames?: string[];
+  historicalOnly?: boolean;
+}
+
 const INTERNAL_TRANSFER_RE =
-  /(traspaso\s+programa\s+tu\s+cuenta|traspaso\s+a\s+tarjeta|traspaso\s+entre\s+cuentas|traspaso\s+interno|recarga\s+(?:de\s+)?revolut|top[\s-]?up\s+revolut|hucha\s+bbva|apartado\s+ahorro|mi\s+meta|transferencia\s+a\s+cuenta\s+propia)/i;
+  /(traspaso\s+programa\s+tu\s+cuenta|traspaso\s+a\s+tarjeta|traspaso\s+entre\s+cuentas|traspaso\s+interno|traspaso\s+a\s+revolut|traspaso\s+a\s+bbva|transferencia\s+a\s+revolut|transferencia\s+a\s+bbva|transferencia\s+a\s+cuenta\s+propia|transferencia\s+entre\s+cuentas|envio\s+a\s+cuenta\s+conjunta|cuenta\s+conjunta|fondo\s+comun|recarga\s+(?:de\s+)?revolut|top[\s-]?up\s+revolut|hucha\s+bbva|apartado\s+ahorro|mi\s+meta|cuenta\s+remunerada|cuenta\s+ahorro|flexible\s+cash|\bpocket\b|\bvault\b|\bboveda\b|pago\s+recibo\s+tarjeta|liquidacion\s+tarjeta|amortizacion\s+tarjeta|cambio\s+de\s+divisa|exchanged\s+to|to\s+pocket|from\s+pocket)/i;
 
 const FORMAT_LABELS: Record<StatementFormat, string> = {
   revolut: 'Revolut',
@@ -389,6 +394,24 @@ export function isLikelyInternalTransfer(text: string): boolean {
   return INTERNAL_TRANSFER_RE.test(normHeader(text));
 }
 
+function isTransferToHouseholdMember(text: string, memberNames?: string[]): boolean {
+  if (!memberNames || memberNames.length === 0) return false;
+  const norm = normHeader(text);
+  const hasTransferKeyword = /(transferencia|traspaso|bizum|envio|pago\s+a\b|\bto\s+|\ba\s+)/.test(norm);
+  if (!hasTransferKeyword) return false;
+
+  for (const rawName of memberNames) {
+    const cleanFull = normHeader(rawName);
+    if (cleanFull.length >= 3 && norm.includes(cleanFull)) return true;
+    const tokens = cleanFull.split(/\s+/).filter((tok) => tok.length >= 3);
+    for (const tok of tokens) {
+      const escaped = tok.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (new RegExp(`\\b${escaped}\\b`).test(norm)) return true;
+    }
+  }
+  return false;
+}
+
 function buildDraft(params: {
   id: string;
   rawDate: string;
@@ -399,6 +422,7 @@ function buildDraft(params: {
   paidBy: UserId;
   defaultFundingSource: ExpenseFundingSource;
   merchantRules?: MerchantRule[];
+  options?: StatementParseOptions;
 }): ExpenseImportDraft {
   const parsedDate = parseFlexibleDateStrict(params.rawDate);
   const dateInvalid = parsedDate === null;
@@ -407,7 +431,9 @@ function buildDraft(params: {
   const sMerchant = sanitizeFinanceText(params.rawMerchant ?? '');
   const cleanTitle = sTitle.text.replace(/\s+/g, ' ').trim();
   const fullText = `${cleanTitle} ${sMerchant.text}`;
-  const isInternal = isLikelyInternalTransfer(fullText);
+  const isInternal =
+    isLikelyInternalTransfer(fullText) ||
+    isTransferToHouseholdMember(fullText, params.options?.memberNames);
 
   const localClass = classifyMerchantLocal(fullText, params.merchantRules ?? []);
   const explicitCat = params.rawCategory ? normHeader(params.rawCategory) : '';
@@ -432,18 +458,22 @@ function buildDraft(params: {
       : category === 'alquiler' || category === 'suministros');
 
   const likelyHousehold = suggestLikelyHousehold(fullText, category, localClass.subcategory);
+  const historicalOnly = Boolean(params.options?.historicalOnly);
   const expenseScope: ExpenseScope =
     params.defaultFundingSource === 'joint'
       ? 'household'
+      : historicalOnly
+      ? 'personal'
       : localClass.source === 'rule'
       ? localClass.scope
       : likelyHousehold
       ? 'household'
       : 'personal';
-  const reimbursementMode: ReimbursementMode =
-    params.defaultFundingSource === 'personal' && expenseScope === 'household'
-      ? (localClass.reimbursementMode ?? 'extra')
-      : 'none';
+  const reimbursementMode: ReimbursementMode = historicalOnly
+    ? 'none'
+    : params.defaultFundingSource === 'personal' && expenseScope === 'household'
+    ? (localClass.reimbursementMode ?? 'extra')
+    : 'none';
 
   return {
     id: params.id,
@@ -478,7 +508,8 @@ export function mapCsvRowsToDrafts(
   defaultPaidBy: UserId,
   _unusedFallbackISO?: string,
   defaultFundingSource: ExpenseFundingSource = 'joint',
-  merchantRules: MerchantRule[] = []
+  merchantRules: MerchantRule[] = [],
+  options?: StatementParseOptions
 ): ExpenseImportDraft[] {
   const drafts = rows
     .map((row, idx): ExpenseImportDraft | null => {
@@ -520,6 +551,7 @@ export function mapCsvRowsToDrafts(
         paidBy,
         defaultFundingSource,
         merchantRules,
+        options,
       });
     })
     .filter((d): d is ExpenseImportDraft => d !== null);
@@ -531,7 +563,8 @@ function parseBbvaPdfText(
   rawText: string,
   defaultPaidBy: UserId,
   defaultFundingSource: ExpenseFundingSource,
-  merchantRules: MerchantRule[] = []
+  merchantRules: MerchantRule[] = [],
+  options?: StatementParseOptions
 ): ExpenseImportDraft[] {
   const lines = rawText
     .split(/\r?\n/)
@@ -576,6 +609,7 @@ function parseBbvaPdfText(
         paidBy: defaultPaidBy,
         defaultFundingSource,
         merchantRules,
+        options,
       })
     );
   });
@@ -588,7 +622,8 @@ function parseRevolutPdfText(
   rawText: string,
   defaultPaidBy: UserId,
   defaultFundingSource: ExpenseFundingSource,
-  merchantRules: MerchantRule[] = []
+  merchantRules: MerchantRule[] = [],
+  options?: StatementParseOptions
 ): ExpenseImportDraft[] {
   const lines = rawText
     .split(/\r?\n/)
@@ -619,8 +654,12 @@ function parseRevolutPdfText(
       .replace(/\s+/g, ' ')
       .trim();
 
-    // Heurística de signo si Revolut no pone '-' explícito en PDF
-    const looksIncome = /^(transferencia de|abono|reembolso|devoluci|ingreso|recarga)/i.test(concept);
+    // Heurística ampliada de signo cuando Revolut PDF no muestra '-' explícito
+    const conceptNorm = normHeader(concept);
+    const looksIncome =
+      /^(transferencia de|transferencia recibida|abono|reembolso|devoluci|ingreso|recarga|pago recibido|recibido de|bizum recibido|nomina|intereses|cashback|de\s+|from\s+|money added|added from|top[\s-]?up by|refund|desde\s+pocket|desde\s+boveda|from\s+pocket|from\s+vault)/i.test(
+        conceptNorm
+      );
     const signedAmount =
       parsedAmt < 0 ? parsedAmt : looksIncome ? Math.abs(parsedAmt) : -Math.abs(parsedAmt);
 
@@ -633,6 +672,7 @@ function parseRevolutPdfText(
         paidBy: defaultPaidBy,
         defaultFundingSource,
         merchantRules,
+        options,
       })
     );
   });
@@ -649,7 +689,8 @@ export function parseStatementLines(
   defaultPaidBy: UserId,
   _unusedFallbackISO?: string,
   defaultFundingSource: ExpenseFundingSource = 'joint',
-  merchantRules: MerchantRule[] = []
+  merchantRules: MerchantRule[] = [],
+  options?: StatementParseOptions
 ): { drafts: ExpenseImportDraft[]; totalRedactions: number; format: StatementFormat } {
   const norm = normHeader(rawText.slice(0, 2000));
   let format: StatementFormat = 'generic';
@@ -660,12 +701,12 @@ export function parseStatementLines(
     /\d{2}\/\d{2}\/\d{4}\s+\d{2}\/\d{2}\/\d{4}/.test(rawText)
   ) {
     format = 'bbva';
-    drafts = parseBbvaPdfText(rawText, defaultPaidBy, defaultFundingSource, merchantRules);
+    drafts = parseBbvaPdfText(rawText, defaultPaidBy, defaultFundingSource, merchantRules, options);
   } else if (
     /revolut|dinero saliente|dinero entrante|fecha de la transaccion/.test(norm)
   ) {
     format = 'revolut';
-    drafts = parseRevolutPdfText(rawText, defaultPaidBy, defaultFundingSource, merchantRules);
+    drafts = parseRevolutPdfText(rawText, defaultPaidBy, defaultFundingSource, merchantRules, options);
   }
 
   // Fallback genérico línea a línea si no hubo coincidencia específica
@@ -704,6 +745,7 @@ export function parseStatementLines(
           paidBy: defaultPaidBy,
           defaultFundingSource,
           merchantRules,
+          options,
         })
       );
     });

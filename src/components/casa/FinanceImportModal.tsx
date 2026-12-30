@@ -95,9 +95,16 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
   const [discardRawImage, setDiscardRawImage] = useState(true);
   const [defaultPaidBy, setDefaultPaidBy] = useState<UserId>(state.activeUserId);
   const [defaultFundingSource, setDefaultFundingSource] = useState<ExpenseFundingSource>('joint');
+  const [historicalOnly, setHistoricalOnly] = useState(false);
+  const [accountLabel, setAccountLabel] = useState('');
   const [consentPromptDraft, setConsentPromptDraft] = useState<ExpenseImportDraft | null>(null);
   const [lookupBusyId, setLookupBusyId] = useState<string | null>(null);
   const [lookupResults, setLookupResults] = useState<Record<string, MerchantLookupResult>>({});
+
+  const memberNames = useMemo(
+    () => [state.users.A.name, state.users.B.name].filter((n): n is string => Boolean(n && n.trim())),
+    [state.users.A.name, state.users.B.name]
+  );
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
@@ -181,7 +188,14 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
         return;
       }
       setRawText(res.text);
-      const parsed = parseStatementLines(res.text, defaultPaidBy, undefined, defaultFundingSource);
+      const parsed = parseStatementLines(
+        res.text,
+        defaultPaidBy,
+        undefined,
+        defaultFundingSource,
+        merchantRules,
+        { memberNames, historicalOnly }
+      );
       applyDrafts(parsed.drafts, parsed.format);
       pushToast(
         isEn
@@ -276,7 +290,8 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
         defaultPaidBy,
         undefined,
         defaultFundingSource,
-        merchantRules
+        merchantRules,
+        { memberNames, historicalOnly }
       );
       applyDrafts(mapped, table.format);
     }
@@ -289,7 +304,8 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
       defaultPaidBy,
       undefined,
       defaultFundingSource,
-      merchantRules
+      merchantRules,
+      { memberNames, historicalOnly }
     );
     applyDrafts(res.drafts, res.format);
   };
@@ -304,7 +320,8 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
         defaultPaidBy,
         undefined,
         defaultFundingSource,
-        merchantRules
+        merchantRules,
+        { memberNames, historicalOnly }
       );
       applyDrafts(mapped, csvTable.format);
     }
@@ -324,14 +341,54 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
       prev.map((d) => ({
         ...d,
         fundingSource: source,
-        expenseScope: source === 'joint' ? 'household' : d.likelyHousehold ? 'household' : 'personal',
-        reimbursementMode:
+        expenseScope:
           source === 'joint'
+            ? 'household'
+            : historicalOnly
+            ? 'personal'
+            : d.likelyHousehold
+            ? 'household'
+            : 'personal',
+        reimbursementMode:
+          historicalOnly || source === 'joint'
             ? 'none'
             : d.likelyHousehold
-            ? (d.reimbursementMode === 'none' ? 'extra' : d.reimbursementMode)
+            ? d.reimbursementMode === 'none'
+              ? 'extra'
+              : d.reimbursementMode
             : 'none',
       }))
+    );
+  };
+
+  const handleToggleHistoricalOnly = (next: boolean) => {
+    setHistoricalOnly(next);
+    setDrafts((prev) =>
+      prev.map((d) => {
+        if (next) {
+          return {
+            ...d,
+            expenseScope: d.fundingSource === 'personal' ? 'personal' : 'household',
+            reimbursementMode: 'none',
+          };
+        }
+        const nextScope =
+          d.fundingSource === 'joint'
+            ? 'household'
+            : d.likelyHousehold
+            ? 'household'
+            : 'personal';
+        return {
+          ...d,
+          expenseScope: nextScope,
+          reimbursementMode:
+            d.fundingSource === 'personal' && nextScope === 'household'
+              ? d.reimbursementMode === 'none'
+                ? 'extra'
+                : d.reimbursementMode
+              : 'none',
+        };
+      })
     );
   };
 
@@ -415,10 +472,16 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
     if (includedRows.length === 0) return;
 
     const batchId = `imp-${Date.now()}`;
+    const trimmedAcct = accountLabel.trim();
+    const acctTag = trimmedAcct ? `[${trimmedAcct}]` : '';
     const payload = includedRows.map((d) => {
       const isPersonalScope = d.expenseScope === 'personal';
       const reimbMode =
-        !isPersonalScope && d.fundingSource === 'personal' ? d.reimbursementMode : 'none';
+        historicalOnly || isPersonalScope || d.fundingSource !== 'personal'
+          ? 'none'
+          : d.reimbursementMode;
+      const baseNote = discardRawImage ? '' : d.merchant.trim();
+      const note = acctTag ? (baseNote ? `${acctTag} ${baseNote}` : acctTag) : baseNote || undefined;
       return {
         title: d.title.trim() || 'Movimiento importado',
         amount: d.amount,
@@ -443,7 +506,7 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
         merchant: d.merchant.trim() || undefined,
         isCostco: d.isCostco,
         prorateMonths: d.isCostco ? Math.max(1, Math.min(12, d.prorateMonths)) : 1,
-        note: discardRawImage ? undefined : d.merchant || undefined,
+        note,
       };
     });
 
@@ -543,6 +606,83 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
             </div>
           </div>
         )}
+
+        {/* Paso 1: Elegir cuenta de origen y modo antes de cargar */}
+        <div
+          id="import-account-step"
+          className="rounded-2xl bg-cream/70 dark:bg-night-elevated/80 border border-line/80 dark:border-night-line p-3 space-y-2.5"
+        >
+          <p className="text-[11.5px] font-extrabold text-ink dark:text-night-ink">
+            {isEn
+              ? '1. Which account is this statement from?'
+              : '1. ¿De qué cuenta es este extracto?'}
+          </p>
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              id="import-source-personal-btn"
+              type="button"
+              onClick={() => handleApplyFundingAll('personal')}
+              className={`rounded-2xl p-2.5 border text-left transition-all active:scale-[0.98] ${
+                defaultFundingSource === 'personal'
+                  ? 'bg-sky-soft dark:bg-sky/20 border-sky text-sky dark:text-sky-light'
+                  : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+              }`}
+            >
+              <p className="text-[12px] font-bold">
+                👤 {isEn ? 'Personal account' : 'Cuenta personal'}
+              </p>
+              <p className="text-[10.5px] opacity-85 mt-0.5 leading-tight">
+                {isEn ? 'Private · only you see it' : 'Privada · solo la ves tú'}
+              </p>
+            </button>
+            <button
+              id="import-source-joint-btn"
+              type="button"
+              onClick={() => handleApplyFundingAll('joint')}
+              className={`rounded-2xl p-2.5 border text-left transition-all active:scale-[0.98] ${
+                defaultFundingSource === 'joint'
+                  ? 'bg-sage-soft dark:bg-sage/20 border-sage text-sage dark:text-sage-light'
+                  : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+              }`}
+            >
+              <p className="text-[12px] font-bold">
+                💳 {isEn ? 'Joint account' : 'Cuenta conjunta'}
+              </p>
+              <p className="text-[10.5px] opacity-85 mt-0.5 leading-tight">
+                {isEn ? 'Shared household fund' : 'Fondo común del hogar'}
+              </p>
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 items-center pt-0.5">
+            <input
+              id="import-account-label-input"
+              type="text"
+              value={accountLabel}
+              onChange={(e) => setAccountLabel(e.target.value)}
+              placeholder={
+                isEn
+                  ? 'Account label (e.g. BBVA, Revolut)'
+                  : 'Etiqueta de cuenta (ej. BBVA, Revolut Personal)'
+              }
+              className="h-9 px-3 rounded-xl bg-white dark:bg-night-surface border border-line dark:border-night-line text-[12px] text-ink dark:text-night-ink"
+            />
+            <label className="flex items-center gap-2 px-2.5 py-1.5 rounded-xl bg-white/80 dark:bg-night-surface border border-line/70 dark:border-night-line cursor-pointer">
+              <input
+                id="import-historical-only-checkbox"
+                type="checkbox"
+                checked={historicalOnly}
+                onChange={(e) => handleToggleHistoricalOnly(e.target.checked)}
+                className="w-4 h-4 accent-terracotta shrink-0"
+              />
+              <span className="text-[11px] font-bold text-ink dark:text-night-ink leading-tight">
+                {isEn
+                  ? 'Historical / reports only (no debts)'
+                  : '📊 Modo histórico / solo informes'}
+              </span>
+            </label>
+          </div>
+        </div>
 
         {/* Botones de carga */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -789,19 +929,19 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
                 <div className="rounded-xl bg-cream/70 dark:bg-night-elevated p-2">
-                  <p className="text-ink-soft">{isEn ? 'Expenses' : 'Gastos'}</p>
+                  <p className="text-ink-soft">{isEn ? 'Expenses included' : 'Gastos incluidos'}</p>
                   <p className="font-extrabold text-ink dark:text-night-ink tabular-nums">
                     {summary.expenseCount} · {fmt(summary.outflowTotal)}
                   </p>
                 </div>
                 <div className="rounded-xl bg-cream/70 dark:bg-night-elevated p-2">
-                  <p className="text-ink-soft">{isEn ? 'Income' : 'Ingresos'}</p>
+                  <p className="text-ink-soft">{isEn ? 'Income skipped' : 'Ingresos omitidos'}</p>
                   <p className="font-extrabold text-sage dark:text-sage-light tabular-nums">
                     {summary.incomeCount} · {fmt(summary.inflowTotal)}
                   </p>
                 </div>
                 <div className="rounded-xl bg-cream/70 dark:bg-night-elevated p-2">
-                  <p className="text-ink-soft">{isEn ? 'Duplicates / Internal' : 'Duplicados / Internos'}</p>
+                  <p className="text-ink-soft">{isEn ? 'Duplicates / Transfers' : 'Duplicados / Traspasos'}</p>
                   <p className="font-extrabold text-amber dark:text-amber-light tabular-nums">
                     {summary.duplicateCount} / {summary.internalCount}
                   </p>
@@ -813,6 +953,17 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                   </p>
                 </div>
               </div>
+
+              {format === 'revolut' && mode === 'pdf' && (
+                <p className="text-[11.5px] rounded-xl bg-amber-soft/80 dark:bg-amber/15 border border-amber/30 px-2.5 py-2 text-[#7A4D09] dark:text-[#F2C97D] flex items-start gap-1.5 leading-snug">
+                  <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+                  <span>
+                    {isEn
+                      ? 'Tip: For Revolut, CSV separates Money Out / Money In with 100% accuracy. With PDF, quickly verify no deposits were listed as expenses.'
+                      : 'Consejo: en Revolut, el CSV separa Dinero saliente / entrante con 100 % de exactitud. Con PDF, revisa que no haya quedado ningún ingreso como gasto.'}
+                  </span>
+                </p>
+              )}
 
               {summary.invalidDateCount > 0 && (
                 <p className="text-[11.5px] font-bold text-amber dark:text-amber-light flex items-center gap-1.5">

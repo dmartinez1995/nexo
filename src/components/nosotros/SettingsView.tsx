@@ -7,6 +7,7 @@ import {
   Download,
   Droplets,
   Globe2,
+  Heart,
   KeyRound,
   LogOut,
   Moon,
@@ -21,7 +22,8 @@ import {
 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import { LOCALE_OPTIONS } from '../../i18n/translations';
-import type { UserId } from '../../types/nexo';
+import type { IntimateTone, UserId } from '../../types/nexo';
+import { DEFAULT_INTIMATE_CONFIG, INTIMATE_TONE_META } from '../../utils/intimate';
 import { Modal } from '../ui/Modal';
 import { CurrencySettingsCard } from './CurrencySettingsCard';
 import { HouseholdSettingsCard } from './HouseholdSettingsCard';
@@ -44,6 +46,7 @@ export function SettingsView() {
     updateSettings,
     updateFinancePrefs,
     updateCycle,
+    updateIntimateConfig,
     regenerateInviteCode,
     logout,
     deleteAccountAndData,
@@ -612,6 +615,136 @@ export function SettingsView() {
                 />
               </div>
             </div>
+
+            {/* Espacio «Íntimo» (100% opt-in) */}
+            {(() => {
+              const intimate = state.settings.cycle.intimate ?? DEFAULT_INTIMATE_CONFIG;
+              const isCycleOwner = state.activeUserId === state.settings.cycle.ownerId;
+              return (
+                <div
+                  id="settings-intimate-panel"
+                  className="rounded-2xl bg-cream/65 dark:bg-night-elevated/70 border border-rose/20 dark:border-rose/25 p-3 space-y-3"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-[13px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-1.5">
+                        <Heart className="w-3.5 h-3.5 text-rose" />
+                        {isEn ? 'Intimate space' : 'Espacio «Íntimo»'}
+                      </p>
+                      <p className="text-[11px] text-ink-soft dark:text-night-muted leading-snug mt-0.5">
+                        {isEn
+                          ? 'Optional tips & daily signal aligned with cycle phases and mood.'
+                          : 'Consejos y señal diaria opcionales alineados con el ciclo y el bienestar.'}
+                      </p>
+                    </div>
+                    <button
+                      id="settings-toggle-intimate"
+                      type="button"
+                      role="switch"
+                      aria-checked={intimate.enabled}
+                      onClick={() => {
+                        const next = !intimate.enabled;
+                        updateIntimateConfig({ enabled: next });
+                        pushToast(
+                          next
+                            ? isEn
+                              ? 'Intimate space enabled'
+                              : 'Espacio «Íntimo» activado'
+                            : isEn
+                            ? 'Intimate space hidden'
+                            : 'Espacio «Íntimo» oculto',
+                          { emoji: next ? '💗' : '🔒', tone: 'neutral' }
+                        );
+                      }}
+                      className={`w-12 h-7 rounded-full p-0.5 transition-colors shrink-0 ${
+                        intimate.enabled ? 'bg-rose' : 'bg-line dark:bg-night-surface'
+                      }`}
+                    >
+                      <span
+                        className={`block w-6 h-6 rounded-full bg-white shadow-xs transition-transform ${
+                          intimate.enabled ? 'translate-x-5' : 'translate-x-0'
+                        }`}
+                      />
+                    </button>
+                  </div>
+
+                  {intimate.enabled && (
+                    <div className="space-y-2.5 pt-1 border-t border-line/60 dark:border-night-line">
+                      <div>
+                        <p className="text-[11px] font-semibold text-ink-soft dark:text-night-muted mb-1.5">
+                          {isEn ? 'Tone / style' : 'Tono de las sugerencias'}
+                        </p>
+                        <div className="grid grid-cols-3 gap-1.5">
+                          {(['soft', 'sensual', 'bold'] as IntimateTone[]).map((toneId) => {
+                            const meta = INTIMATE_TONE_META[toneId];
+                            const selected = intimate.tone === toneId;
+                            return (
+                              <button
+                                key={toneId}
+                                type="button"
+                                onClick={() => updateIntimateConfig({ tone: toneId })}
+                                className={`h-9 rounded-xl text-[11.5px] font-bold border transition-all active:scale-95 ${
+                                  selected
+                                    ? 'bg-rose-soft dark:bg-rose/25 border-rose text-rose dark:text-rose-light'
+                                    : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+                                }`}
+                              >
+                                {meta.emoji} {meta.label[locale]}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <p className="text-[10.5px] text-ink-soft dark:text-night-muted mt-1">
+                          {INTIMATE_TONE_META[intimate.tone].hint[locale]}
+                        </p>
+                      </div>
+
+                      <label className="flex items-center justify-between gap-2 cursor-pointer">
+                        <div>
+                          <p className="text-[12px] font-semibold text-ink dark:text-night-ink">
+                            {isEn ? 'Discreet mode on Home' : 'Modo discreto en Inicio'}
+                          </p>
+                          <p className="text-[10.5px] text-ink-soft dark:text-night-muted">
+                            {isEn
+                              ? 'Keep details collapsed until tapped.'
+                              : 'Oculta los textos hasta que toques para abrir.'}
+                          </p>
+                        </div>
+                        <input
+                          id="settings-intimate-discreet"
+                          type="checkbox"
+                          checked={intimate.discreetMode}
+                          onChange={(e) => updateIntimateConfig({ discreetMode: e.target.checked })}
+                          className="w-4.5 h-4.5 accent-rose shrink-0"
+                        />
+                      </label>
+
+                      {isCycleOwner && (
+                        <label className="flex items-center justify-between gap-2 cursor-pointer">
+                          <div>
+                            <p className="text-[12px] font-semibold text-ink dark:text-night-ink">
+                              {isEn ? 'Share today’s signal' : 'Compartir disposición del día'}
+                            </p>
+                            <p className="text-[10.5px] text-ink-soft dark:text-night-muted">
+                              {isEn
+                                ? 'Only you can change this setting.'
+                                : 'Solo tú puedes activar o pausar esto.'}
+                            </p>
+                          </div>
+                          <input
+                            id="settings-intimate-share"
+                            type="checkbox"
+                            checked={intimate.shareSignal}
+                            onChange={(e) => updateIntimateConfig({ shareSignal: e.target.checked })}
+                            className="w-4.5 h-4.5 accent-rose shrink-0"
+                          />
+                        </label>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         )}
       </section>

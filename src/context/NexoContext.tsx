@@ -64,6 +64,8 @@ import type {
   HouseholdContribution,
   HouseholdProfile,
   ImportantDate,
+  IntimateConfig,
+  IntimateDesireLevel,
   Locale,
   MatchCategory,
   MatchIdea,
@@ -153,6 +155,12 @@ type Action =
   | { type: 'TOGGLE_CYCLE_PERIOD_DAY'; dateISO: string }
   | { type: 'SET_CYCLE_FLOW_LEVEL'; dateISO: string; flowLevel: CycleFlowLevel | undefined }
   | { type: 'UPDATE_CYCLE_PRIVACY'; patch: Partial<CyclePrivacy> }
+  | { type: 'UPDATE_INTIMATE_CONFIG'; patch: Partial<IntimateConfig> }
+  | {
+      type: 'SET_CYCLE_DESIRE_LEVEL';
+      dateISO: string;
+      desireLevel: IntimateDesireLevel | undefined;
+    }
   | { type: 'START_PERIOD_TODAY'; dateISO: string; recordId: string }
   | { type: 'UPDATE_HOUSEHOLD'; patch: Partial<HouseholdProfile> }
   | { type: 'TOGGLE_CARE_TASK'; id: string; dateISO: string; userId: UserId }
@@ -649,6 +657,49 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
           },
         },
       };
+
+    case 'UPDATE_INTIMATE_CONFIG': {
+      const current = state.settings.cycle.intimate ?? {
+        enabled: false,
+        tone: 'sensual' as const,
+        discreetMode: true,
+        shareSignal: true,
+      };
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          cycle: {
+            ...state.settings.cycle,
+            intimate: { ...current, ...action.patch },
+          },
+        },
+      };
+    }
+
+    case 'SET_CYCLE_DESIRE_LEVEL': {
+      const existing = state.settings.cycle.dailyLogs[action.dateISO] ?? {
+        date: action.dateISO,
+        symptoms: [],
+        note: '',
+      };
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          cycle: {
+            ...state.settings.cycle,
+            dailyLogs: {
+              ...state.settings.cycle.dailyLogs,
+              [action.dateISO]: {
+                ...existing,
+                desireLevel: action.desireLevel,
+              },
+            },
+          },
+        },
+      };
+    }
 
     case 'START_PERIOD_TODAY': {
       const history = state.settings.cycle.periodHistory ?? [];
@@ -2893,6 +2944,33 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     [pushToast, syncOp]
   );
 
+  const updateIntimateConfig = useCallback(
+    (patch: Partial<IntimateConfig>) => {
+      dispatch({ type: 'UPDATE_INTIMATE_CONFIG', patch });
+      const dbPatch: Record<string, unknown> = {};
+      if (typeof patch.enabled === 'boolean') dbPatch.intimate_enabled = patch.enabled;
+      if (patch.tone === 'soft' || patch.tone === 'sensual' || patch.tone === 'bold') {
+        dbPatch.intimate_tone = patch.tone;
+      }
+      if (typeof patch.discreetMode === 'boolean') dbPatch.intimate_discreet = patch.discreetMode;
+      // Solo enviamos `share_intimate_signal` cuando cambia explícitamente para no disparar el trigger de privacidad
+      if (patch.shareSignal !== undefined) dbPatch.share_intimate_signal = patch.shareSignal;
+      if (Object.keys(dbPatch).length > 0) syncOp('UPDATE_CYCLE_CONFIG', dbPatch);
+    },
+    [syncOp]
+  );
+
+  const setCycleDesireLevel = useCallback(
+    (dateISO: string, desireLevel: IntimateDesireLevel | undefined) => {
+      dispatch({ type: 'SET_CYCLE_DESIRE_LEVEL', dateISO, desireLevel });
+      syncOp('UPSERT_CYCLE_INTIMATE', {
+        log_date: dateISO,
+        desire_level: desireLevel ?? null,
+      });
+    },
+    [syncOp]
+  );
+
   const startPeriodToday = useCallback(() => {
     const todayISO = formatLocalISO(new Date());
     const recordId = createId('ph');
@@ -3257,6 +3335,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       toggleCyclePeriodDay,
       setCycleFlowLevel,
       updateCyclePrivacy,
+      updateIntimateConfig,
+      setCycleDesireLevel,
       startPeriodToday,
       updateHousehold,
       toggleCareTaskToday,
@@ -3353,6 +3433,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       toggleCyclePeriodDay,
       setCycleFlowLevel,
       updateCyclePrivacy,
+      updateIntimateConfig,
+      setCycleDesireLevel,
       startPeriodToday,
       updateHousehold,
       toggleCareTaskToday,

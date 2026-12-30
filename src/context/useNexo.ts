@@ -18,6 +18,8 @@ import type {
   HouseholdContribution,
   HouseholdProfile,
   ImportantDate,
+  IntimateConfig,
+  IntimateDesireLevel,
   Locale,
   MatchCategory,
   MatchIdea,
@@ -202,6 +204,8 @@ export interface NexoContextValue {
   toggleCyclePeriodDay: (dateISO: string) => void;
   setCycleFlowLevel: (dateISO: string, flowLevel: CycleFlowLevel | undefined) => void;
   updateCyclePrivacy: (patch: Partial<CyclePrivacy>) => void;
+  updateIntimateConfig: (patch: Partial<IntimateConfig>) => void;
+  setCycleDesireLevel: (dateISO: string, desireLevel: IntimateDesireLevel | undefined) => void;
   startPeriodToday: () => void;
   updateHousehold: (patch: Partial<HouseholdProfile>) => void;
   toggleCareTaskToday: (id: string) => void;
