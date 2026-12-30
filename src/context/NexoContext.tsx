@@ -7,7 +7,6 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { DEFAULT_SHOPPING_CATALOG } from '../data/defaultCatalog';
 import { getT } from '../i18n/translations';
 import { countOpsForHousehold, type SyncOpName } from '../services/offlineQueue';
 import {
@@ -32,7 +31,6 @@ import {
   migrateLocalStateToCloud,
   regenerateCloudInviteCode,
   runOrQueueSyncOp,
-  seedCloudDefaultCatalog,
   subscribeHouseholdRealtime,
 } from '../services/supabaseSync';
 import { generateInviteCode, hashPassword, normalizeEmail, validatePassword } from '../utils/auth';
@@ -778,15 +776,53 @@ export function NexoProvider({ children }: { children: ReactNode }) {
   const locale = state.settings.locale;
   const t = useMemo(() => getT(locale), [locale]);
 
-  // Persistir en localStorage según el modo (nube usa caché separada para no pisar datos migrables)
-  useEffect(() => {
-    const cloud = cloudRef.current;
-    if (backendMode === 'supabase' && cloud) {
-      saveCloudCache(cloud.householdId, state);
-    } else {
-      storage.save(state);
+  // Persistir en localStorage con debounce (250ms) para no bloquear el hilo principal en cada toque
+  const latestPersistRef = useRef<{ backendMode: typeof backendMode; state: NexoState }>({
+    backendMode,
+    state,
+  });
+  const persistTimerRef = useRef<number | null>(null);
+  const persistDirtyRef = useRef(false);
+
+  const flushPersist = useCallback(() => {
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+      persistTimerRef.current = null;
     }
-  }, [backendMode, state]);
+    if (!persistDirtyRef.current) return;
+    persistDirtyRef.current = false;
+    const latest = latestPersistRef.current;
+    const cloud = cloudRef.current;
+    if (latest.backendMode === 'supabase' && cloud) {
+      saveCloudCache(cloud.householdId, latest.state);
+    } else {
+      storage.save(latest.state);
+    }
+  }, []);
+
+  useEffect(() => {
+    latestPersistRef.current = { backendMode, state };
+    persistDirtyRef.current = true;
+    if (persistTimerRef.current !== null) {
+      window.clearTimeout(persistTimerRef.current);
+    }
+    persistTimerRef.current = window.setTimeout(() => {
+      flushPersist();
+    }, 250);
+  }, [backendMode, flushPersist, state]);
+
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushPersist();
+    };
+    window.addEventListener('pagehide', flushPersist);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      window.removeEventListener('pagehide', flushPersist);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      flushPersist();
+    };
+  }, [flushPersist]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -1799,44 +1835,6 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     },
     [pushToast, syncOp]
   );
-
-  const seedDefaultShoppingCatalog = useCallback(async () => {
-    const cloud = cloudRef.current;
-    if (cloud && isSupabaseConfigured) {
-      const added = await seedCloudDefaultCatalog(cloud.householdId);
-      await refreshCloudState(cloud);
-      pushToast(
-        added > 0 ? `+${added} artículos` : 'Catálogo al día',
-        { emoji: '🛒', tone: 'success' }
-      );
-      return;
-    }
-
-    const cur = stateRef.current;
-    const existingNames = new Set(cur.shopping.map((i) => i.name.toLowerCase().trim()));
-    let added = 0;
-    for (const tpl of DEFAULT_SHOPPING_CATALOG) {
-      if (existingNames.has(tpl.name.toLowerCase().trim())) continue;
-      dispatch({
-        type: 'ADD_SHOPPING_ITEM',
-        item: {
-          id: tpl.clientId,
-          name: tpl.name,
-          emoji: tpl.emoji,
-          category: tpl.category,
-          note: tpl.note,
-          inCart: false,
-          addedBy: cur.activeUserId,
-          updatedAt: new Date().toISOString(),
-        },
-      });
-      added++;
-    }
-    pushToast(added > 0 ? `+${added} artículos` : 'Catálogo al día', {
-      emoji: '🛒',
-      tone: 'success',
-    });
-  }, [pushToast, refreshCloudState]);
 
   const addCustomStore = useCallback(
     (name: string) => {
@@ -3213,7 +3211,6 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       saveQuestionAnswer,
       markQuestionPromptSeen,
       setMood,
-      seedDefaultShoppingCatalog,
       addCustomStore,
       removeCustomStore,
       toggleShoppingItem,
@@ -3310,7 +3307,6 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       saveQuestionAnswer,
       markQuestionPromptSeen,
       setMood,
-      seedDefaultShoppingCatalog,
       addCustomStore,
       removeCustomStore,
       toggleShoppingItem,

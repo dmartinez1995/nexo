@@ -26,14 +26,6 @@ export async function requestNotificationPermission(): Promise<NotificationPermi
   }
 }
 
-export function isInstalledPWA(): boolean {
-  if (typeof window === 'undefined') return false;
-  return (
-    window.matchMedia('(display-mode: standalone)').matches ||
-    (window.navigator as Navigator & { standalone?: boolean }).standalone === true
-  );
-}
-
 /**
  * Envía una notificación local inmediata (usando Service Worker si está disponible para Android/iOS PWA).
  */

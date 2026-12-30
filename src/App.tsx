@@ -1,6 +1,4 @@
-import { useCallback, useMemo, useState } from 'react';
-import { AuthScreen } from './components/auth/AuthScreen';
-import { FinancesView } from './components/casa/FinancesView';
+import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
 import { BottomNav } from './components/layout/BottomNav';
 import { Header } from './components/layout/Header';
 import { ToastHost } from './components/layout/ToastHost';
@@ -8,11 +6,33 @@ import { QuestionFlowModal } from './components/questions/QuestionFlowModal';
 import { NexoProvider } from './context/NexoContext';
 import { useNexo } from './context/useNexo';
 import { pickNextUnanswered } from './data/questionBank';
-import { CasaPage } from './pages/CasaPage';
 import { InicioPage } from './pages/InicioPage';
-import { NosotrosPage } from './pages/NosotrosPage';
-import { PlanesPage } from './pages/PlanesPage';
 import type { CasaSubTab, MainTab, NosotrosSubTab } from './types/nexo';
+
+const AuthScreen = lazy(() =>
+  import('./components/auth/AuthScreen').then((m) => ({ default: m.AuthScreen }))
+);
+const CasaPage = lazy(() =>
+  import('./pages/CasaPage').then((m) => ({ default: m.CasaPage }))
+);
+const FinancesView = lazy(() =>
+  import('./components/casa/FinancesView').then((m) => ({ default: m.FinancesView }))
+);
+const PlanesPage = lazy(() =>
+  import('./pages/PlanesPage').then((m) => ({ default: m.PlanesPage }))
+);
+const NosotrosPage = lazy(() =>
+  import('./pages/NosotrosPage').then((m) => ({ default: m.NosotrosPage }))
+);
+
+function TabLoadingFallback() {
+  return (
+    <div className="space-y-3 py-2" aria-busy="true" aria-label="Cargando">
+      <div className="h-24 rounded-[28px] bg-cream-deep/65 dark:bg-night-elevated/65 animate-pulse" />
+      <div className="h-40 rounded-[28px] bg-cream-deep/50 dark:bg-night-elevated/50 animate-pulse" />
+    </div>
+  );
+}
 
 function AppShell() {
   const { state, activeUser } = useNexo();
@@ -51,7 +71,15 @@ function AppShell() {
     return (
       <>
         <ToastHost />
-        <AuthScreen />
+        <Suspense
+          fallback={
+            <div className="min-h-dvh flex items-center justify-center bg-cream dark:bg-night">
+              <div className="w-10 h-10 rounded-full border-2 border-terracotta/30 border-t-terracotta animate-spin" />
+            </div>
+          }
+        >
+          <AuthScreen />
+        </Suspense>
       </>
     );
   }
@@ -65,22 +93,26 @@ function AppShell() {
         {effectiveTab === 'inicio' && (
           <InicioPage onNavigateTab={setActiveTab} onNavigateCasa={navigateToCasa} />
         )}
-        {effectiveTab === 'casa' && <CasaPage />}
-        {effectiveTab === 'economia' && showFinance && <FinancesView />}
-        {effectiveTab === 'planes' && <PlanesPage />}
-        {effectiveTab === 'nosotros' && (
-          <NosotrosPage subTab={nosotrosSubTab} onSubTabChange={setNosotrosSubTab} />
-        )}
+        <Suspense fallback={<TabLoadingFallback />}>
+          {effectiveTab === 'casa' && <CasaPage />}
+          {effectiveTab === 'economia' && showFinance && <FinancesView />}
+          {effectiveTab === 'planes' && <PlanesPage />}
+          {effectiveTab === 'nosotros' && (
+            <NosotrosPage subTab={nosotrosSubTab} onSubTabChange={setNosotrosSubTab} />
+          )}
+        </Suspense>
       </main>
 
       <BottomNav activeTab={effectiveTab} onChange={setActiveTab} cartCount={cartCount} />
 
-      <QuestionFlowModal
-        open={needsOnboarding}
-        onClose={() => undefined}
-        initialQuestion={onboardingInitialQuestion}
-        mode="onboarding"
-      />
+      {needsOnboarding && (
+        <QuestionFlowModal
+          open={needsOnboarding}
+          onClose={() => undefined}
+          initialQuestion={onboardingInitialQuestion}
+          mode="onboarding"
+        />
+      )}
     </div>
   );
 }

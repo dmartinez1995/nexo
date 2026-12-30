@@ -78,26 +78,3 @@ export function sanitizeFinanceText(raw: string): SanitizeResult {
     types: Array.from(typesSet),
   };
 }
-
-export function sanitizeDraftList<
-  T extends { title: string; merchant?: string; note?: string },
->(drafts: T[]): { items: T[]; totalRedactions: number; types: string[] } {
-  let totalRedactions = 0;
-  const allTypes = new Set<string>();
-
-  const items = drafts.map((d) => {
-    const t = sanitizeFinanceText(d.title);
-    const m = sanitizeFinanceText(d.merchant ?? '');
-    const n = sanitizeFinanceText(d.note ?? '');
-    totalRedactions += t.redactedCount + m.redactedCount + n.redactedCount;
-    for (const ty of [...t.types, ...m.types, ...n.types]) allTypes.add(ty);
-    return {
-      ...d,
-      title: t.text,
-      merchant: d.merchant !== undefined ? m.text : undefined,
-      note: d.note !== undefined ? n.text : undefined,
-    };
-  });
-
-  return { items, totalRedactions, types: Array.from(allTypes) };
-}

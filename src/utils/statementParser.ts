@@ -192,12 +192,6 @@ export function parseFlexibleDateStrict(raw: string): string | null {
   return null;
 }
 
-/** Compatibilidad legacy (devuelve string vacío si no es válida en lugar de hoy). */
-export function parseFlexibleDate(raw: string, fallbackISO?: string): string {
-  const parsed = parseFlexibleDateStrict(raw);
-  return parsed ?? fallbackISO ?? '';
-}
-
 function detectDelimiter(sample: string): string {
   const firstLine = sample.split(/\r?\n/).find((l) => l.trim().length > 0) ?? '';
   const semis = (firstLine.match(/;/g) ?? []).length;

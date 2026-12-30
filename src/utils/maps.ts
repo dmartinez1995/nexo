@@ -55,16 +55,6 @@ export function cleanMapsUrl(
   return null;
 }
 
-export function formatCleanUrlLabel(url: string): string {
-  try {
-    const parsed = new URL(url);
-    const host = parsed.hostname.replace(/^www\./, '');
-    return host.length > 26 ? `${host.slice(0, 25)}…` : host;
-  } catch {
-    return 'Maps';
-  }
-}
-
 export function buildPlaceShareText(item: BucketItem): string {
   const lines: string[] = [`${item.emoji} ${item.title}`];
   const nameOrLoc = item.placeName?.trim() || item.location?.trim();

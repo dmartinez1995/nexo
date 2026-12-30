@@ -16,6 +16,7 @@ import type {
   SplitType,
   UserId,
 } from '../../types/nexo';
+import { formatLocalISO } from '../../utils/dates';
 import { EXPENSE_CATEGORY_META, formatShortDate } from '../../utils/finance';
 import { getShortName } from '../../utils/names';
 import { Modal } from '../ui/Modal';
@@ -35,10 +36,7 @@ interface RecurringExpensesPanelProps {
   fmt: (val: number) => string;
 }
 
-function todayISO(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+const todayISO = () => formatLocalISO(new Date());
 
 export function RecurringExpensesPanel({ fmt }: RecurringExpensesPanelProps) {
   const {

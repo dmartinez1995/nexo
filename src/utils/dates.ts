@@ -167,14 +167,6 @@ export function formatRecurrenceLabel(
   return isEn ? `Every ${n} days` : `Cada ${n} días`;
 }
 
-export function formatCountdownBadge(days: number): string {
-  if (days === 0) return '¡Hoy!';
-  if (days === 1) return 'Mañana';
-  if (days > 1) return `En ${days} días`;
-  if (days === -1) return 'Hace 1 día';
-  return `Hace ${Math.abs(days)} días`;
-}
-
 export function formatFullDateEs(isoDate: string): string {
   const d = parseLocalDate(isoDate);
   const formatted = new Intl.DateTimeFormat('es-ES', {

@@ -868,15 +868,6 @@ export async function checkGoogleProviderEnabled(): Promise<boolean> {
   }
 }
 
-export async function seedCloudDefaultCatalog(householdId: string): Promise<number> {
-  if (!supabase) return 0;
-  const { data, error } = await supabase.rpc('seed_default_shopping_catalog', {
-    p_household_id: householdId,
-  });
-  if (error) return 0;
-  return typeof data === 'number' ? data : 0;
-}
-
 export async function getCloudSessionContext(): Promise<CloudSessionContext | null> {
   if (!supabase) return null;
   const { data: sessionData } = await supabase.auth.getSession();

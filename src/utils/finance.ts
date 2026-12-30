@@ -279,19 +279,6 @@ export function getPreviousYearMonth(yearMonth: string): string {
   return addMonthsToYearMonth(yearMonth, -1);
 }
 
-/**
- * Total gastado en un mes YYYY-MM (excluye liquidaciones).
- */
-export function calculateMonthlyTotal(expenses: Expense[], yearMonth: string): number {
-  let cents = 0;
-  for (const exp of expenses) {
-    if (exp.isSettlement) continue;
-    if (yearMonth !== 'all' && exp.date.slice(0, 7) !== yearMonth) continue;
-    cents += Math.round(exp.amount * 100);
-  }
-  return cents / 100;
-}
-
 export function isExpenseCostco(exp: Expense): boolean {
   if (exp.isCostco) return true;
   return /\bcostco\b|\bkirkland\b/i.test(`${exp.title} ${exp.merchant ?? ''}`);
@@ -676,10 +663,6 @@ export function formatMoney(
   }).format(amount);
   const sym = currency.symbol?.trim() || currency.code || '€';
   return currency.position === 'before' ? `${sym}\u00A0${num}` : `${num}\u00A0${sym}`;
-}
-
-export function formatEuro(amount: number): string {
-  return formatMoney(amount, { code: 'EUR', symbol: '€', position: 'after' });
 }
 
 export function getCurrentYearMonth(): string {

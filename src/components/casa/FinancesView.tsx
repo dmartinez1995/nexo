@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   ArrowRight,
   CheckCircle2,
@@ -32,6 +32,7 @@ import type {
   SplitType,
   UserId,
 } from '../../types/nexo';
+import { formatLocalISO } from '../../utils/dates';
 import {
   addMonthsToYearMonth,
   calculateBalance,
@@ -55,12 +56,21 @@ import {
 import { FilterPillBar } from '../ui/FilterPillBar';
 import { Modal } from '../ui/Modal';
 import { SegmentedControl } from '../ui/SegmentedControl';
-import { FinanceImportModal } from './FinanceImportModal';
-import { FinanceReportsPanel } from './FinanceReportsPanel';
-import { FinanceSetupWizard } from './FinanceSetupWizard';
 import { JointFundPanel } from './JointFundPanel';
 import { RecurringExpensesPanel } from './RecurringExpensesPanel';
-import { SupermarketReceiptModal } from './SupermarketReceiptModal';
+
+const FinanceImportModal = lazy(() =>
+  import('./FinanceImportModal').then((m) => ({ default: m.FinanceImportModal }))
+);
+const FinanceReportsPanel = lazy(() =>
+  import('./FinanceReportsPanel').then((m) => ({ default: m.FinanceReportsPanel }))
+);
+const FinanceSetupWizard = lazy(() =>
+  import('./FinanceSetupWizard').then((m) => ({ default: m.FinanceSetupWizard }))
+);
+const SupermarketReceiptModal = lazy(() =>
+  import('./SupermarketReceiptModal').then((m) => ({ default: m.SupermarketReceiptModal }))
+);
 
 type FinanceSubTab = 'fondo' | 'gastos' | 'bolsillo' | 'analisis';
 type GastosInnerView = 'movimientos' | 'recurrentes';
@@ -69,10 +79,7 @@ type FundingFilter = 'all' | ExpenseFundingSource;
 const ALL_CATEGORIES = Object.keys(EXPENSE_CATEGORY_META) as ExpenseCategory[];
 const ALL_SUBCATEGORIES = Object.keys(SUBCATEGORY_META) as ExpenseSubcategory[];
 
-function todayISO(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+const todayISO = () => formatLocalISO(new Date());
 
 function triggerDownload(content: string, filename: string, mimeType: string) {
   const blob = new Blob([content], { type: mimeType });
@@ -860,11 +867,17 @@ export function FinancesView() {
           onOpenAddJointExpense={() => openAddModal('joint', 'household')}
         />
       ) : effectiveSubTab === 'analisis' ? (
-        <FinanceReportsPanel
-          selectedMonth={selectedMonth}
-          fmt={fmt}
-          defaultScope={financeMode === 'simple_personal' ? 'personal' : 'household'}
-        />
+        <Suspense
+          fallback={
+            <div className="h-44 rounded-[28px] bg-cream-deep/60 dark:bg-night-elevated/60 animate-pulse" />
+          }
+        >
+          <FinanceReportsPanel
+            selectedMonth={selectedMonth}
+            fmt={fmt}
+            defaultScope={financeMode === 'simple_personal' ? 'personal' : 'household'}
+          />
+        </Suspense>
       ) : effectiveSubTab === 'bolsillo' ? (
         <div className="space-y-3">
           <section className="rounded-[26px] nexo-glass-card border border-sky/25 p-4 flex items-center justify-between gap-3">
@@ -1594,31 +1607,35 @@ export function FinancesView() {
       </Modal>
 
       {/* Modal: Importar facturas / extractos sanitizados */}
-      <FinanceImportModal
-        open={importOpen}
-        onClose={() => setImportOpen(false)}
-        onImported={(batchId, count) => {
-          const info = { batchId, count };
-          setLastBatch(info);
-          try {
-            localStorage.setItem('nexo_last_import_batch', JSON.stringify(info));
-          } catch {
-            // Ignorar cuota
-          }
-          setLastAction({
-            label: isEn ? `Revert import (${count})` : `Revertir importación (${count})`,
-            run: () => {
-              const removed = deleteExpenseBatch(batchId);
-              setLastBatch(null);
-              localStorage.removeItem('nexo_last_import_batch');
-              pushToast(
-                isEn ? `Reverted ${removed} imported items` : `Revertidos ${removed} movimientos del lote`,
-                { emoji: '↩️', tone: 'neutral' }
-              );
-            },
-          });
-        }}
-      />
+      {importOpen && (
+        <Suspense fallback={null}>
+          <FinanceImportModal
+            open={importOpen}
+            onClose={() => setImportOpen(false)}
+            onImported={(batchId, count) => {
+              const info = { batchId, count };
+              setLastBatch(info);
+              try {
+                localStorage.setItem('nexo_last_import_batch', JSON.stringify(info));
+              } catch {
+                // Ignorar cuota
+              }
+              setLastAction({
+                label: isEn ? `Revert import (${count})` : `Revertir importación (${count})`,
+                run: () => {
+                  const removed = deleteExpenseBatch(batchId);
+                  setLastBatch(null);
+                  localStorage.removeItem('nexo_last_import_batch');
+                  pushToast(
+                    isEn ? `Reverted ${removed} imported items` : `Revertidos ${removed} movimientos del lote`,
+                    { emoji: '↩️', tone: 'neutral' }
+                  );
+                },
+              });
+            }}
+          />
+        </Suspense>
+      )}
 
       {/* Confirmación ligera: revertir última importación completa */}
       <Modal
@@ -1718,7 +1735,11 @@ export function FinancesView() {
       </Modal>
 
       {/* Asistente guiado de configuración de Finanzas */}
-      <FinanceSetupWizard open={setupOpen} onClose={() => setSetupOpen(false)} />
+      {setupOpen && (
+        <Suspense fallback={null}>
+          <FinanceSetupWizard open={setupOpen} onClose={() => setSetupOpen(false)} />
+        </Suspense>
+      )}
 
       {/* Modal: Reiniciar economía (volver a un punto o borrar todo solo en Economía) */}
       <Modal
@@ -1842,13 +1863,17 @@ export function FinancesView() {
       </Modal>
 
       {/* Modal local: Ticket de supermercado → Historial de Mercado */}
-      <SupermarketReceiptModal
-        key={receiptModalOpen ? `open-${receiptContext.date ?? ''}-${receiptContext.store ?? ''}` : 'closed'}
-        open={receiptModalOpen}
-        onClose={() => setReceiptModalOpen(false)}
-        initialDate={receiptContext.date}
-        initialStore={receiptContext.store}
-      />
+      {receiptModalOpen && (
+        <Suspense fallback={null}>
+          <SupermarketReceiptModal
+            key={`open-${receiptContext.date ?? ''}-${receiptContext.store ?? ''}`}
+            open={receiptModalOpen}
+            onClose={() => setReceiptModalOpen(false)}
+            initialDate={receiptContext.date}
+            initialStore={receiptContext.store}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

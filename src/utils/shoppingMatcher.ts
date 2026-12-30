@@ -287,10 +287,6 @@ export const ICON_CATALOG: IconEntry[] = [
   { emoji: '🛒', label: 'Compra general', category: 'despensa', tags: ['compra', 'mercado', 'super', 'general'] },
 ];
 
-export const SHOPPING_EMOJIS: string[] = Array.from(
-  new Set(ICON_CATALOG.map((item) => item.emoji))
-);
-
 function normalizeText(str: string): string {
   return str
     .toLowerCase()

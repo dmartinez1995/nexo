@@ -3,6 +3,7 @@ import { Camera, Check, Plus, ReceiptText, Sparkles, Trash2 } from 'lucide-react
 import { useNexo } from '../../context/useNexo';
 import { DEFAULT_SHOPPING_CATALOG } from '../../data/defaultCatalog';
 import type { ShoppingCategory } from '../../types/nexo';
+import { formatLocalISO } from '../../utils/dates';
 import { suggestProductMeta } from '../../utils/shoppingMatcher';
 import { calculateAvgIntervalDays } from '../../utils/shoppingSuggestions';
 import { Modal } from '../ui/Modal';
@@ -99,10 +100,7 @@ function cleanReceiptLine(line: string): string {
     .trim();
 }
 
-function todayISO(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+const todayISO = () => formatLocalISO(new Date());
 
 export function SupermarketReceiptModal({
   open,

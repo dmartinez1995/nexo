@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
@@ -41,7 +41,12 @@ import { ConfettiBurst } from '../components/ui/ConfettiBurst';
 import { FilterPillBar } from '../components/ui/FilterPillBar';
 import { Modal } from '../components/ui/Modal';
 import { SegmentedControl } from '../components/ui/SegmentedControl';
-import { FutureProjectsView } from '../components/planes/FutureProjectsView';
+
+const FutureProjectsView = lazy(() =>
+  import('../components/planes/FutureProjectsView').then((m) => ({
+    default: m.FutureProjectsView,
+  }))
+);
 
 const PLACE_CATEGORY_CHIPS = [
   'Restaurante',
@@ -625,7 +630,13 @@ export function PlanesPage() {
           )}
         </div>
       ) : subTab === 'proyectos' ? (
-        <FutureProjectsView onPromotedToDate={() => setSubTab('fechas')} />
+        <Suspense
+          fallback={
+            <div className="h-44 rounded-[28px] bg-cream-deep/60 dark:bg-night-elevated/60 animate-pulse" />
+          }
+        >
+          <FutureProjectsView onPromotedToDate={() => setSubTab('fechas')} />
+        </Suspense>
       ) : (
         <div className="space-y-3">
           <div className="flex items-center gap-2">

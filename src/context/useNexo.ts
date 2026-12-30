@@ -125,7 +125,6 @@ export interface NexoContextValue {
   ) => void;
   markQuestionPromptSeen: (userId: UserId) => void;
   setMood: (userId: UserId, moodIds: MoodId[], note: string) => void;
-  seedDefaultShoppingCatalog: () => Promise<void>;
   addCustomStore: (name: string) => void;
   removeCustomStore: (name: string) => void;
   toggleShoppingItem: (id: string) => void;

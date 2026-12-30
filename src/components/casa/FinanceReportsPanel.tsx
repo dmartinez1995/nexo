@@ -10,6 +10,7 @@ import {
   TrendingUp,
 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
+import { formatLocalISO } from '../../utils/dates';
 import {
   calculateCustomRangeReport,
   EXPENSE_CATEGORY_META,
@@ -22,33 +23,29 @@ import { FinanceAnalyticsPanel } from './FinanceAnalyticsPanel';
 
 type RangePreset = 'this_month' | 'last_month' | 'last_30' | 'quarter' | 'year' | 'custom';
 
-function toISO(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
 function getPresetRange(preset: RangePreset): { startDate: string; endDate: string } {
   const now = new Date();
   if (preset === 'this_month') {
     const start = new Date(now.getFullYear(), now.getMonth(), 1);
     const end = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-    return { startDate: toISO(start), endDate: toISO(end) };
+    return { startDate: formatLocalISO(start), endDate: formatLocalISO(end) };
   }
   if (preset === 'last_month') {
     const start = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     const end = new Date(now.getFullYear(), now.getMonth(), 0);
-    return { startDate: toISO(start), endDate: toISO(end) };
+    return { startDate: formatLocalISO(start), endDate: formatLocalISO(end) };
   }
   if (preset === 'last_30') {
     const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 29);
-    return { startDate: toISO(start), endDate: toISO(now) };
+    return { startDate: formatLocalISO(start), endDate: formatLocalISO(now) };
   }
   if (preset === 'quarter') {
     const qStart = Math.floor(now.getMonth() / 3) * 3;
     const start = new Date(now.getFullYear(), qStart, 1);
-    return { startDate: toISO(start), endDate: toISO(now) };
+    return { startDate: formatLocalISO(start), endDate: formatLocalISO(now) };
   }
   const start = new Date(now.getFullYear(), 0, 1);
-  return { startDate: toISO(start), endDate: toISO(now) };
+  return { startDate: formatLocalISO(start), endDate: formatLocalISO(now) };
 }
 
 interface FinanceReportsPanelProps {

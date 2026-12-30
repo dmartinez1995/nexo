@@ -22,6 +22,7 @@ import {
   formatShortDate,
   getVisibleExpenses,
 } from '../../utils/finance';
+import { formatLocalISO } from '../../utils/dates';
 import { getShortName } from '../../utils/names';
 import { Modal } from '../ui/Modal';
 
@@ -33,10 +34,7 @@ interface JointFundPanelProps {
   onOpenAddJointExpense: () => void;
 }
 
-function todayISO(): string {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
+const todayISO = () => formatLocalISO(new Date());
 
 function addDaysISO(baseIso: string, days: number): string {
   const [y, m, d] = baseIso.split('-').map(Number);

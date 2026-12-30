@@ -202,10 +202,6 @@ export function isPeriodTrackingActive(stage?: CycleStage): boolean {
   return stage === undefined || stage === 'regular' || stage === 'perimenopause';
 }
 
-export function isPredictionActive(stage?: CycleStage): boolean {
-  return stage === undefined || stage === 'regular';
-}
-
 export interface SymptomMeta {
   id: CycleSymptomId;
   emoji: string;

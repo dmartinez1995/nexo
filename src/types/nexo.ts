@@ -289,14 +289,6 @@ export interface FinancePreferences {
   jointAccount: JointAccountConfig;
 }
 
-export type BuiltInMoodId =
-  | 'energia'
-  | 'cansado'
-  | 'estresado'
-  | 'mimoso'
-  | 'plan'
-  | 'espacio';
-
 export type MoodId = string;
 
 export interface UserMood {
