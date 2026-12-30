@@ -1,9 +1,11 @@
 import type {
   CycleConfig,
+  CycleFlowLevel,
   CyclePhaseId,
   CycleStage,
   CycleSymptomId,
   Locale,
+  ShoppingCategory,
 } from '../types/nexo';
 import { diffDaysLocal, formatLocalISO, getTodayLocal, parseLocalDate } from './dates';
 
@@ -658,5 +660,334 @@ export function computeCyclePatterns(
       ovulation: pickTop3(counts.ovulation),
       luteal: pickTop3(counts.luteal),
     },
+  };
+}
+
+export interface FlowLevelMeta {
+  id: CycleFlowLevel;
+  dots: number;
+  labels: Record<Locale, string>;
+}
+
+export const CYCLE_FLOW_LEVELS: FlowLevelMeta[] = [
+  { id: 'spotting', dots: 1, labels: { 'es-VE': 'Manchado', 'es-ES': 'Manchado', en: 'Spotting' } },
+  { id: 'light', dots: 2, labels: { 'es-VE': 'Ligero', 'es-ES': 'Ligero', en: 'Light' } },
+  { id: 'medium', dots: 3, labels: { 'es-VE': 'Moderado', 'es-ES': 'Moderado', en: 'Medium' } },
+  { id: 'heavy', dots: 4, labels: { 'es-VE': 'Abundante', 'es-ES': 'Abundante', en: 'Heavy' } },
+];
+
+export interface PhaseGuideCopy {
+  hormones: string;
+  selfCare: string;
+  nutritionMove: string;
+  whatHelps: string[];
+  whatToAvoid: string[];
+  quickGiftItem?: { name: string; emoji: string; category: ShoppingCategory };
+}
+
+const GUIDE_MENSTRUAL_ES: PhaseGuideCopy = {
+  hormones: 'Estrógenos y progesterona están en su punto más bajo; es normal sentir menos energía y más necesidad de calma.',
+  selfCare: 'Prioriza calor local (bolsa térmica), sueño reparador y bajar el ritmo sin culpa.',
+  nutritionMove: 'Hierro, magnesio, infusiones calientes y movimiento muy suave (estiramientos o paseo corto).',
+  whatHelps: [
+    'Preparar té/infusión o dejar la bolsa térmica lista',
+    'Quitar tareas pesadas de la casa sin esperar a que lo pida',
+    'Plan tranquilo de sofá, manta y comida reconfortante',
+  ],
+  whatToAvoid: [
+    'Minimizar cólicos, cansancio o cambios de humor',
+    'Saturar el día con compromisos innecesarios',
+  ],
+  quickGiftItem: { name: 'Chocolate negro / Infusión', emoji: '🍫', category: 'despensa' },
+};
+
+const GUIDE_FOLLICULAR_ES: PhaseGuideCopy = {
+  hormones: 'Suben los estrógenos: mejora la claridad mental, el ánimo y la recuperación física.',
+  selfCare: 'Buen momento para retomar proyectos, ideas creativas o probar algo distinto.',
+  nutritionMove: 'Verduras frescas, proteína ligera y entrenamientos de fuerza o caminatas con más ritmo.',
+  whatHelps: [
+    'Proponer un plan nuevo o una salida espontánea',
+    'Avanzar juntos en algún proyecto pendiente de casa',
+    'Aprovechar su buena energía para conversar ideas futuras',
+  ],
+  whatToAvoid: [
+    'Caer en la rutina si ambos tienen ganas de variar',
+  ],
+};
+
+const GUIDE_OVULATION_ES: PhaseGuideCopy = {
+  hormones: 'Pico de estrógenos y hormona LH: suelen subir la sociabilidad, la confianza y el deseo.',
+  selfCare: 'Disfruta la chispa extra, hidrátate bien y escucha si notas molestia leve en un lado.',
+  nutritionMove: 'Alimentos frescos antioxidantes, mucha agua y ejercicio aeróbico o social.',
+  whatHelps: [
+    'Organizar una cita bonita o cena especial sin móviles',
+    'Mostrar cariño, presencia y cumplidos genuinos',
+    'Aprovechar para planes sociales o escapada de fin de semana',
+  ],
+  whatToAvoid: [
+    'Dejar pasar la semana entera en piloto automático',
+  ],
+  quickGiftItem: { name: 'Vino o postre especial', emoji: '🍷', category: 'despensa' },
+};
+
+const GUIDE_LUTEAL_ES: PhaseGuideCopy = {
+  hormones: 'La progesterona sube y luego desciende antes de la regla; es común sentir más sensibilidad, hambre o hinchazón.',
+  selfCare: 'Menos autoexigencia, más pausas, cenas ricas en fibra y buena rutina de sueño.',
+  nutritionMove: 'Carbohidratos complejos (avena, batata), agua para la retención y yoga o fuerza moderada.',
+  whatHelps: [
+    'Preguntar primero si necesita solución o solo desahogarse',
+    'Tener algo rico en casa y mantener el ambiente tranquilo',
+    'Adelantarte con recados o compras de la semana',
+  ],
+  whatToAvoid: [
+    'Tomar a la ligera o bromear con «¿estás con la regla?»',
+    'Dejar discusiones importantes para un día de cansancio alto',
+  ],
+  quickGiftItem: { name: 'Frutas frescas y chocolate', emoji: '🍓', category: 'fruta_verdura' },
+};
+
+export const CYCLE_PHASE_GUIDE: Record<CyclePhaseId, Record<Locale, PhaseGuideCopy>> = {
+  menstrual: {
+    'es-VE': GUIDE_MENSTRUAL_ES,
+    'es-ES': GUIDE_MENSTRUAL_ES,
+    en: {
+      hormones: 'Estrogen and progesterone are at their lowest; lower energy and needing calm are completely normal.',
+      selfCare: 'Prioritize warmth, restorative sleep, and a slower pace without guilt.',
+      nutritionMove: 'Iron-rich foods, magnesium, warm herbal tea, and gentle stretching or short walks.',
+      whatHelps: [
+        'Make tea or warm up a heating pad',
+        'Take heavy chores off her plate without being asked',
+        'Cozy low-key evening with comfort food',
+      ],
+      whatToAvoid: [
+        'Downplaying cramps, fatigue, or mood shifts',
+        'Packing the schedule with unnecessary errands',
+      ],
+      quickGiftItem: { name: 'Dark chocolate & herbal tea', emoji: '🍫', category: 'despensa' },
+    },
+  },
+  follicular: {
+    'es-VE': GUIDE_FOLLICULAR_ES,
+    'es-ES': GUIDE_FOLLICULAR_ES,
+    en: {
+      hormones: 'Estrogen is rising: mental clarity, mood, and physical recovery tend to feel brighter.',
+      selfCare: 'Great window for fresh projects, creative plans, and trying new routines.',
+      nutritionMove: 'Fresh veggies, lean protein, and strength training or brisk walks.',
+      whatHelps: [
+        'Suggest a new spot or spontaneous outing',
+        'Tackle a shared home project together',
+        'Talk through upcoming ideas while energy is high',
+      ],
+      whatToAvoid: ['Sticking to autopilot if you both feel like switching things up'],
+    },
+  },
+  ovulation: {
+    'es-VE': GUIDE_OVULATION_ES,
+    'es-ES': GUIDE_OVULATION_ES,
+    en: {
+      hormones: 'Estrogen and LH peak: sociability, confidence, and desire often feel highest.',
+      selfCare: 'Enjoy the spark, stay hydrated, and notice any mild one-sided twinges.',
+      nutritionMove: 'Fresh antioxidant-rich foods, plenty of water, and upbeat cardio or social plans.',
+      whatHelps: [
+        'Plan a thoughtful phone-free date night',
+        'Offer genuine affection and appreciation',
+        'Enjoy social plans or a weekend getaway',
+      ],
+      whatToAvoid: ['Letting the whole week slip by on autopilot'],
+      quickGiftItem: { name: 'Wine or favorite dessert', emoji: '🍷', category: 'despensa' },
+    },
+  },
+  luteal: {
+    'es-VE': GUIDE_LUTEAL_ES,
+    'es-ES': GUIDE_LUTEAL_ES,
+    en: {
+      hormones: 'Progesterone rises and then drops before your period; extra sensitivity, hunger, or bloating are common.',
+      selfCare: 'Ease up on perfectionism, add short breaks, and protect bedtime.',
+      nutritionMove: 'Complex carbs, plenty of water for bloating, and moderate strength or yoga.',
+      whatHelps: [
+        'Ask if she wants to vent or brainstorm solutions first',
+        'Keep favorite snacks stocked and evenings calm',
+        'Handle groceries or small chores proactively',
+      ],
+      whatToAvoid: [
+        'Joking or dismissing feelings as "just PMS"',
+        'Saving heated talks for high-fatigue days',
+      ],
+      quickGiftItem: { name: 'Fresh berries & chocolate', emoji: '🍓', category: 'fruta_verdura' },
+    },
+  },
+};
+
+export interface CycleInsights {
+  nextPeriodDateLabel: string | null;
+  fertileRangeLabel: string | null;
+  ovulationDateLabel: string | null;
+  minLength: number | null;
+  maxLength: number | null;
+  variationDays: number | null;
+  regularityLabel: string;
+  recentCycles: Array<{ startDate: string; lengthDays: number | null }>;
+  upcomingShift: {
+    daysUntil: number;
+    nextPhaseId: CyclePhaseId;
+    topHistoricalSymptoms: CycleSymptomId[];
+  } | null;
+  sevenDayOutlookHer: string;
+  sevenDayOutlookHim: string;
+}
+
+function formatShortDayMonth(iso: string, locale: Locale): string {
+  const loc = locale === 'en' ? 'en-GB' : 'es-ES';
+  return new Intl.DateTimeFormat(loc, { day: 'numeric', month: 'short' }).format(
+    parseLocalDate(iso)
+  );
+}
+
+/**
+ * Calcula predicciones legibles, regularidad histórica, próximo cambio de fase y panorama a 7 días.
+ */
+export function computeCycleInsights(
+  config: CycleConfig,
+  locale: Locale,
+  referenceDate: Date = getTodayLocal()
+): CycleInsights {
+  const isEn = locale === 'en';
+  const stage: CycleStage = config.stage ?? 'regular';
+  if (stage === 'menopause' || stage === 'paused') {
+    return {
+      nextPeriodDateLabel: null,
+      fertileRangeLabel: null,
+      ovulationDateLabel: null,
+      minLength: null,
+      maxLength: null,
+      variationDays: null,
+      regularityLabel: isEn ? 'Wellness mode' : 'Modo bienestar',
+      recentCycles: [],
+      upcomingShift: null,
+      sevenDayOutlookHer: isEn
+        ? 'Focus on rest, hot-flash comfort, and daily check-ins at your own pace.'
+        : 'Prioriza descanso, confort y registro tranquilo a tu ritmo.',
+      sevenDayOutlookHim: isEn
+        ? 'Small everyday comforts and checking in on sleep mean the most right now.'
+        : 'Los pequeños gestos de confort y preguntar cómo descansó suman mucho.',
+    };
+  }
+
+  const status = calculateCycleStatus(config, referenceDate);
+  const wins = predictNextCycles(config, 2, referenceDate);
+  const todayISO = formatLocalISO(referenceDate);
+
+  // Próximo periodo futuro
+  const nextPeriodWin = wins.find((w) => w.periodStart > todayISO) ?? wins[1] ?? wins[0];
+  const nextPeriodDateLabel = nextPeriodWin
+    ? formatShortDayMonth(nextPeriodWin.periodStart, locale)
+    : null;
+
+  // Próxima ventana fértil / ovulación
+  const nextFertileWin = wins.find((w) => w.fertileEnd >= todayISO) ?? wins[0];
+  const fertileRangeLabel = nextFertileWin
+    ? `${formatShortDayMonth(nextFertileWin.fertileStart, locale)} – ${formatShortDayMonth(nextFertileWin.fertileEnd, locale)}`
+    : null;
+  const ovulationDateLabel = nextFertileWin
+    ? formatShortDayMonth(nextFertileWin.ovulationDate, locale)
+    : null;
+
+  // Historial de duraciones y regularidad
+  const sortedHist = [...(config.periodHistory ?? [])].sort((a, b) =>
+    a.startDate.localeCompare(b.startDate)
+  );
+  const computedLengths: number[] = [];
+  const recentCycles: Array<{ startDate: string; lengthDays: number | null }> = [];
+  for (let i = 0; i < sortedHist.length; i++) {
+    let len: number | null = sortedHist[i].lengthDays ?? null;
+    if (i > 0) {
+      const diff = diffDaysLocal(
+        parseLocalDate(sortedHist[i].startDate),
+        parseLocalDate(sortedHist[i - 1].startDate)
+      );
+      if (diff >= 18 && diff <= 60) {
+        computedLengths.push(diff);
+        len = diff;
+      }
+    }
+    recentCycles.push({ startDate: sortedHist[i].startDate, lengthDays: len });
+  }
+  const minLength = computedLengths.length >= 2 ? Math.min(...computedLengths) : null;
+  const maxLength = computedLengths.length >= 2 ? Math.max(...computedLengths) : null;
+  const variationDays =
+    minLength !== null && maxLength !== null ? maxLength - minLength : null;
+
+  let regularityLabel = isEn ? 'Calculating…' : 'Calculando…';
+  if (stage === 'perimenopause') {
+    regularityLabel = isEn ? 'Variable (expected)' : 'Variable (esperado)';
+  } else if (variationDays !== null) {
+    if (variationDays <= 2) regularityLabel = isEn ? `Regular (±${variationDays}d)` : `Regular (±${variationDays}d)`;
+    else if (variationDays <= 5) regularityLabel = isEn ? `Slightly varied (±${variationDays}d)` : `Algo variable (±${variationDays}d)`;
+    else regularityLabel = isEn ? `Variable (±${variationDays}d)` : `Variable (±${variationDays}d)`;
+  }
+
+  // Próximo cambio de fase en los siguientes 1..4 días + síntomas frecuentes de esa fase
+  const patterns = computeCyclePatterns(config);
+  let upcomingShift: CycleInsights['upcomingShift'] = null;
+  for (let d = 1; d <= 4; d++) {
+    const futureDay = ((status.dayOfCycle - 1 + d) % status.cycleLength) + 1;
+    const futurePhase = getPhaseForDay(futureDay, status.cycleLength, status.periodLength);
+    if (futurePhase !== status.phase.id) {
+      upcomingShift = {
+        daysUntil: d,
+        nextPhaseId: futurePhase,
+        topHistoricalSymptoms: patterns.topSymptomsByPhase[futurePhase]
+          .slice(0, 2)
+          .map((x) => x.id),
+      };
+      break;
+    }
+  }
+
+  // Panorama de 7 días para ella y él
+  let sevenDayOutlookHer = '';
+  let sevenDayOutlookHim = '';
+  if (status.daysUntilNextPeriod <= 7) {
+    sevenDayOutlookHer = isEn
+      ? `Period estimated around ${nextPeriodDateLabel ?? ''} (${status.daysUntilNextPeriod}d). Good week to rest & prep comforts.`
+      : `Regla estimada hacia el ${nextPeriodDateLabel ?? ''} (${status.daysUntilNextPeriod}d). Buena semana para bajar el ritmo y cuidarte.`;
+    sevenDayOutlookHim = isEn
+      ? `Period may start in ~${status.daysUntilNextPeriod} days. Extra patience and cozy home plans help a lot.`
+      : `Su periodo podría llegar en ~${status.daysUntilNextPeriod} días. Paciencia extra y planes tranquilos ayudan mucho.`;
+  } else if (status.phase.id === 'follicular' || status.phase.id === 'ovulation') {
+    sevenDayOutlookHer = isEn
+      ? `Higher-energy week ahead. Fertile window around ${fertileRangeLabel ?? 'soon'}.`
+      : `Semana de buena energía. Ventana fértil estimada: ${fertileRangeLabel ?? 'próxima'}.`;
+    sevenDayOutlookHim = isEn
+      ? 'Bright energy window — great week for a date night, outing, or shared project.'
+      : 'Semana con energía alta: ideal para una cita, salida especial o avanzar un plan juntos.';
+  } else if (status.phase.id === 'menstrual') {
+    sevenDayOutlookHer = isEn
+      ? 'Transitioning into brighter follicular energy over the next few days.'
+      : 'En pocos días irás recuperando energía hacia la fase folicular.';
+    sevenDayOutlookHim = isEn
+      ? 'Comfort and warm support now; energy usually bounces back in a few days.'
+      : 'Ahora toca calma y mimo; en unos días suele volver la energía con fuerza.';
+  } else {
+    sevenDayOutlookHer = isEn
+      ? 'Steady luteal days ahead. Keep hydration and sleep consistent.'
+      : 'Días tranquilos de fase lútea. Prioriza hidratación y buen descanso.';
+    sevenDayOutlookHim = isEn
+      ? 'Keep plans light and supportive this week.'
+      : 'Buena semana para planes ligeros, escucha y detalles sencillos.';
+  }
+
+  return {
+    nextPeriodDateLabel,
+    fertileRangeLabel,
+    ovulationDateLabel,
+    minLength,
+    maxLength,
+    variationDays,
+    regularityLabel,
+    recentCycles: recentCycles.slice(-5).reverse(),
+    upcomingShift,
+    sevenDayOutlookHer,
+    sevenDayOutlookHim,
   };
 }

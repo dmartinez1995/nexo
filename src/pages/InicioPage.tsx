@@ -38,6 +38,11 @@ import {
   getVisibleExpenses,
 } from '../utils/finance';
 import { getShortName } from '../utils/names';
+import {
+  calculateCycleStatus,
+  computeCycleInsights,
+  CYCLE_STAGE_META,
+} from '../utils/cycle';
 import { CareTasksCard } from '../components/inicio/CareTasksCard';
 import { CycleModule } from '../components/inicio/CycleModule';
 import { QuestionFlowModal } from '../components/questions/QuestionFlowModal';
@@ -204,6 +209,37 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
     [t.dateLocale, todayDate]
   );
 
+  const cycle = state.settings.cycle;
+  const isCycleOwner = state.activeUserId === cycle.ownerId;
+  const cycleQuick = useMemo(() => {
+    if (!cycle.enabled) return null;
+    const stage = cycle.stage ?? 'regular';
+    const stageMeta = CYCLE_STAGE_META[stage];
+    const stageCopy = stageMeta.copy[locale];
+    const isWellness = stage === 'menopause' || stage === 'paused';
+    const status = calculateCycleStatus(cycle);
+    const insights = computeCycleInsights(cycle, locale);
+    const phaseLabel = t.cyclePhases[status.phase.id].label;
+    return {
+      isWellness,
+      stage,
+      stageLabel: stageCopy.label,
+      stageEmoji: stageMeta.emoji,
+      phaseEmoji: status.phase.emoji,
+      phaseLabel,
+      dayOfCycle: status.dayOfCycle,
+      nextPeriodDateLabel: insights.nextPeriodDateLabel,
+      softBg: isWellness ? stageMeta.softBgClass : status.phase.softBgClass,
+      textCls: isWellness ? stageMeta.textColorClass : status.phase.textColorClass,
+      outlook: isCycleOwner ? insights.sevenDayOutlookHer : insights.sevenDayOutlookHim,
+    };
+  }, [cycle, isCycleOwner, locale, t.cyclePhases]);
+
+  const scrollToCycle = () => {
+    const el = document.getElementById('cycle-module');
+    el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const openMoodModal = () => {
     const current = state.moods[state.activeUserId];
     const ids = current.moodIds?.length > 0 ? current.moodIds : [current.moodId];
@@ -269,6 +305,44 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
           {t.inicio.subtitle} {getShortName(partnerUser.name)} · {getShortName(activeUser.name)}.
         </p>
       </section>
+
+      {/* Acceso rápido inteligente al Ciclo / Bienestar */}
+      {cycleQuick && (
+        <button
+          id="inicio-cycle-quick-pill"
+          type="button"
+          onClick={scrollToCycle}
+          className="w-full text-left rounded-[24px] nexo-glass-card border px-3.5 py-2.5 flex items-center justify-between gap-2.5 nexo-tactile"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-9 h-9 rounded-2xl shrink-0 flex items-center justify-center text-[18px] ${cycleQuick.softBg}`}
+            >
+              {cycleQuick.isWellness ? cycleQuick.stageEmoji : cycleQuick.phaseEmoji}
+            </span>
+            <div className="min-w-0">
+              <p className={`text-[12px] font-extrabold leading-tight truncate ${cycleQuick.textCls}`}>
+                {cycleQuick.isWellness
+                  ? cycleQuick.stageLabel
+                  : isCycleOwner
+                  ? `${isEn ? 'Day' : 'Día'} ${cycleQuick.dayOfCycle} · ${cycleQuick.phaseLabel}`
+                  : `${getShortName(state.users[cycle.ownerId].name)} · ${cycleQuick.phaseLabel}`}
+                {!cycleQuick.isWellness && cycleQuick.nextPeriodDateLabel && isCycleOwner && (
+                  <span className="text-ink-soft dark:text-night-muted font-semibold">
+                    {' '}· ~{cycleQuick.nextPeriodDateLabel}
+                  </span>
+                )}
+              </p>
+              <p className="text-[11px] text-ink-soft dark:text-night-muted truncate mt-0.5">
+                {cycleQuick.outlook}
+              </p>
+            </div>
+          </div>
+          <span className="shrink-0 px-2.5 py-1 rounded-full bg-cream-deep dark:bg-night-elevated text-[11px] font-bold text-ink dark:text-night-ink">
+            {isCycleOwner ? (isEn ? 'Log today' : 'Registrar') : isEn ? 'Guide' : 'Ver guía'}
+          </span>
+        </button>
+      )}
 
       {/* Grid adaptativo: 1 columna en móvil vertical, 2 columnas en tablet / escritorio */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5 items-start">
@@ -593,8 +667,8 @@ export function InicioPage({ onNavigateTab, onNavigateCasa }: InicioPageProps) {
           <CareTasksCard />
         </div>
 
-        {/* Columna derecha en tablet/escritorio: Módulo completo del Ciclo */}
-        <div>
+        {/* Columna derecha en tablet/escritorio; primero en móvil para la propietaria */}
+        <div className={isCycleOwner ? 'order-first md:order-none' : ''}>
           <CycleModule />
         </div>
       </div>

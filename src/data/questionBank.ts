@@ -601,7 +601,7 @@ export const QUESTION_BANK: BankQuestion[] = [
       en: 'What is your ultimate homemade comfort meal?',
     },
     placeholder: {
-      'es-VE': 'Ej: Arepa de reina pepiada, pasta, pabellón...',
+      'es-VE': 'Ej: Cachapa con queso, pasta, sushi, hamburguesa...',
       'es-ES': 'Ej: Tortilla de patatas, pasta al pesto...',
       en: 'E.g. Homemade ramen, tacos, creamy pasta...',
     },

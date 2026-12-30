@@ -319,11 +319,14 @@ export type CycleSymptomId =
   | 'dolor_articular'
   | 'revision_medica';
 
+export type CycleFlowLevel = 'spotting' | 'light' | 'medium' | 'heavy';
+
 export interface CycleDailyLog {
   date: string; // YYYY-MM-DD
   symptoms: CycleSymptomId[];
   note: string;
   isPeriodDay?: boolean;
+  flowLevel?: CycleFlowLevel;
 }
 
 export interface CyclePeriodRecord {

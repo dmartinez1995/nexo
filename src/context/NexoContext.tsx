@@ -57,6 +57,7 @@ import type {
   CloudSyncStatus,
   CurrencyConfig,
   CycleConfig,
+  CycleFlowLevel,
   CyclePrivacy,
   CycleSymptomId,
   Expense,
@@ -152,6 +153,7 @@ type Action =
   | { type: 'TOGGLE_CYCLE_SYMPTOM'; dateISO: string; symptomId: CycleSymptomId }
   | { type: 'SAVE_CYCLE_NOTE'; dateISO: string; note: string }
   | { type: 'TOGGLE_CYCLE_PERIOD_DAY'; dateISO: string }
+  | { type: 'SET_CYCLE_FLOW_LEVEL'; dateISO: string; flowLevel: CycleFlowLevel | undefined }
   | { type: 'UPDATE_CYCLE_PRIVACY'; patch: Partial<CyclePrivacy> }
   | { type: 'START_PERIOD_TODAY'; dateISO: string; recordId: string }
   | { type: 'UPDATE_HOUSEHOLD'; patch: Partial<HouseholdProfile> }
@@ -611,6 +613,31 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       };
     }
 
+    case 'SET_CYCLE_FLOW_LEVEL': {
+      const existing = state.settings.cycle.dailyLogs[action.dateISO] ?? {
+        date: action.dateISO,
+        symptoms: [],
+        note: '',
+      };
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          cycle: {
+            ...state.settings.cycle,
+            dailyLogs: {
+              ...state.settings.cycle.dailyLogs,
+              [action.dateISO]: {
+                ...existing,
+                isPeriodDay: true,
+                flowLevel: action.flowLevel,
+              },
+            },
+          },
+        },
+      };
+    }
+
     case 'UPDATE_CYCLE_PRIVACY':
       return {
         ...state,
@@ -794,9 +821,17 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       setPendingSyncCount(countOpsForHousehold(cloud.householdId));
       if (outcome === 'synced') setSyncStatus('synced');
       else if (outcome === 'queued') setSyncStatus('offline');
-      else setSyncStatus('error');
+      else {
+        setSyncStatus('error');
+        pushToast(
+          locale === 'en'
+            ? 'Could not save to cloud. Check connection or tap Sync.'
+            : 'No se pudo guardar en la nube. Revisa tu conexión o pulsa Sincronizar.',
+          { emoji: '⚠️', tone: 'neutral' }
+        );
+      }
     });
-  }, []);
+  }, [locale, pushToast]);
 
   const detachRealtime = useCallback(() => {
     if (unsubRealtimeRef.current) {
@@ -2797,7 +2832,23 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       const existing = stateRef.current.settings.cycle.dailyLogs[dateISO];
       const nextVal = !existing?.isPeriodDay;
       dispatch({ type: 'TOGGLE_CYCLE_PERIOD_DAY', dateISO });
-      syncOp('UPSERT_CYCLE_PERIOD_DAY', { log_date: dateISO, is_period_day: nextVal });
+      syncOp('UPSERT_CYCLE_PERIOD_DAY', {
+        log_date: dateISO,
+        is_period_day: nextVal,
+        flow_level: nextVal ? (existing?.flowLevel ?? null) : null,
+      });
+    },
+    [syncOp]
+  );
+
+  const setCycleFlowLevel = useCallback(
+    (dateISO: string, flowLevel: CycleFlowLevel | undefined) => {
+      dispatch({ type: 'SET_CYCLE_FLOW_LEVEL', dateISO, flowLevel });
+      syncOp('UPSERT_CYCLE_PERIOD_DAY', {
+        log_date: dateISO,
+        is_period_day: true,
+        flow_level: flowLevel ?? null,
+      });
     },
     [syncOp]
   );
@@ -3083,6 +3134,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       toggleCycleSymptom,
       saveCycleDailyNote,
       toggleCyclePeriodDay,
+      setCycleFlowLevel,
       updateCyclePrivacy,
       startPeriodToday,
       updateHousehold,
@@ -3177,6 +3229,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       toggleCycleSymptom,
       saveCycleDailyNote,
       toggleCyclePeriodDay,
+      setCycleFlowLevel,
       updateCyclePrivacy,
       startPeriodToday,
       updateHousehold,

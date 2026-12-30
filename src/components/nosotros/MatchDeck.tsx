@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
+import { DEFAULT_MATCH_IDEAS } from '../../data/matchPlansCatalog';
 import type { MatchCategory, MatchIdea } from '../../types/nexo';
 import { getShortName } from '../../utils/names';
 import { ConfettiBurst } from '../ui/ConfettiBurst';
@@ -51,6 +52,7 @@ export function MatchDeck() {
     resetMatchVote,
     saveMatchToBucket,
     addMatchIdea,
+    pushToast,
   } = useNexo();
 
   const isEn = locale === 'en';
@@ -79,6 +81,34 @@ export function MatchDeck() {
   const votingLockRef = useRef(false);
 
   const activeId = state.activeUserId;
+
+  const missingCuratedIdeas = useMemo(() => {
+    const existingIds = new Set(state.matchIdeas.map((m) => m.id));
+    const existingTitles = new Set(
+      state.matchIdeas.map((m) => m.title.trim().toLowerCase())
+    );
+    return DEFAULT_MATCH_IDEAS.filter(
+      (c) => !existingIds.has(c.id) && !existingTitles.has(c.title.trim().toLowerCase())
+    );
+  }, [state.matchIdeas]);
+
+  const handleLoadCuratedIdeas = () => {
+    if (missingCuratedIdeas.length === 0) return;
+    for (const idea of missingCuratedIdeas) {
+      addMatchIdea({
+        title: idea.title,
+        description: idea.description,
+        category: idea.category,
+        emoji: idea.emoji,
+      });
+    }
+    pushToast(
+      isEn
+        ? `Added ${missingCuratedIdeas.length} new date ideas!`
+        : `¡Cargadas ${missingCuratedIdeas.length} ideas nuevas!`,
+      { emoji: '✨', tone: 'success' }
+    );
+  };
 
   const pendingCards = useMemo(() => {
     return state.matchIdeas.filter((idea) => {
@@ -436,7 +466,20 @@ export function MatchDeck() {
           <p className="text-[12.5px] text-ink-soft dark:text-night-muted">
             {t.nosotros.allVotedSub} ({getShortName(partnerUser.name)})
           </p>
-          <div className="flex items-center justify-center gap-2 pt-1">
+          <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+            {missingCuratedIdeas.length > 0 && (
+              <button
+                id="match-load-curated-btn"
+                type="button"
+                onClick={handleLoadCuratedIdeas}
+                className="px-4 py-2 rounded-2xl bg-sage text-white text-[12.5px] font-bold flex items-center gap-1.5 hover:brightness-95 transition-all"
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                {isEn
+                  ? `Load new ideas (+${missingCuratedIdeas.length})`
+                  : `Cargar nuevas ideas (+${missingCuratedIdeas.length})`}
+              </button>
+            )}
             <button
               type="button"
               onClick={handleResetMyVotes}

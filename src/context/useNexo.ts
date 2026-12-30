@@ -9,6 +9,7 @@ import type {
   CloudSyncStatus,
   CurrencyConfig,
   CycleConfig,
+  CycleFlowLevel,
   CyclePrivacy,
   CycleSymptomId,
   Expense,
@@ -200,6 +201,7 @@ export interface NexoContextValue {
   toggleCycleSymptom: (dateISO: string, symptomId: CycleSymptomId) => void;
   saveCycleDailyNote: (dateISO: string, note: string) => void;
   toggleCyclePeriodDay: (dateISO: string) => void;
+  setCycleFlowLevel: (dateISO: string, flowLevel: CycleFlowLevel | undefined) => void;
   updateCyclePrivacy: (patch: Partial<CyclePrivacy>) => void;
   startPeriodToday: () => void;
   updateHousehold: (patch: Partial<HouseholdProfile>) => void;

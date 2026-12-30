@@ -72,6 +72,55 @@ const SVG_SPECS: Record<string, { bg: string; render: () => ReactNode }> = {
       </g>
     ),
   },
+  'lechosa': {
+    bg: '#FFF7ED',
+    render: () => (
+      <g transform="rotate(-18 20 20)">
+        <path
+          d="M20 5c4.5 0 7.5 4.2 8.8 10.2C30.3 22 27.6 33 20 33S9.7 22 11.2 15.2C12.5 9.2 15.5 5 20 5z"
+          fill="#65A30D"
+          stroke="#3F6212"
+          strokeWidth="1.5"
+        />
+        <path
+          d="M20 7.4c3.4 0 5.8 3.4 6.8 8.2 1.2 5.7-.9 15-6.8 15s-8-9.3-6.8-15c1-4.8 3.4-8.2 6.8-8.2z"
+          fill="#FB923C"
+        />
+        <path
+          d="M20 11.2c2.1 0 3.7 2.4 4.2 5.8.6 4.1-.6 10.2-4.2 10.2s-4.8-6.1-4.2-10.2c.5-3.4 2.1-5.8 4.2-5.8z"
+          fill="#FDBA74"
+        />
+        <ellipse cx="20" cy="20.2" rx="3.1" ry="6.2" fill="#FFF7ED" opacity="0.55" />
+        <circle cx="19" cy="16" r="1.25" fill="#292524" />
+        <circle cx="21.2" cy="17.2" r="1.2" fill="#1C1917" />
+        <circle cx="18.7" cy="19.3" r="1.25" fill="#1C1917" />
+        <circle cx="21.1" cy="20.5" r="1.2" fill="#292524" />
+        <circle cx="19.1" cy="22.4" r="1.2" fill="#292524" />
+        <circle cx="21" cy="23.6" r="1.15" fill="#1C1917" />
+        <circle cx="19.9" cy="25.2" r="1.05" fill="#292524" />
+      </g>
+    ),
+  },
+  'yuca': {
+    bg: '#FEF3C7',
+    render: () => (
+      <g transform="rotate(-24 20 20)">
+        <path
+          d="M6 19.5c0-2.5 2.5-4.4 6.5-4.8l14.5-.8c3.6-.2 6.8 2.2 6.8 5.6s-3.2 5.8-6.8 5.6l-14.5-.8C8.5 23.9 6 22 6 19.5z"
+          fill="#78492A"
+          stroke="#4A2B16"
+          strokeWidth="1.5"
+        />
+        <path d="M11.5 16.5c1.5 1.8 1.5 4.2 0 6" fill="none" stroke="#5A351C" strokeWidth="1.2" strokeLinecap="round" />
+        <path d="M16.5 15.8c1.6 2.2 1.6 5.2 0 7.4" fill="none" stroke="#5A351C" strokeWidth="1.2" strokeLinecap="round" />
+        <path d="M21.5 15.4c1.3 1.9 1.3 6.3 0 8.2" fill="none" stroke="#5A351C" strokeWidth="1.1" strokeLinecap="round" />
+        <path d="M8.5 19.5l-3-.8M8.5 20.5l-2.5 1.3" stroke="#4A2B16" strokeWidth="1.2" strokeLinecap="round" />
+        <ellipse cx="28.8" cy="19.5" rx="4.4" ry="5.5" fill="#FDE68A" stroke="#92400E" strokeWidth="1.2" />
+        <ellipse cx="29.1" cy="19.5" rx="3.4" ry="4.5" fill="#FFFDF7" />
+        <circle cx="29.1" cy="19.5" r="0.9" fill="#E7E0D0" />
+      </g>
+    ),
+  },
   'panales': {
     bg: '#E0F2FE',
     render: () => (

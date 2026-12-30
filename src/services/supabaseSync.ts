@@ -3,6 +3,7 @@ import type {
   BucketItem,
   CareTask,
   CycleDailyLog,
+  CycleFlowLevel,
   CyclePeriodRecord,
   CycleStage,
   CycleSymptomId,
@@ -236,6 +237,7 @@ export interface CyclePeriodDayRow {
   household_id: string;
   log_date: string;
   is_period_day: boolean;
+  flow_level?: CycleFlowLevel | null;
 }
 
 export interface CycleDaySymptomsRow {
@@ -595,7 +597,16 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     return dailyLogs[dateISO];
   };
   for (const pd of bundle.cyclePeriodDays) {
-    ensureLog(pd.log_date).isPeriodDay = Boolean(pd.is_period_day);
+    const entry = ensureLog(pd.log_date);
+    entry.isPeriodDay = Boolean(pd.is_period_day);
+    if (
+      pd.flow_level === 'spotting' ||
+      pd.flow_level === 'light' ||
+      pd.flow_level === 'medium' ||
+      pd.flow_level === 'heavy'
+    ) {
+      entry.flowLevel = pd.flow_level;
+    }
   }
   for (const sy of bundle.cycleDaySymptoms) {
     ensureLog(sy.log_date).symptoms = Array.isArray(sy.symptoms) ? sy.symptoms : [];
@@ -1254,6 +1265,7 @@ export async function runOrQueueSyncOp(
       enqueueOp(householdId, op, payload);
       return 'queued';
     }
+    console.warn('[Nexo Sync]', op, err);
     return 'error';
   }
 }
@@ -1709,7 +1721,12 @@ export async function migrateLocalStateToCloud(
     const logEntries = Object.values(cyc.dailyLogs);
     const periodDayRows = logEntries
       .filter((l) => l.isPeriodDay)
-      .map((l) => ({ household_id: householdId, log_date: l.date, is_period_day: true }));
+      .map((l) => ({
+        household_id: householdId,
+        log_date: l.date,
+        is_period_day: true,
+        flow_level: l.flowLevel ?? null,
+      }));
     if (periodDayRows.length > 0) {
       await supabase
         .from('cycle_period_days')
