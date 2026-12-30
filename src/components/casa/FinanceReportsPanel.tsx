@@ -18,6 +18,7 @@ import {
   SUBCATEGORY_META,
   type ReportScopeFilter,
 } from '../../utils/finance';
+import { getShortName } from '../../utils/names';
 import { exportSanitizedExpensesCsv } from '../../utils/statementParser';
 import { FinanceAnalyticsPanel } from './FinanceAnalyticsPanel';
 
@@ -259,6 +260,79 @@ export function FinanceReportsPanel({
             </div>
           </div>
         )}
+
+        {/* Origen del gasto: separa Cuenta conjunta (ambos) de aportes personales */}
+        {report.total > 0 && scope !== 'personal' && (
+          <div
+            id="report-source-breakdown"
+            className="pt-2.5 border-t border-line/60 dark:border-night-line space-y-1.5"
+          >
+            <p className="text-[10.5px] font-bold uppercase tracking-wide text-ink-soft dark:text-night-muted">
+              {isEn ? 'Expense source' : 'Origen del gasto'}
+            </p>
+            <div className="space-y-1.5 text-[11.5px]">
+              {report.sourceBreakdown.jointTotal > 0 && (
+                <div className="rounded-xl bg-sage-soft/65 dark:bg-sage/15 border border-sage/25 px-3 py-2 space-y-0.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-sage dark:text-sage-light">
+                      💳 {isEn ? 'Joint account (both)' : 'Cuenta conjunta (ambos)'}
+                    </span>
+                    <span className="font-extrabold text-ink dark:text-night-ink tabular-nums">
+                      {fmt(report.sourceBreakdown.jointTotal)} (
+                      {Math.round((report.sourceBreakdown.jointTotal / report.total) * 100)}%)
+                    </span>
+                  </div>
+                  <p className="text-[10.5px] text-ink-soft dark:text-night-muted">
+                    {isEn
+                      ? `${report.sourceBreakdown.jointCount} movements attributed to the shared fund, not to one person.`
+                      : `${report.sourceBreakdown.jointCount} movimientos imputados al fondo común, sin atribuirlos a una sola persona.`}
+                  </p>
+                </div>
+              )}
+
+              {report.sourceBreakdown.personalHouseholdTotal > 0 && (
+                <div className="rounded-xl bg-cream/75 dark:bg-night-elevated border border-line/70 dark:border-night-line px-3 py-2 space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-bold text-ink dark:text-night-ink">
+                      🏠{' '}
+                      {isEn
+                        ? 'Paid personally for household'
+                        : 'Pagado desde cuentas personales para la casa'}
+                    </span>
+                    <span className="font-extrabold text-ink dark:text-night-ink tabular-nums">
+                      {fmt(report.sourceBreakdown.personalHouseholdTotal)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 text-[10.5px] font-semibold tabular-nums">
+                    {report.sourceBreakdown.personalHouseholdByUser.A > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-white dark:bg-night-surface border border-line/70 dark:border-night-line text-ink-soft dark:text-night-muted">
+                        {getShortName(state.users.A.name)}:{' '}
+                        {fmt(report.sourceBreakdown.personalHouseholdByUser.A)}
+                      </span>
+                    )}
+                    {report.sourceBreakdown.personalHouseholdByUser.B > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-white dark:bg-night-surface border border-line/70 dark:border-night-line text-ink-soft dark:text-night-muted">
+                        {getShortName(state.users.B.name)}:{' '}
+                        {fmt(report.sourceBreakdown.personalHouseholdByUser.B)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {scope === 'all' && report.sourceBreakdown.personalPrivateTotal > 0 && (
+                <div className="flex items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-sky-soft/60 dark:bg-sky/15 border border-sky/25 text-sky dark:text-sky-light">
+                  <span className="font-bold">
+                    🔒 {isEn ? 'Your private pocket' : 'Tu bolsillo privado'}
+                  </span>
+                  <span className="font-extrabold tabular-nums">
+                    {fmt(report.sourceBreakdown.personalPrivateTotal)}
+                  </span>
+                </div>
+              )}
+            </div>
+          </div>
+        )}
       </section>
 
       {/* ¿Qué podemos mejorar? */}
@@ -408,7 +482,9 @@ export function FinanceReportsPanel({
             ? '▸ Show monthly envelopes & Costco tracker'
             : '▸ Ver sobres mensuales y Costco'}
         </button>
-        {showEnvelopes && <FinanceAnalyticsPanel selectedMonth={selectedMonth} fmt={fmt} />}
+        {showEnvelopes && (
+          <FinanceAnalyticsPanel selectedMonth={selectedMonth} fmt={fmt} scope={scope} />
+        )}
       </div>
     </div>
   );

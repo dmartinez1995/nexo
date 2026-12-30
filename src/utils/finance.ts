@@ -713,6 +713,14 @@ export interface CustomRangeReport {
     repeatedSubscriptions: { name: string; amount: number; count: number }[];
     personalAdvances: { total: number; count: number };
   };
+  sourceBreakdown: {
+    jointTotal: number;
+    jointCount: number;
+    personalHouseholdTotal: number;
+    personalHouseholdByUser: Record<UserId, number>;
+    personalPrivateTotal: number;
+    personalPrivateCount: number;
+  };
 }
 
 function shiftIsoDays(iso: string, deltaDays: number): string {
@@ -731,7 +739,7 @@ function diffDaysInclusive(start: string, end: string): number {
   return Math.max(1, Math.round((b - a) / 86400000) + 1);
 }
 
-function matchesReportScope(exp: Expense, scopeFilter: ReportScopeFilter): boolean {
+export function matchesReportScope(exp: Expense, scopeFilter: ReportScopeFilter): boolean {
   const isPersonal = exp.expenseScope === 'personal' || Boolean(exp.isPrivate);
   if (scopeFilter === 'all') return true;
   if (scopeFilter === 'personal') return isPersonal;
@@ -768,6 +776,12 @@ export function calculateCustomRangeReport(
   let smallCents = 0;
   let advancesCount = 0;
   let advancesCents = 0;
+  let jointCents = 0;
+  let jointCount = 0;
+  let personalHouseholdCents = 0;
+  const personalHouseholdByUserCents: Record<UserId, number> = { A: 0, B: 0 };
+  let personalPrivateCents = 0;
+  let personalPrivateCount = 0;
 
   const catCents: Record<ExpenseCategory, number> = {
     supermercado: 0,
@@ -819,7 +833,16 @@ export function calculateCustomRangeReport(
     const prevSub = subCandidateMap.get(bucketKey) ?? { name: mName, amountCents: cents, count: 0 };
     subCandidateMap.set(bucketKey, { ...prevSub, count: prevSub.count + 1 });
 
-    if (exp.fundingSource !== 'joint' && exp.expenseScope !== 'personal' && !exp.isPrivate) {
+    const isPersonalExp = exp.expenseScope === 'personal' || Boolean(exp.isPrivate);
+    if (isPersonalExp) {
+      personalPrivateCents += cents;
+      personalPrivateCount++;
+    } else if (exp.fundingSource === 'joint') {
+      jointCents += cents;
+      jointCount++;
+    } else {
+      personalHouseholdCents += cents;
+      personalHouseholdByUserCents[exp.paidBy] += cents;
       advancesCount++;
       advancesCents += cents;
     }
@@ -912,6 +935,17 @@ export function calculateCustomRangeReport(
       categorySpikes,
       repeatedSubscriptions,
       personalAdvances: { total: advancesCents / 100, count: advancesCount },
+    },
+    sourceBreakdown: {
+      jointTotal: jointCents / 100,
+      jointCount,
+      personalHouseholdTotal: personalHouseholdCents / 100,
+      personalHouseholdByUser: {
+        A: personalHouseholdByUserCents.A / 100,
+        B: personalHouseholdByUserCents.B / 100,
+      },
+      personalPrivateTotal: personalPrivateCents / 100,
+      personalPrivateCount,
     },
   };
 }

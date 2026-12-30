@@ -709,11 +709,11 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                   <span>
                     {isEn ? (
                       <>
-                        Upload <strong>one CSV per account</strong> (personal accounts first, joint last). IBANs, income, and transfers between your own accounts are filtered automatically.
+                        Upload <strong>one CSV per account</strong> (personal accounts first, joint last — <em>no need to separate who swiped on the joint account</em>). IBANs, income, and transfers between your own accounts are filtered automatically.
                       </>
                     ) : (
                       <>
-                        Sube <strong>un CSV por cuenta</strong> (primero tus personales, al final la conjunta). Nexo oculta IBAN/tarjetas y excluye ingresos y traspasos entre vuestras cuentas automáticamente.
+                        Sube <strong>un CSV por cuenta</strong> (primero tus personales, al final la conjunta — <em>en la conjunta no hace falta separar quién usó la tarjeta</em>). Nexo oculta IBAN/tarjetas y excluye ingresos y traspasos entre vuestras cuentas automáticamente.
                       </>
                     )}
                   </span>
@@ -820,7 +820,9 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                 💳 {isEn ? 'Joint account' : 'Cuenta conjunta'}
               </p>
               <p className="text-[10.5px] opacity-85 mt-0.5 leading-tight">
-                {isEn ? 'Shared household fund' : 'Fondo común del hogar'}
+                {isEn
+                  ? 'Shared fund (both · no need to split who paid)'
+                  : 'Fondo común (ambos · no hace falta separar quién pagó)'}
               </p>
             </button>
           </div>
@@ -1028,28 +1030,38 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
             ))}
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-[11px] font-semibold text-ink-soft">
-              {isEn ? 'Paid by:' : 'Pagó:'}
-            </span>
-            {(['A', 'B'] as UserId[]).map((uid) => (
-              <button
-                key={uid}
-                type="button"
-                onClick={() => {
-                  setDefaultPaidBy(uid);
-                  setDrafts((prev) => prev.map((d) => ({ ...d, paidBy: uid })));
-                }}
-                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
-                  defaultPaidBy === uid
-                    ? 'bg-ink text-white dark:bg-night-ink dark:text-ink border-transparent'
-                    : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft'
-                }`}
-              >
-                {getShortName(state.users[uid].name)}
-              </button>
-            ))}
-          </div>
+          {defaultFundingSource === 'joint' ? (
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-sage-soft dark:bg-sage/20 border border-sage/30 text-[11px] font-bold text-sage dark:text-sage-light">
+              <span>
+                {isEn
+                  ? '💳 Paid by: Joint account (both · not tied to one person)'
+                  : '💳 Pagado por: Cuenta conjunta (ambos · sin asignar a una sola persona)'}
+              </span>
+            </div>
+          ) : (
+            <div className="flex items-center gap-1.5">
+              <span className="text-[11px] font-semibold text-ink-soft">
+                {isEn ? 'Paid by:' : 'Pagó:'}
+              </span>
+              {(['A', 'B'] as UserId[]).map((uid) => (
+                <button
+                  key={uid}
+                  type="button"
+                  onClick={() => {
+                    setDefaultPaidBy(uid);
+                    setDrafts((prev) => prev.map((d) => ({ ...d, paidBy: uid })));
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-bold border ${
+                    defaultPaidBy === uid
+                      ? 'bg-ink text-white dark:bg-night-ink dark:text-ink border-transparent'
+                      : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft'
+                  }`}
+                >
+                  {getShortName(state.users[uid].name)}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {csvTable && csvTable.headers.length > 0 && mode === 'csv' && (

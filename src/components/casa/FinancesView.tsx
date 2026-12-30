@@ -1130,7 +1130,7 @@ export function FinancesView() {
                             )}
                             {isJoint ? (
                               <span className="font-semibold text-sage dark:text-sage-light">
-                                {jointAccount.name}
+                                💳 {jointAccount.name} ({isEn ? 'both' : 'ambos'})
                               </span>
                             ) : (
                               <>
@@ -1294,8 +1294,8 @@ export function FinancesView() {
                   {fundingSource === 'joint' && (
                     <p className="text-[11px] text-sage dark:text-sage-light mt-1.5 px-1 leading-snug">
                       {isEn
-                        ? 'Deducts from the monthly cushion and creates zero personal debt between you.'
-                        : 'Descuenta del colchón del mes y no genera deuda personal entre ustedes.'}
+                        ? 'Attributed to the joint fund (both) — deducts from the monthly cushion and creates zero personal debt.'
+                        : 'Se imputa al fondo común (ambos): descuenta del colchón del mes y no afecta saldos individuales.'}
                     </p>
                   )}
                 </div>

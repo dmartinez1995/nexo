@@ -13,6 +13,9 @@ import {
   EXPENSE_CATEGORY_META,
   formatMonthLabel,
   getPreviousYearMonth,
+  getVisibleExpenses,
+  matchesReportScope,
+  type ReportScopeFilter,
 } from '../../utils/finance';
 import { Modal } from '../ui/Modal';
 
@@ -21,9 +24,14 @@ const ALL_CATEGORIES = Object.keys(EXPENSE_CATEGORY_META) as ExpenseCategory[];
 interface FinanceAnalyticsPanelProps {
   selectedMonth: string;
   fmt: (val: number) => string;
+  scope?: ReportScopeFilter;
 }
 
-export function FinanceAnalyticsPanel({ selectedMonth, fmt }: FinanceAnalyticsPanelProps) {
+export function FinanceAnalyticsPanel({
+  selectedMonth,
+  fmt,
+  scope = 'household',
+}: FinanceAnalyticsPanelProps) {
   const {
     t,
     locale,
@@ -33,12 +41,20 @@ export function FinanceAnalyticsPanel({ selectedMonth, fmt }: FinanceAnalyticsPa
   const isEn = locale === 'en';
   const fin = state.settings.finance;
 
+  const scopedExpenses = useMemo(
+    () =>
+      getVisibleExpenses(state.expenses, state.activeUserId).filter((e) =>
+        matchesReportScope(e, scope)
+      ),
+    [scope, state.activeUserId, state.expenses]
+  );
+
   const analytics = useMemo(
     () =>
-      calculateMonthlyAnalytics(state.expenses, selectedMonth, {
+      calculateMonthlyAnalytics(scopedExpenses, selectedMonth, {
         prorateCostco: fin.prorateCostco,
       }),
-    [fin.prorateCostco, selectedMonth, state.expenses]
+    [fin.prorateCostco, scopedExpenses, selectedMonth]
   );
 
   // Edición de sobres mensuales

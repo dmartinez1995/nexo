@@ -871,7 +871,7 @@ export function exportSanitizedExpensesCsv(
       e.category,
       e.subcategory ?? '',
       cleanMerchant,
-      userNames[e.paidBy] ?? e.paidBy,
+      e.fundingSource === 'joint' ? 'Cuenta conjunta (ambos)' : (userNames[e.paidBy] ?? e.paidBy),
       e.fundingSource ?? 'personal',
       e.expenseScope ?? 'household',
       e.reimbursementMode ?? 'none',
