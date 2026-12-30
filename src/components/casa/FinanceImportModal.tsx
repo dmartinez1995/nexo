@@ -3,11 +3,14 @@ import {
   AlertTriangle,
   BookmarkPlus,
   Check,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   ExternalLink,
   FileSpreadsheet,
   FileText,
+  HelpCircle,
   Image as ImageIcon,
   Lock,
   ShieldCheck,
@@ -97,6 +100,23 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
   const [defaultFundingSource, setDefaultFundingSource] = useState<ExpenseFundingSource>('joint');
   const [historicalOnly, setHistoricalOnly] = useState(false);
   const [accountLabel, setAccountLabel] = useState('');
+  const [guideOpen, setGuideOpen] = useState(() => {
+    try {
+      return !window.localStorage.getItem('nexo_import_guide_seen');
+    } catch {
+      return true;
+    }
+  });
+  const [bankHelpOpen, setBankHelpOpen] = useState(false);
+
+  const dismissGuide = () => {
+    setGuideOpen(false);
+    try {
+      window.localStorage.setItem('nexo_import_guide_seen', '1');
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+  };
   const [consentPromptDraft, setConsentPromptDraft] = useState<ExpenseImportDraft | null>(null);
   const [lookupBusyId, setLookupBusyId] = useState<string | null>(null);
   const [lookupResults, setLookupResults] = useState<Record<string, MerchantLookupResult>>({});
@@ -607,6 +627,157 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
           </div>
         )}
 
+        {/* Guía rápida paso a paso para la primera importación */}
+        {!guideOpen ? (
+          <button
+            id="import-show-guide-btn"
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            className="inline-flex items-center gap-1.5 text-[11.5px] font-bold text-terracotta dark:text-terracotta-light hover:underline"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            {isEn
+              ? 'Quick guide for your first import (CSV recommended)'
+              : 'Guía rápida para tu primera importación (CSV recomendado)'}
+          </button>
+        ) : (
+          drafts.length === 0 && (
+            <div
+              id="import-first-time-guide"
+              className="rounded-2xl bg-amber-soft/55 dark:bg-amber/10 border border-amber/30 dark:border-amber/25 p-3.5 space-y-2.5 text-[11.5px]"
+            >
+              <div className="flex items-start justify-between gap-2">
+                <p className="font-extrabold text-ink dark:text-night-ink flex items-center gap-1.5 text-[12.5px]">
+                  <HelpCircle className="w-4 h-4 text-amber dark:text-amber-light shrink-0" />
+                  {isEn
+                    ? 'First-time guide · CSV beats PDF'
+                    : 'Guía rápida (primera vez) · Mejor CSV que PDF'}
+                </p>
+                <button
+                  id="import-hide-guide-btn"
+                  type="button"
+                  onClick={dismissGuide}
+                  className="text-[10.5px] font-bold text-ink-soft dark:text-night-muted hover:text-ink dark:hover:text-night-ink shrink-0 underline"
+                >
+                  {isEn ? 'Got it, hide' : 'Entendido, ocultar'}
+                </button>
+              </div>
+
+              <p className="text-ink/85 dark:text-night-ink/90 leading-snug">
+                {isEn
+                  ? 'CSV separates exact columns (Date, Description, Money Out / In, Balance) with zero guesswork. Use PDF only if your bank does not offer CSV.'
+                  : 'El CSV trae columnas exactas (Fecha, Concepto, Dinero saliente / entrante y Saldo) y no falla al detectar ingresos. Usa PDF solo si tu banco no permite bajar CSV.'}
+              </p>
+
+              <ol className="space-y-1.5 text-ink dark:text-night-ink leading-snug">
+                <li className="flex items-start gap-2">
+                  <span className="w-4.5 h-4.5 rounded-full bg-terracotta text-white text-[10px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                    1
+                  </span>
+                  <span>
+                    {isEn ? (
+                      <>
+                        Choose <strong>Personal</strong> or <strong>Joint account</strong> below and add a short label (e.g. <em>BBVA</em>, <em>Revolut</em>).
+                      </>
+                    ) : (
+                      <>
+                        Elige abajo <strong>Cuenta personal</strong> o <strong>Cuenta conjunta</strong> y pon una etiqueta corta (ej. <em>BBVA</em>, <em>Revolut Personal</em>).
+                      </>
+                    )}
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="w-4.5 h-4.5 rounded-full bg-terracotta text-white text-[10px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                    2
+                  </span>
+                  <span>
+                    {isEn ? (
+                      <>
+                        For past months just to see reports, check <strong>Historical / reports only</strong> (no debts or next-month deductions).
+                      </>
+                    ) : (
+                      <>
+                        Si subes meses pasados solo para ver informes, marca <strong>Modo histórico / solo informes</strong> (sin deudas ni descuentos del mes siguiente).
+                      </>
+                    )}
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="w-4.5 h-4.5 rounded-full bg-terracotta text-white text-[10px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                    3
+                  </span>
+                  <span>
+                    {isEn ? (
+                      <>
+                        Upload <strong>one CSV per account</strong> (personal accounts first, joint last). IBANs, income, and transfers between your own accounts are filtered automatically.
+                      </>
+                    ) : (
+                      <>
+                        Sube <strong>un CSV por cuenta</strong> (primero tus personales, al final la conjunta). Nexo oculta IBAN/tarjetas y excluye ingresos y traspasos entre vuestras cuentas automáticamente.
+                      </>
+                    )}
+                  </span>
+                </li>
+                <li className="flex items-start gap-2">
+                  <span className="w-4.5 h-4.5 rounded-full bg-terracotta text-white text-[10px] font-extrabold flex items-center justify-center shrink-0 mt-0.5">
+                    4
+                  </span>
+                  <span>
+                    {isEn ? (
+                      <>
+                        Check the summary (<em>Expenses / Income skipped / Transfers</em>) and tap <strong>Import</strong>. You can always <strong>Undo</strong> or <strong>Reset Economy</strong>.
+                      </>
+                    ) : (
+                      <>
+                        Revisa el resumen (<em>Gastos / Ingresos omitidos / Traspasos</em>) y pulsa <strong>Importar</strong>. Siempre puedes <strong>Deshacer</strong> o <strong>Reiniciar economía</strong>.
+                      </>
+                    )}
+                  </span>
+                </li>
+              </ol>
+
+              <div className="pt-1 border-t border-amber/20">
+                <button
+                  type="button"
+                  onClick={() => setBankHelpOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-[#7A4D09] dark:text-[#F2C97D]"
+                >
+                  {bankHelpOpen ? (
+                    <ChevronUp className="w-3.5 h-3.5" />
+                  ) : (
+                    <ChevronDown className="w-3.5 h-3.5" />
+                  )}
+                  {isEn
+                    ? 'How do I download the CSV from my bank?'
+                    : '¿Cómo descargar el CSV en tu banco?'}
+                </button>
+                {bankHelpOpen && (
+                  <ul className="mt-1.5 space-y-1 text-[11px] text-ink/85 dark:text-night-ink/90 pl-1">
+                    <li>
+                      <strong>Revolut:</strong>{' '}
+                      {isEn
+                        ? 'Account → ... / Statement → date range → Excel / CSV.'
+                        : 'Cuenta → ... / Extracto → elige fechas → formato Excel / CSV.'}
+                    </li>
+                    <li>
+                      <strong>BBVA:</strong>{' '}
+                      {isEn
+                        ? 'Account → Movements → Download → Excel / CSV (if .xlsx, Save As CSV or use PDF).'
+                        : 'Cuenta → Movimientos → Descargar → Excel / CSV (si baja .xlsx, Guardar como CSV o usa PDF).'}
+                    </li>
+                    <li>
+                      <strong>{isEn ? 'Other banks' : 'Otros bancos'} (ING, CaixaBank, Santander, N26):</strong>{' '}
+                      {isEn
+                        ? 'Movements → Export → CSV.'
+                        : 'Movimientos → Exportar → CSV.'}
+                    </li>
+                  </ul>
+                )}
+              </div>
+            </div>
+          )
+        )}
+
         {/* Paso 1: Elegir cuenta de origen y modo antes de cargar */}
         <div
           id="import-account-step"
@@ -684,32 +855,42 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
           </div>
         </div>
 
-        {/* Botones de carga */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <button
-            type="button"
-            onClick={() => pdfInputRef.current?.click()}
-            className="h-11 px-3 rounded-2xl border border-terracotta/30 bg-terracotta-soft/60 dark:bg-terracotta/20 text-terracotta dark:text-terracotta-light text-[12.5px] font-bold flex items-center justify-center gap-2 nexo-tactile"
-          >
-            <FileText className="w-4 h-4" />
-            {pdfLoading ? (isEn ? 'Reading PDF…' : 'Leyendo PDF…') : 'PDF local (Revolut/BBVA)'}
-          </button>
-          <button
-            type="button"
-            onClick={() => fileInputRef.current?.click()}
-            className="h-11 px-3 rounded-2xl border border-line dark:border-night-line bg-white dark:bg-night-elevated text-ink dark:text-night-ink text-[12.5px] font-bold flex items-center justify-center gap-2 nexo-tactile"
-          >
-            <FileSpreadsheet className="w-4 h-4 text-sage" />
-            {isEn ? 'Upload CSV / JSON' : 'Subir CSV / JSON'}
-          </button>
-          <button
-            type="button"
-            onClick={() => imageInputRef.current?.click()}
-            className="h-11 px-3 rounded-2xl border border-line dark:border-night-line bg-white dark:bg-night-elevated text-ink dark:text-night-ink text-[12.5px] font-bold flex items-center justify-center gap-2 nexo-tactile"
-          >
-            <ImageIcon className="w-4 h-4 text-sky" />
-            {isEn ? 'Receipt photo' : 'Foto de factura'}
-          </button>
+        {/* Paso 2: Botones de carga (CSV recomendado) */}
+        <div className="space-y-2">
+          <p className="text-[11.5px] font-extrabold text-ink dark:text-night-ink">
+            {isEn ? '2. Upload the file for this account' : '2. Sube el archivo de esa cuenta'}
+          </p>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <button
+              id="import-upload-csv-btn"
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="h-11 px-3 rounded-2xl border border-sage/45 bg-sage-soft/80 dark:bg-sage/20 text-sage dark:text-sage-light text-[12.5px] font-bold flex items-center justify-center gap-1.5 nexo-tactile"
+            >
+              <FileSpreadsheet className="w-4 h-4 shrink-0" />
+              <span>{isEn ? 'CSV / JSON' : 'CSV / JSON'}</span>
+              <span className="px-1.5 py-0.5 rounded-full bg-sage text-white text-[9.5px] font-extrabold leading-none">
+                {isEn ? 'Best' : 'Recomendado'}
+              </span>
+            </button>
+            <button
+              id="import-upload-pdf-btn"
+              type="button"
+              onClick={() => pdfInputRef.current?.click()}
+              className="h-11 px-3 rounded-2xl border border-line dark:border-night-line bg-white dark:bg-night-elevated text-ink dark:text-night-ink text-[12.5px] font-bold flex items-center justify-center gap-2 nexo-tactile"
+            >
+              <FileText className="w-4 h-4 text-terracotta" />
+              {pdfLoading ? (isEn ? 'Reading PDF…' : 'Leyendo PDF…') : 'PDF local (Revolut/BBVA)'}
+            </button>
+            <button
+              type="button"
+              onClick={() => imageInputRef.current?.click()}
+              className="h-11 px-3 rounded-2xl border border-line dark:border-night-line bg-white dark:bg-night-elevated text-ink dark:text-night-ink text-[12.5px] font-bold flex items-center justify-center gap-2 nexo-tactile"
+            >
+              <ImageIcon className="w-4 h-4 text-sky" />
+              {isEn ? 'Receipt photo' : 'Foto de factura'}
+            </button>
+          </div>
 
           <input
             ref={pdfInputRef}
