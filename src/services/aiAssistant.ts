@@ -560,19 +560,15 @@ export async function testAiConnection(
   if (!key) {
     return { ok: false, message: 'Introduce primero una clave API.' };
   }
-  if (provider === 'gemini' && !key.startsWith('AIza')) {
+  if (provider === 'gemini' && !key.startsWith('AIza') && !key.startsWith('AQ.')) {
     return {
       ok: false,
       message:
-        'Las claves de Google AI Studio empiezan por "AIza...". Crea una en aistudio.google.com/apikey.',
+        'Las claves de Google Gemini empiezan por "AIza..." o "AQ....". Copia la clave completa desde aistudio.google.com/apikey.',
     };
   }
   try {
     if (provider === 'gemini') {
-      const disc = await discoverGeminiModels(key);
-      if (disc.error) {
-        return { ok: false, message: disc.error };
-      }
       const res = await callGemini(key, 'Reply with OK only.', 'Ping');
       if (res.ok) {
         return {

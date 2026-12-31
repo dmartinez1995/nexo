@@ -323,7 +323,7 @@ export function AiSettingsCard() {
             <ol className="list-decimal pl-4 space-y-0.5 text-ink-soft dark:text-[#B6ACA2]">
               <li>Entra con tu cuenta de Google en <strong>aistudio.google.com/apikey</strong>.</li>
               <li>Pulsa <strong>Create API key</strong> (sin meter tarjeta de crédito).</li>
-              <li>Copia la clave que empieza por <code>AIza...</code> y pégala arriba.</li>
+              <li>Copia la clave que empieza por <code>AIza...</code> o <code>AQ....</code> y pégala arriba.</li>
               <li>Pulsa <strong>Guardar</strong> y luego <strong>Probar clave</strong>.</li>
             </ol>
           </div>
