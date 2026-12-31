@@ -15,6 +15,7 @@ import { useNexo } from '../../context/useNexo';
 import {
   BYOK_DAILY_LIMIT,
   LIMITED_DAILY_LIMIT,
+  cleanApiKey,
   getAiQuotaStatus,
   loadAiConfig,
   saveAiConfig,
@@ -50,7 +51,8 @@ export function AiSettingsCard() {
   };
 
   const handleSaveKey = () => {
-    const trimmed = keyDraft.trim();
+    const trimmed = cleanApiKey(keyDraft);
+    setKeyDraft(trimmed);
     const next = saveAiConfig({
       apiKey: trimmed,
       mode: trimmed ? 'byok' : config.mode,
@@ -81,11 +83,21 @@ export function AiSettingsCard() {
   };
 
   const handleTest = async () => {
+    const cleaned = cleanApiKey(keyDraft);
+    setKeyDraft(cleaned);
     setTesting(true);
     setTestResult(null);
     try {
-      const result = await testAiConnection(config.provider, keyDraft);
+      const result = await testAiConnection(config.provider, cleaned);
       setTestResult(result);
+      if (result.ok && cleaned) {
+        const next = saveAiConfig({ apiKey: cleaned, mode: 'byok' });
+        setConfig(next);
+        pushToast(
+          isEn ? 'Key verified & saved!' : '¡Clave verificada y guardada!',
+          { emoji: '✅', tone: 'success' }
+        );
+      }
     } finally {
       setTesting(false);
     }
@@ -332,10 +344,10 @@ export function AiSettingsCard() {
               <li>Pulsa <strong>Create API Key</strong>, copia la clave <code>gsk_...</code> y pégala arriba.</li>
             </ol>
           </div>
-          <p className="text-[10.5px] text-[#7A4D09] dark:text-[#F2C97D]">
+          <p className="text-[10.5px] text-[#7A4D09] dark:text-[#F2C97D] leading-snug">
             {isEn
-              ? 'Tip: in free tiers, avoid sharing personal info anywhere. Nexo already blocks IBANs, cards, IDs, phones, emails, and names automatically before sending.'
-              : 'Nota: en el plan gratuito de Google los prompts pueden mejorar sus modelos. Por eso Nexo solo envía totales y porcentajes anónimos, nunca nombres ni datos bancarios.'}
+              ? 'Note: Gemini Pro (web subscription) is separate from Google AI Studio API keys (aistudio.google.com/apikey). Leave HTTP referrer restrictions set to "None" so the APK can call it. Nexo only sends anonymous totals and ratios.'
+              : 'Importante: la suscripción Gemini Pro no incluye una clave automática; créala gratis en aistudio.google.com/apikey. Si le pusiste restricción de dominio web (HTTP referrer), déjala en «Ninguna» para que funcione en el APK. Nexo solo envía totales anónimos.'}
           </p>
         </div>
       )}

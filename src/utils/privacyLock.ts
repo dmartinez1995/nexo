@@ -1,3 +1,6 @@
+import { Capacitor } from '@capacitor/core';
+import { NativeBiometric } from '@capgo/capacitor-native-biometric';
+
 export type PrivacyLockMode = 'full_app' | 'private_zones';
 export type PrivacyLockTimeout = 0 | 1 | 5 | 15; // minutos (0 = inmediato al cerrar/ocultar)
 
@@ -15,6 +18,15 @@ export interface PrivacyLockConfig {
 const LOCAL_KEY = 'nexo_privacy_lock_v1';
 const SESSION_UNLOCK_KEY = 'nexo_privacy_unlocked_at';
 export const PRIVACY_LOCK_EVENT = 'nexo-privacy-lock-changed';
+const NATIVE_BIOMETRIC_SENTINEL = 'native-biometric';
+
+function isNativePlatform(): boolean {
+  try {
+    return Capacitor.isNativePlatform();
+  } catch {
+    return false;
+  }
+}
 
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -82,6 +94,14 @@ export async function verifyPin(
 }
 
 export async function isBiometricSupported(): Promise<boolean> {
+  if (isNativePlatform()) {
+    try {
+      const res = await NativeBiometric.isAvailable({ useFallback: false });
+      return Boolean(res.isAvailable);
+    } catch {
+      return false;
+    }
+  }
   try {
     if (
       typeof window === 'undefined' ||
@@ -97,6 +117,22 @@ export async function isBiometricSupported(): Promise<boolean> {
 }
 
 export async function registerDeviceBiometric(displayLabel = 'Nexo'): Promise<string | null> {
+  if (isNativePlatform()) {
+    try {
+      const avail = await NativeBiometric.isAvailable({ useFallback: false });
+      if (!avail.isAvailable) return null;
+      await NativeBiometric.verifyIdentity({
+        reason: 'Activa tu huella o rostro para desbloquear Nexo',
+        title: displayLabel,
+        subtitle: 'Confirmación biométrica',
+        negativeButtonText: 'Cancelar',
+        maxAttempts: 3,
+      });
+      return NATIVE_BIOMETRIC_SENTINEL;
+    } catch {
+      return null;
+    }
+  }
   try {
     const supported = await isBiometricSupported();
     if (!supported) return null;
@@ -104,10 +140,7 @@ export async function registerDeviceBiometric(displayLabel = 'Nexo'): Promise<st
     globalThis.crypto.getRandomValues(challenge);
     const userId = new Uint8Array(16);
     globalThis.crypto.getRandomValues(userId);
-    const rpId =
-      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'
-        ? window.location.hostname
-        : window.location.hostname;
+    const rpId = window.location.hostname;
 
     const cred = (await navigator.credentials.create({
       publicKey: {
@@ -139,6 +172,21 @@ export async function registerDeviceBiometric(displayLabel = 'Nexo'): Promise<st
 }
 
 export async function verifyDeviceBiometric(credentialId: string): Promise<boolean> {
+  if (isNativePlatform() || credentialId === NATIVE_BIOMETRIC_SENTINEL) {
+    if (!isNativePlatform()) return false;
+    try {
+      await NativeBiometric.verifyIdentity({
+        reason: 'Desbloquea Nexo',
+        title: 'Nexo',
+        subtitle: 'Huella o desbloqueo facial',
+        negativeButtonText: 'Usar PIN',
+        maxAttempts: 3,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
   try {
     const supported = await isBiometricSupported();
     if (!supported) return false;

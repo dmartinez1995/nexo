@@ -135,6 +135,18 @@ export function PrivacyLockGate({
         <p className="text-[11.5px] font-bold text-rose-600 dark:text-rose-400">{error}</p>
       )}
 
+      {config.webauthnCredentialId && (
+        <button
+          type="button"
+          disabled={checking}
+          onClick={() => void handleBiometric()}
+          className="w-full h-11 rounded-2xl bg-sage text-white text-[13px] font-extrabold flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 nexo-tactile"
+        >
+          <Fingerprint className="w-5 h-5" />
+          <span>{isEn ? 'Use Fingerprint / Face' : 'Usar huella / rostro'}</span>
+        </button>
+      )}
+
       {/* Numeric Keypad */}
       <div className="grid grid-cols-3 gap-2.5 max-w-[240px] mx-auto">
         {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((d) => (

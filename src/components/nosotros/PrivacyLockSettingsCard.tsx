@@ -16,10 +16,12 @@ import {
 } from '../../utils/privacyLock';
 import { Modal } from '../ui/Modal';
 import { usePrivacyLock } from '../../hooks/usePrivacyLock';
+import { isNativeApp } from '../../services/notifications';
 
 export function PrivacyLockSettingsCard() {
   const { locale, activeUser, pushToast } = useNexo();
   const isEn = locale === 'en';
+  const native = isNativeApp();
   const { config, isEnabled, refreshConfig } = usePrivacyLock();
 
   const [bioSupported, setBioSupported] = useState(false);
@@ -221,13 +223,25 @@ export function PrivacyLockSettingsCard() {
                 </p>
                 <p className="text-[10.5px] text-ink-soft dark:text-night-muted">
                   {!bioSupported
-                    ? isEn
+                    ? native
+                      ? isEn
+                        ? 'No fingerprint/face enrolled in Android settings — PIN active'
+                        : 'Sin huella/rostro configurado en Android — tu PIN sigue activo'
+                      : isEn
                       ? 'Not detected on this browser — PIN remains active'
                       : 'No detectado en este navegador — tu PIN sigue activo'
                     : config?.webauthnCredentialId
-                    ? isEn
+                    ? native
+                      ? isEn
+                        ? 'Native Android biometric enabled'
+                        : 'Huella / rostro nativo de Android activado'
+                      : isEn
                       ? 'Enabled on this device'
                       : 'Activado en este dispositivo'
+                    : native
+                    ? isEn
+                      ? 'Native Android fingerprint/face available — tap to link'
+                      : 'Huella / rostro nativo disponible — toca para activar'
                     : isEn
                     ? 'Available — tap to link'
                     : 'Disponible — toca para vincular'}

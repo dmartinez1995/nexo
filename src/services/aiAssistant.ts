@@ -243,16 +243,96 @@ function buildLocalLimitedResponse(sanitizedText: string, locale: Locale): strin
     .join('\n\n');
 }
 
+export function cleanApiKey(raw: string): string {
+  return raw.replace(/[\s"'`]/g, '');
+}
+
+interface GeminiErrorPayload {
+  error?: {
+    code?: number;
+    message?: string;
+    status?: string;
+  };
+}
+
+function formatGeminiError(status: number, rawBody: string): string {
+  let msg = '';
+  let gStatus = '';
+  try {
+    const parsed = JSON.parse(rawBody) as GeminiErrorPayload;
+    msg = parsed.error?.message?.trim() ?? '';
+    gStatus = parsed.error?.status?.trim() ?? '';
+  } catch {
+    msg = rawBody.slice(0, 140).trim();
+  }
+
+  const lower = msg.toLowerCase();
+  if (lower.includes('api key not valid') || lower.includes('api_key_invalid')) {
+    return 'Clave de Gemini no válida. Asegúrate de copiarla completa desde aistudio.google.com/apikey (empieza por AIza...).';
+  }
+  if (lower.includes('referer') || lower.includes('referrer') || lower.includes('requests from referer')) {
+    return 'Tu clave tiene restricción de dominio web (HTTP referrer). Quítala o ponla en "Ninguna" en Google Cloud / AI Studio para usarla en el APK.';
+  }
+  if (lower.includes('api has not been used') || lower.includes('disabled')) {
+    return 'La API "Generative Language API" no está habilitada para esa clave. Crea una clave nueva en aistudio.google.com/apikey.';
+  }
+  if (status === 429 || gStatus === 'RESOURCE_EXHAUSTED') {
+    return `Cuota temporal agotada en Gemini${msg ? `: ${msg}` : '.'}`;
+  }
+  if (status === 400 || status === 401 || status === 403) {
+    return `Gemini rechazó la clave (${status})${msg ? `: ${msg}` : '.'}`;
+  }
+  return `Error de Gemini (${status})${msg ? `: ${msg}` : ''}`;
+}
+
+export async function discoverGeminiModels(
+  apiKey: string
+): Promise<{ models: string[]; error?: string }> {
+  const key = cleanApiKey(apiKey);
+  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`;
+  const res = await fetch(url);
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    return { models: [], error: formatGeminiError(res.status, errText) };
+  }
+  const data = (await res.json()) as {
+    models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
+  };
+  const candidates = (data.models ?? [])
+    .filter((m) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
+    .map((m) => (m.name ?? '').replace(/^models\//, ''))
+    .filter((n) => n.startsWith('gemini-'));
+
+  const rank = (name: string): number => {
+    if (name === 'gemini-2.5-flash') return 0;
+    if (name === 'gemini-2.5-flash-lite') return 1;
+    if (name === 'gemini-2.0-flash') return 2;
+    if (name.includes('flash') && !name.includes('image') && !name.includes('tts')) return 3;
+    if (name.includes('pro') && !name.includes('vision')) return 4;
+    return 5;
+  };
+  candidates.sort((a, b) => rank(a) - rank(b) || b.localeCompare(a));
+  return { models: Array.from(new Set(candidates)) };
+}
+
 async function callGemini(
-  apiKey: string,
+  rawApiKey: string,
   systemPrompt: string,
   userPrompt: string
-): Promise<{ ok: boolean; text?: string; error?: string }> {
-  const models = ['gemini-2.5-flash', 'gemini-2.0-flash'];
+): Promise<{ ok: boolean; text?: string; model?: string; error?: string }> {
+  const apiKey = cleanApiKey(rawApiKey);
+  const preferred = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+  const tried = new Set<string>();
+  let queue = [...preferred];
+  let discovered = false;
   let lastError = 'Gemini request failed';
 
-  for (const model of models) {
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  for (let i = 0; i < queue.length; i++) {
+    const model = queue[i];
+    if (tried.has(model)) continue;
+    tried.add(model);
+
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -266,22 +346,23 @@ async function callGemini(
       }),
     });
 
-    if (res.status === 404) {
-      lastError = `Model ${model} not available`;
-      continue;
-    }
-
     if (!res.ok) {
       const errText = await res.text().catch(() => '');
-      return {
-        ok: false,
-        error:
-          res.status === 400 || res.status === 401 || res.status === 403
-            ? 'Clave API de Gemini no válida o sin permisos.'
-            : res.status === 429
-            ? 'Has alcanzado el límite temporal gratuito de Gemini. Prueba en unos minutos.'
-            : `Error de Gemini (${res.status})${errText ? ': revisa tu clave' : ''}`,
-      };
+      const isModelMissing =
+        res.status === 404 ||
+        (res.status === 400 && /not found|not supported for generatecontent/i.test(errText));
+      if (isModelMissing) {
+        lastError = `Modelo ${model} no disponible en esta cuenta`;
+        if (!discovered) {
+          discovered = true;
+          const found = await discoverGeminiModels(apiKey).catch(() => ({ models: [] }));
+          if (found.models.length > 0) {
+            queue = [...queue, ...found.models.filter((m) => !tried.has(m)).slice(0, 4)];
+          }
+        }
+        continue;
+      }
+      return { ok: false, error: formatGeminiError(res.status, errText) };
     }
 
     const data = (await res.json()) as {
@@ -291,8 +372,8 @@ async function callGemini(
       ?.map((p) => p.text ?? '')
       .join('')
       .trim();
-    if (text) return { ok: true, text };
-    lastError = 'Empty response from Gemini';
+    if (text) return { ok: true, text, model };
+    lastError = 'Respuesta vacía de Gemini';
   }
 
   return { ok: false, error: lastError };
@@ -475,26 +556,42 @@ export async function testAiConnection(
   provider: AiProvider,
   apiKey: string
 ): Promise<{ ok: boolean; message: string }> {
-  const key = apiKey.trim();
+  const key = cleanApiKey(apiKey);
   if (!key) {
     return { ok: false, message: 'Introduce primero una clave API.' };
   }
+  if (provider === 'gemini' && !key.startsWith('AIza')) {
+    return {
+      ok: false,
+      message:
+        'Las claves de Google AI Studio empiezan por "AIza...". Crea una en aistudio.google.com/apikey.',
+    };
+  }
   try {
-    const res =
-      provider === 'groq'
-        ? await callGroq(key, 'Reply with OK only.', 'Ping')
-        : await callGemini(key, 'Reply with OK only.', 'Ping');
-    if (res.ok) {
-      return {
-        ok: true,
-        message:
-          provider === 'groq'
-            ? 'Conexión con Groq correcta.'
-            : 'Conexión con Google Gemini correcta.',
-      };
+    if (provider === 'gemini') {
+      const disc = await discoverGeminiModels(key);
+      if (disc.error) {
+        return { ok: false, message: disc.error };
+      }
+      const res = await callGemini(key, 'Reply with OK only.', 'Ping');
+      if (res.ok) {
+        return {
+          ok: true,
+          message: `Conectado con Google Gemini (${res.model ?? 'OK'}).`,
+        };
+      }
+      return { ok: false, message: res.error ?? 'No se pudo validar la clave de Gemini.' };
     }
-    return { ok: false, message: res.error ?? 'No se pudo validar la clave.' };
+
+    const res = await callGroq(key, 'Reply with OK only.', 'Ping');
+    if (res.ok) {
+      return { ok: true, message: 'Conexión con Groq correcta.' };
+    }
+    return { ok: false, message: res.error ?? 'No se pudo validar la clave de Groq.' };
   } catch {
-    return { ok: false, message: 'Error de red al probar la clave.' };
+    return {
+      ok: false,
+      message: 'Error de red al probar la clave. Revisa tu conexión a internet.',
+    };
   }
 }
