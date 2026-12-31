@@ -1,4 +1,4 @@
-const CACHE_NAME = 'nexo-shell-v29';
+const CACHE_NAME = 'nexo-shell-v30';
 const APP_SHELL = [
   './',
   './index.html',

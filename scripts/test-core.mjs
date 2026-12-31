@@ -250,6 +250,29 @@ try {
   assert.equal(sugList.length, 1);
   assert.equal(sugList[0].item.id, 'shop-1');
 
+  // 10. Shopping catalog & matcher icon integrity (no broken svg: refs)
+  const fsMod = await import('node:fs');
+  const matcher = await server.ssrLoadModule('/src/utils/shoppingMatcher.ts');
+  const catalogMod = await server.ssrLoadModule('/src/data/defaultCatalog.ts');
+  const glyphSrc = fsMod.readFileSync('src/components/ui/ProductGlyph.tsx', 'utf8');
+  const definedSvgs = new Set(
+    [...glyphSrc.matchAll(/^\s*'([a-z0-9-]+)':\s*\{/gm)].map((m) => `svg:${m[1]}`)
+  );
+  const brokenSvgs = [];
+  for (const item of catalogMod.DEFAULT_SHOPPING_CATALOG) {
+    if (item.emoji.startsWith('svg:') && !definedSvgs.has(item.emoji)) {
+      brokenSvgs.push(`${item.name}:${item.emoji}`);
+    }
+  }
+  for (const entry of matcher.ICON_CATALOG) {
+    if (entry.emoji.startsWith('svg:') && !definedSvgs.has(entry.emoji)) {
+      brokenSvgs.push(`icon:${entry.label}:${entry.emoji}`);
+    }
+  }
+  assert.deepEqual(brokenSvgs, [], `Missing SVG specs: ${brokenSvgs.join(', ')}`);
+  assert.equal(matcher.suggestProductMeta('Servilletas').emoji, 'svg:servilletas');
+  assert.equal(matcher.suggestProductMeta('Queso manchego').emoji, 'svg:queso-manchego');
+
   console.log('NEXO_CORE_TESTS_PASSED', {
     redactions: cleaned.redactedCount,
     dedupTiers: deduped.map((d) => d.duplicateReason ?? 'new'),
@@ -259,6 +282,8 @@ try {
     symptomAlerts: coach.personalSymptomAlerts.length,
     aiQuotas: { byokLimit: qByok.limit, limitedLimit: qLtd.limit },
     recentSuggestions: sugList.length,
+    catalogCount: catalogMod.DEFAULT_SHOPPING_CATALOG.length,
+    svgCount: definedSvgs.size,
   });
 } finally {
   await server.close();

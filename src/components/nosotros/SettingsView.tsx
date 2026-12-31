@@ -1,6 +1,8 @@
 import { useRef, useState } from 'react';
 import {
   Check,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   CloudOff,
   Copy,
@@ -78,6 +80,7 @@ export function SettingsView() {
   const [migrateOpen, setMigrateOpen] = useState(false);
   const [migrating, setMigrating] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [regionOpen, setRegionOpen] = useState(false);
   const [apkStatus, setApkStatus] = useState<ApkUpdateStatus | null>(null);
   const [checkingApk, setCheckingApk] = useState(false);
   const nativeAndroid = isNativeApp();
@@ -157,46 +160,65 @@ export function SettingsView() {
 
   return (
     <div className="space-y-4">
-      {/* Idioma y región */}
-      <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 space-y-3">
-        <div>
-          <h3 className="text-[14.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-2">
-            <Globe2 className="w-4 h-4 text-terracotta" />
-            {t.nosotros.languageTitle}
-          </h3>
-          <p className="text-[11.5px] text-ink-soft dark:text-[#A89F95] mt-0.5">
-            {t.nosotros.languageSub}
-          </p>
-        </div>
+      {/* Idioma y moneda (compacto y plegado por defecto) */}
+      <section className="rounded-[22px] bg-white dark:bg-night-surface border border-line dark:border-night-line px-3.5 py-2.5 space-y-3">
+        <button
+          id="region-settings-toggle"
+          type="button"
+          onClick={() => setRegionOpen((v) => !v)}
+          className="w-full flex items-center justify-between gap-2 text-left"
+        >
+          <span className="flex items-center gap-2 min-w-0 text-[12.5px] font-bold text-ink dark:text-[#F4EFEA]">
+            <Globe2 className="w-4 h-4 text-terracotta shrink-0" />
+            <span className="truncate">
+              {LOCALE_OPTIONS.find((o) => o.id === locale)?.flag}{' '}
+              {LOCALE_OPTIONS.find((o) => o.id === locale)?.label ?? locale}
+            </span>
+            <span className="text-ink-soft/50">·</span>
+            <span className="px-2 py-0.5 rounded-full bg-amber-soft/80 dark:bg-amber/20 text-[#9E6B18] dark:text-[#F2C97D] text-[11px] font-extrabold shrink-0">
+              {state.settings.currency.code} ({state.settings.currency.symbol})
+            </span>
+          </span>
+          <span className="flex items-center gap-1 text-[11px] font-bold text-ink-soft dark:text-[#A89F95] shrink-0">
+            <span>{isEn ? 'Change' : 'Cambiar'}</span>
+            {regionOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+          </span>
+        </button>
 
-        <div className="grid grid-cols-1 gap-1.5">
-          {LOCALE_OPTIONS.map((opt) => {
-            const active = locale === opt.id;
-            return (
-              <button
-                key={opt.id}
-                id={`locale-btn-${opt.id}`}
-                type="button"
-                onClick={() => setLocale(opt.id)}
-                className={`h-11 px-3.5 rounded-2xl border flex items-center justify-between text-[13px] font-bold transition-colors ${
-                  active
-                    ? 'bg-terracotta-soft dark:bg-terracotta/25 border-terracotta text-terracotta'
-                    : 'bg-cream dark:bg-night-elevated border-line dark:border-night-line text-ink dark:text-[#F4EFEA]'
-                }`}
-              >
-                <span className="flex items-center gap-2">
-                  <span className="text-[16px]">{opt.flag}</span>
-                  <span>{opt.label}</span>
-                </span>
-                {active && <Check className="w-4 h-4" />}
-              </button>
-            );
-          })}
-        </div>
+        {regionOpen && (
+          <div className="pt-2 border-t border-line/60 dark:border-night-line space-y-3">
+            <div className="space-y-1.5">
+              <span className="block text-[11px] font-bold text-ink-soft dark:text-[#A89F95]">
+                {t.nosotros.languageTitle}
+              </span>
+              <div className="flex flex-wrap gap-1.5">
+                {LOCALE_OPTIONS.map((opt) => {
+                  const active = locale === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      id={`locale-btn-${opt.id}`}
+                      type="button"
+                      onClick={() => setLocale(opt.id)}
+                      className={`h-8 px-3 rounded-full border inline-flex items-center gap-1.5 text-[11.5px] font-bold transition-colors nexo-tactile ${
+                        active
+                          ? 'bg-terracotta-soft dark:bg-terracotta/25 border-terracotta text-terracotta'
+                          : 'bg-cream dark:bg-night-elevated border-line dark:border-night-line text-ink dark:text-[#F4EFEA]'
+                      }`}
+                    >
+                      <span>{opt.flag}</span>
+                      <span>{opt.label}</span>
+                      {active && <Check className="w-3 h-3" />}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <CurrencySettingsCard compact />
+          </div>
+        )}
       </section>
-
-      {/* Moneda de la casa */}
-      <CurrencySettingsCard />
 
       {/* Visibilidad de pestaña Economía (modo minimalista) */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 flex items-center justify-between gap-3">
