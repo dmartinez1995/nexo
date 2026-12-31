@@ -1,4 +1,4 @@
-export const NEXO_APP_VERSION = '1.28.0';
+export const NEXO_APP_VERSION = '1.29.0';
 export const ANDROID_BETA_RELEASE_URL =
   'https://github.com/dmartinez1995/nexo/releases/tag/android-beta';
 export const ANDROID_BETA_APK_URL =

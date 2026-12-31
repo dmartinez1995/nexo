@@ -43,6 +43,7 @@ export interface AiAnalysisResult {
 
 export const AI_CONFIG_KEY = 'nexo_ai_config_v1';
 export const AI_USAGE_KEY = 'nexo_ai_usage_v1';
+export const AI_GEMINI_MODEL_KEY = 'nexo_ai_gemini_model_v1';
 export const BYOK_DAILY_LIMIT = 40;
 export const LIMITED_DAILY_LIMIT = 8;
 
@@ -103,6 +104,7 @@ export function clearAiLocalData(): void {
     if (typeof window !== 'undefined') {
       window.localStorage.removeItem(AI_CONFIG_KEY);
       window.localStorage.removeItem(AI_USAGE_KEY);
+      window.localStorage.removeItem(AI_GEMINI_MODEL_KEY);
     }
   } catch {
     // Ignore
@@ -268,13 +270,19 @@ function formatGeminiError(status: number, rawBody: string): string {
 
   const lower = msg.toLowerCase();
   if (lower.includes('api key not valid') || lower.includes('api_key_invalid')) {
-    return 'Clave de Gemini no válida. Asegúrate de copiarla completa desde aistudio.google.com/apikey (empieza por AIza...).';
+    return 'Clave de Gemini no válida. Asegúrate de copiarla completa desde aistudio.google.com/apikey (puede empezar por AIza... o AQ....).';
+  }
+  if (lower.includes('access_token_type_unsupported')) {
+    return 'Google rechazó el tipo de clave AQ. (error conocido ACCESS_TOKEN_TYPE_UNSUPPORTED de Google). Crea otra clave en AI Studio o usa Groq (gsk_..., gratis sin tarjeta en console.groq.com/keys).';
   }
   if (lower.includes('referer') || lower.includes('referrer') || lower.includes('requests from referer')) {
     return 'Tu clave tiene restricción de dominio web (HTTP referrer). Quítala o ponla en "Ninguna" en Google Cloud / AI Studio para usarla en el APK.';
   }
   if (lower.includes('api has not been used') || lower.includes('disabled')) {
     return 'La API "Generative Language API" no está habilitada para esa clave. Crea una clave nueva en aistudio.google.com/apikey.';
+  }
+  if (status === 429 && /limit:\s*0/i.test(msg)) {
+    return 'Tu cuenta gratuita de Google AI Studio tiene cuota 0 en estos modelos (común en UE/España). Puedes activar facturación en AI Studio o usar Groq (gsk_..., gratis sin tarjeta en console.groq.com/keys).';
   }
   if (status === 429 || gStatus === 'RESOURCE_EXHAUSTED') {
     return `Cuota temporal agotada en Gemini${msg ? `: ${msg}` : '.'}`;
@@ -289,8 +297,10 @@ export async function discoverGeminiModels(
   apiKey: string
 ): Promise<{ models: string[]; error?: string }> {
   const key = cleanApiKey(apiKey);
-  const url = `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(key)}`;
-  const res = await fetch(url);
+  const url = 'https://generativelanguage.googleapis.com/v1beta/models';
+  const res = await fetch(url, {
+    headers: { 'x-goog-api-key': key },
+  });
   if (!res.ok) {
     const errText = await res.text().catch(() => '');
     return { models: [], error: formatGeminiError(res.status, errText) };
@@ -298,21 +308,59 @@ export async function discoverGeminiModels(
   const data = (await res.json()) as {
     models?: Array<{ name?: string; supportedGenerationMethods?: string[] }>;
   };
+  const excludedRe = /-(omni|image|tts|audio|robotics|computer-use|embedding|aqa|vision)/i;
   const candidates = (data.models ?? [])
     .filter((m) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
     .map((m) => (m.name ?? '').replace(/^models\//, ''))
-    .filter((n) => n.startsWith('gemini-'));
+    .filter((n) => (n.startsWith('gemini-') || n.startsWith('gemma-3-')) && !excludedRe.test(n));
 
   const rank = (name: string): number => {
     if (name === 'gemini-2.5-flash') return 0;
     if (name === 'gemini-2.5-flash-lite') return 1;
-    if (name === 'gemini-2.0-flash') return 2;
-    if (name.includes('flash') && !name.includes('image') && !name.includes('tts')) return 3;
-    if (name.includes('pro') && !name.includes('vision')) return 4;
-    return 5;
+    if (name === 'gemini-flash-latest') return 2;
+    if (name === 'gemini-3-flash' || name === 'gemini-3-flash-preview') return 3;
+    if (name.startsWith('gemini-') && name.includes('flash')) return 4;
+    if (name === 'gemini-2.0-flash') return 5;
+    if (name === 'gemma-3-27b-it') return 6;
+    if (name === 'gemma-3-12b-it') return 7;
+    if (name.startsWith('gemma-3-')) return 8;
+    return 9;
   };
   candidates.sort((a, b) => rank(a) - rank(b) || b.localeCompare(a));
   return { models: Array.from(new Set(candidates)) };
+}
+
+async function callGeminiVertexExpress(
+  apiKey: string,
+  model: string,
+  systemPrompt: string,
+  userPrompt: string
+): Promise<{ ok: boolean; text?: string; model?: string }> {
+  const url = `https://aiplatform.googleapis.com/v1beta1/publishers/google/models/${encodeURIComponent(model)}:generateContent`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'x-goog-api-key': apiKey,
+    },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemPrompt }] },
+      contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+      generationConfig: {
+        temperature: 0.45,
+        maxOutputTokens: 480,
+      },
+    }),
+  });
+  if (!res.ok) return { ok: false };
+  const data = (await res.json()) as {
+    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+  };
+  const text = data.candidates?.[0]?.content?.parts
+    ?.map((p) => p.text ?? '')
+    .join('')
+    .trim();
+  return text ? { ok: true, text, model: `${model} (Vertex)` } : { ok: false };
 }
 
 async function callGemini(
@@ -321,9 +369,18 @@ async function callGemini(
   userPrompt: string
 ): Promise<{ ok: boolean; text?: string; model?: string; error?: string }> {
   const apiKey = cleanApiKey(rawApiKey);
-  const preferred = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.0-flash'];
+  let cachedModel: string | null = null;
+  try {
+    if (typeof window !== 'undefined') {
+      cachedModel = window.localStorage.getItem(AI_GEMINI_MODEL_KEY);
+    }
+  } catch {
+    cachedModel = null;
+  }
+
+  const preferred = ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-flash-latest', 'gemma-3-27b-it'];
   const tried = new Set<string>();
-  let queue = [...preferred];
+  let queue = cachedModel ? [cachedModel, ...preferred.filter((m) => m !== cachedModel)] : [...preferred];
   let discovered = false;
   let lastError = 'Gemini request failed';
 
@@ -332,18 +389,32 @@ async function callGemini(
     if (tried.has(model)) continue;
     tried.add(model);
 
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const isGemma = model.startsWith('gemma-');
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+    const bodyPayload = isGemma
+      ? {
+          contents: [{ role: 'user', parts: [{ text: `${systemPrompt}\n\n${userPrompt}` }] }],
+          generationConfig: {
+            temperature: 0.45,
+            maxOutputTokens: 480,
+          },
+        }
+      : {
+          systemInstruction: { parts: [{ text: systemPrompt }] },
+          contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
+          generationConfig: {
+            temperature: 0.45,
+            maxOutputTokens: 480,
+          },
+        };
+
     const res = await fetch(url, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemPrompt }] },
-        contents: [{ role: 'user', parts: [{ text: userPrompt }] }],
-        generationConfig: {
-          temperature: 0.45,
-          maxOutputTokens: 480,
-        },
-      }),
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify(bodyPayload),
     });
 
     if (!res.ok) {
@@ -351,17 +422,33 @@ async function callGemini(
       const isModelMissing =
         res.status === 404 ||
         (res.status === 400 && /not found|not supported for generatecontent/i.test(errText));
-      if (isModelMissing) {
-        lastError = `Modelo ${model} no disponible en esta cuenta`;
+      const isFreeTierLimitZero = res.status === 429 && /limit:\s*0/i.test(errText);
+
+      if (isModelMissing || isFreeTierLimitZero) {
+        lastError = isFreeTierLimitZero
+          ? formatGeminiError(res.status, errText)
+          : `Modelo ${model} no disponible en esta cuenta`;
         if (!discovered) {
           discovered = true;
           const found = await discoverGeminiModels(apiKey).catch(() => ({ models: [] }));
           if (found.models.length > 0) {
-            queue = [...queue, ...found.models.filter((m) => !tried.has(m)).slice(0, 4)];
+            queue = [...queue, ...found.models.filter((m) => !tried.has(m)).slice(0, 6)];
           }
         }
         continue;
       }
+
+      if (apiKey.startsWith('AQ.') && (res.status === 401 || res.status === 403)) {
+        for (const vModel of ['gemini-2.5-flash', 'gemini-2.5-flash-lite']) {
+          const vRes = await callGeminiVertexExpress(apiKey, vModel, systemPrompt, userPrompt).catch(
+            () => null
+          );
+          if (vRes?.ok && vRes.text) {
+            return { ok: true, text: vRes.text, model: vRes.model };
+          }
+        }
+      }
+
       return { ok: false, error: formatGeminiError(res.status, errText) };
     }
 
@@ -372,7 +459,16 @@ async function callGemini(
       ?.map((p) => p.text ?? '')
       .join('')
       .trim();
-    if (text) return { ok: true, text, model };
+    if (text) {
+      try {
+        if (typeof window !== 'undefined') {
+          window.localStorage.setItem(AI_GEMINI_MODEL_KEY, model);
+        }
+      } catch {
+        // Ignore storage errors
+      }
+      return { ok: true, text, model };
+    }
     lastError = 'Respuesta vacía de Gemini';
   }
 
