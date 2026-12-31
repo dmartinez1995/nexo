@@ -38,6 +38,8 @@ import { addIntervalLocal, formatLocalISO, parseLocalDate, resolveDateRecurrence
 import { calculateAvgIntervalDays } from '../utils/shoppingSuggestions';
 import { advanceDueDate } from '../utils/finance';
 import { computeLoanSummary } from '../utils/loans';
+import { sanitizeFinanceText } from '../utils/privacySanitizer';
+import { createInitialState } from '../data/mockData';
 import {
   NexoContext,
   type AuthResult,
@@ -1718,18 +1720,51 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     pushToast('Nexo Beta', { emoji: '✨', tone: 'accent' });
   }, [detachRealtime, pushToast]);
 
+  const clearLocalBrowserCache = useCallback(() => {
+    try {
+      const keysToDelete: string[] = [];
+      for (let i = 0; i < window.localStorage.length; i++) {
+        const k = window.localStorage.key(i);
+        if (k && k.startsWith('nexo_cloud_cache_')) keysToDelete.push(k);
+      }
+      for (const k of keysToDelete) window.localStorage.removeItem(k);
+      window.localStorage.removeItem('nexo_finance_snapshot');
+      window.localStorage.removeItem('nexo_last_import_batch');
+    } catch {
+      // Ignorar si localStorage no está disponible
+    }
+    pushToast(
+      locale === 'en' ? 'Temporary cache cleared' : 'Caché temporal borrada',
+      { emoji: '🧹', tone: 'success' }
+    );
+  }, [locale, pushToast]);
+
   const logout = useCallback(async () => {
+    const cloud = cloudRef.current;
     demoActiveRef.current = false;
     detachRealtime();
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut().catch(() => undefined);
+    }
+    if (cloud) {
+      clearCloudCache(cloud.householdId);
+    }
+    try {
+      window.localStorage.removeItem('nexo_finance_snapshot');
+      window.localStorage.removeItem('nexo_last_import_batch');
+    } catch {
+      // Ignorar si localStorage no está disponible
     }
     cloudRef.current = null;
     setBackendMode('local');
     setSyncStatus('local');
     setNeedsHouseholdSetup(false);
     setCloudUserEmail(null);
-    dispatch({ type: 'SET_AUTH', patch: { isAuthenticated: false } });
+    const blank = createInitialState();
+    dispatch({
+      type: 'REPLACE_STATE',
+      state: { ...blank, auth: { ...blank.auth, isAuthenticated: false } },
+    });
     pushToast(locale === 'en' ? 'Signed out' : 'Sesión cerrada', { emoji: '👋', tone: 'neutral' });
   }, [detachRealtime, locale, pushToast]);
 
@@ -2085,24 +2120,42 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     prorate_months: Math.max(1, Math.min(12, Math.round(expense.prorateMonths ?? 1))),
   });
 
-  const normalizeExpenseInput = (input: Omit<Expense, 'id' | 'createdAt'>): Omit<Expense, 'id' | 'createdAt'> => {
-    const isPersonalScope = input.expenseScope === 'personal';
-    const reimbursementMode = isPersonalScope ? 'none' : (input.reimbursementMode ?? 'none');
-    const reimbursementStatus =
-      reimbursementMode === 'reimburse'
-        ? (input.reimbursementStatus === 'settled' ? 'settled' : 'pending')
-        : 'none';
-    return {
-      ...input,
-      fundingSource: isPersonalScope ? 'personal' : (input.fundingSource ?? 'personal'),
-      expenseScope: isPersonalScope ? 'personal' : 'household',
-      isPrivate: isPersonalScope ? true : Boolean(input.isPrivate),
-      ownerUserId: input.ownerUserId ?? input.paidBy,
-      reimbursementMode,
-      reimbursementStatus,
-      deductMonth: reimbursementMode === 'deduct_next_month' ? input.deductMonth : undefined,
-    };
-  };
+  const cleanFinText = useCallback((value: string | undefined): string | undefined => {
+    if (!value) return value;
+    const extraPrivateTerms = [
+      stateRef.current.users.A.name,
+      stateRef.current.users.B.name,
+    ].filter((n): n is string => Boolean(n && n.trim()));
+    return sanitizeFinanceText(value, {
+      strictPersonalNames: true,
+      extraPrivateTerms,
+    }).text;
+  }, []);
+
+  const normalizeExpenseInput = useCallback(
+    (input: Omit<Expense, 'id' | 'createdAt'>): Omit<Expense, 'id' | 'createdAt'> => {
+      const isPersonalScope = input.expenseScope === 'personal';
+      const reimbursementMode = isPersonalScope ? 'none' : (input.reimbursementMode ?? 'none');
+      const reimbursementStatus =
+        reimbursementMode === 'reimburse'
+          ? (input.reimbursementStatus === 'settled' ? 'settled' : 'pending')
+          : 'none';
+      return {
+        ...input,
+        title: cleanFinText(input.title) || 'Movimiento',
+        merchant: cleanFinText(input.merchant),
+        note: cleanFinText(input.note),
+        fundingSource: isPersonalScope ? 'personal' : (input.fundingSource ?? 'personal'),
+        expenseScope: isPersonalScope ? 'personal' : 'household',
+        isPrivate: isPersonalScope ? true : Boolean(input.isPrivate),
+        ownerUserId: input.ownerUserId ?? input.paidBy,
+        reimbursementMode,
+        reimbursementStatus,
+        deductMonth: reimbursementMode === 'deduct_next_month' ? input.deductMonth : undefined,
+      };
+    },
+    [cleanFinText]
+  );
 
   const addExpense = useCallback(
     (input: Omit<Expense, 'id' | 'createdAt'>) => {
@@ -2127,7 +2180,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         tone: 'success',
       });
     },
-    [pushToast, syncOp, t.casa.settledTitle]
+    [normalizeExpenseInput, pushToast, syncOp, t.casa.settledTitle]
   );
 
   const addExpensesBatch = useCallback(
@@ -2156,13 +2209,18 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       );
       return batchId;
     },
-    [locale, pushToast, syncOp]
+    [locale, normalizeExpenseInput, pushToast, syncOp]
   );
 
   const updateExpense = useCallback(
     (id: string, patch: Partial<Omit<Expense, 'id'>>) => {
       const target = stateRef.current.expenses.find((e) => e.id === id);
-      const nextPatch: Partial<Omit<Expense, 'id'>> = { ...patch };
+      const nextPatch: Partial<Omit<Expense, 'id'>> = {
+        ...patch,
+        ...(patch.title !== undefined ? { title: cleanFinText(patch.title) || 'Movimiento' } : {}),
+        ...(patch.merchant !== undefined ? { merchant: cleanFinText(patch.merchant) } : {}),
+        ...(patch.note !== undefined ? { note: cleanFinText(patch.note) } : {}),
+      };
       if (patch.expenseScope === 'personal') {
         nextPatch.isPrivate = true;
         nextPatch.fundingSource = 'personal';
@@ -2183,7 +2241,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       }
       pushToast(t.common.save, { tone: 'success' });
     },
-    [pushToast, syncOp, t.common.save]
+    [cleanFinText, pushToast, syncOp, t.common.save]
   );
 
   const deleteExpense = useCallback(
@@ -2253,23 +2311,33 @@ export function NexoProvider({ children }: { children: ReactNode }) {
 
   const addRecurringExpense = useCallback(
     (input: Omit<RecurringExpense, 'id'>) => {
-      const item: RecurringExpense = { ...input, id: createId('rec') };
+      const item: RecurringExpense = {
+        ...input,
+        title: cleanFinText(input.title) || 'Gasto recurrente',
+        note: cleanFinText(input.note),
+        id: createId('rec'),
+      };
       dispatch({ type: 'ADD_RECURRING_EXPENSE', item });
       syncOp('UPSERT_RECURRING_EXPENSE', serializeRecurring(item));
       pushToast(item.title, { emoji: '🔁', tone: 'success' });
     },
-    [pushToast, syncOp]
+    [cleanFinText, pushToast, syncOp]
   );
 
   const updateRecurringExpense = useCallback(
     (id: string, patch: Partial<Omit<RecurringExpense, 'id'>>) => {
       const target = stateRef.current.recurringExpenses.find((r) => r.id === id);
-      dispatch({ type: 'UPDATE_RECURRING_EXPENSE', id, patch });
+      const nextPatch: Partial<Omit<RecurringExpense, 'id'>> = {
+        ...patch,
+        ...(patch.title !== undefined ? { title: cleanFinText(patch.title) || 'Gasto recurrente' } : {}),
+        ...(patch.note !== undefined ? { note: cleanFinText(patch.note) } : {}),
+      };
+      dispatch({ type: 'UPDATE_RECURRING_EXPENSE', id, patch: nextPatch });
       if (target) {
-        syncOp('UPSERT_RECURRING_EXPENSE', serializeRecurring({ ...target, ...patch }));
+        syncOp('UPSERT_RECURRING_EXPENSE', serializeRecurring({ ...target, ...nextPatch }));
       }
     },
-    [syncOp]
+    [cleanFinText, syncOp]
   );
 
   const deleteRecurringExpense = useCallback(
@@ -2329,6 +2397,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     (input: Omit<HouseholdContribution, 'id' | 'createdAt'>) => {
       const item: HouseholdContribution = {
         ...input,
+        note: cleanFinText(input.note),
         id: createId('ctr'),
         createdAt: new Date().toISOString(),
       };
@@ -2345,7 +2414,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         { emoji: '💰', tone: 'success' }
       );
     },
-    [locale, pushToast, syncOp]
+    [cleanFinText, locale, pushToast, syncOp]
   );
 
   const deleteContribution = useCallback(
@@ -2391,6 +2460,9 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       const isPrivate = input.scope === 'personal' ? true : Boolean(input.isPrivate);
       const item: FinanceLoan = {
         ...input,
+        name: cleanFinText(input.name) || 'Préstamo',
+        lender: cleanFinText(input.lender),
+        note: cleanFinText(input.note),
         id: createId('loan'),
         ownerUserId,
         isPrivate,
@@ -2404,7 +2476,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         { emoji: '🏦', tone: 'success' }
       );
     },
-    [locale, pushToast, syncOp]
+    [cleanFinText, locale, pushToast, syncOp]
   );
 
   const updateLoan = useCallback(
@@ -2414,6 +2486,9 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       const nextScope = patch.scope ?? target.scope;
       const nextPatch: Partial<Omit<FinanceLoan, 'id' | 'createdAt'>> = {
         ...patch,
+        ...(patch.name !== undefined ? { name: cleanFinText(patch.name) || 'Préstamo' } : {}),
+        ...(patch.lender !== undefined ? { lender: cleanFinText(patch.lender) } : {}),
+        ...(patch.note !== undefined ? { note: cleanFinText(patch.note) } : {}),
         isPrivate:
           nextScope === 'personal'
             ? true
@@ -2427,7 +2502,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       dispatch({ type: 'UPDATE_LOAN', id, patch: nextPatch });
       syncOp('UPSERT_LOAN', serializeLoan(updated));
     },
-    [syncOp]
+    [cleanFinText, syncOp]
   );
 
   const deleteLoan = useCallback(
@@ -3507,6 +3582,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       enterDemo,
       logout,
       deleteAccountAndData,
+      clearLocalBrowserCache,
       migrateLocalDataToCloud,
       syncNow,
       updateCurrency,
@@ -3609,6 +3685,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       enterDemo,
       logout,
       deleteAccountAndData,
+      clearLocalBrowserCache,
       migrateLocalDataToCloud,
       syncNow,
       updateCurrency,

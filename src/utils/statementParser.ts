@@ -129,7 +129,7 @@ export interface StatementParseOptions {
 }
 
 const INTERNAL_TRANSFER_RE =
-  /(traspaso\s+programa\s+tu\s+cuenta|traspaso\s+a\s+tarjeta|traspaso\s+entre\s+cuentas|traspaso\s+interno|traspaso\s+a\s+revolut|traspaso\s+a\s+bbva|transferencia\s+a\s+revolut|transferencia\s+a\s+bbva|transferencia\s+a\s+cuenta\s+propia|transferencia\s+entre\s+cuentas|envio\s+a\s+cuenta\s+conjunta|cuenta\s+conjunta|fondo\s+comun|recarga\s+(?:de\s+)?revolut|top[\s-]?up\s+revolut|hucha\s+bbva|apartado\s+ahorro|mi\s+meta|cuenta\s+remunerada|cuenta\s+ahorro|flexible\s+cash|\bpocket\b|\bvault\b|\bboveda\b|pago\s+recibo\s+tarjeta|recibo\s+tarjeta|cargo\s+tarjeta|cuota\s+tarjeta|pago\s+tarjeta\s+credito|cargo\s+liquidacion\s+tarjeta|liquidacion\s+tarjeta|amortizacion\s+tarjeta|cambio\s+de\s+divisa|exchanged\s+to|to\s+pocket|from\s+pocket)/i;
+  /(traspaso\s+programa\s+tu\s+cuenta|traspaso\s+a\s+tarjeta|traspaso\s+a\s+ahorro|traspaso\s+entre\s+cuentas|traspaso\s+interno|traspaso\s+a\s+revolut|traspaso\s+a\s+bbva|trp\s+redondeo|redondeo\s+tarjeta|trp\s+ahorro|ahorro\s+nomina|transferencia\s+a\s+revolut|transferencia\s+a\s+bbva|transferencia\s+a\s+cuenta\s+propia|transferencia\s+entre\s+cuentas|envio\s+a\s+cuenta\s+conjunta|cuenta\s+conjunta|fondo\s+comun|recarga\s+(?:de\s+|con\s+tarjeta|revolut)|top[\s-]?up\s+revolut|hucha\s+bbva|apartado\s+ahorro|mi\s+meta|cuenta\s+remunerada|cuenta\s+ahorro|fondos\s+flexibles|flexible\s+cash|revpoints|caja\s+fuerte|\bbolsillo\b|\bpocket\b|\bvault\b|\bboveda\b|pago\s+recibo\s+tarjeta|recibo\s+tarjeta|cargo\s+tarjeta|cuota\s+tarjeta|pago\s+tarjeta\s+credito|cargo\s+liquidacion\s+tarjeta|liquidacion\s+tarjeta|amortizacion\s+tarjeta|cambio\s+de\s+divisa|compra\s+de\s+divisa|venta\s+de\s+divisa|exchanged\s+to|desde\s+pocket|a\s+pocket|to\s+pocket|from\s+pocket|to\s+vault|from\s+vault)/i;
 
 const FORMAT_LABELS: Record<StatementFormat, string> = {
   revolut: 'Revolut',
@@ -247,6 +247,9 @@ export function detectStatementFormatFromHeaders(headers: string[]): StatementFo
   if (/fecha valor/.test(joined) && /concepto/.test(joined) && /importe/.test(joined)) {
     return 'bbva';
   }
+  if (/fecha/.test(joined) && /concepto/.test(joined) && /movimiento/.test(joined) && /disponible/.test(joined)) {
+    return 'bbva';
+  }
   if (/fecha/.test(joined) && /concepto/.test(joined) && /importe/.test(joined) && /saldo/.test(joined)) {
     return 'iso';
   }
@@ -284,6 +287,9 @@ export function autoDetectColumnMapping(headers: string[]): ColumnMapping {
 
   headers.forEach((h, idx) => {
     const n = normHeader(h);
+    if (/(disponible|saldo|balance|divisa|currency|observaciones)/.test(n)) {
+      return;
+    }
     if (mapping.outflow === -1 && /(dinero\s*saliente|saliente|money\s*out|debito|cargo)/.test(n)) {
       mapping.outflow = idx;
     } else if (mapping.inflow === -1 && /(dinero\s*entrante|entrante|money\s*in|credito|abono)/.test(n)) {
@@ -295,12 +301,12 @@ export function autoDetectColumnMapping(headers: string[]): ColumnMapping {
       mapping.date = idx;
     } else if (
       mapping.title === -1 &&
-      /(concepto|descrip|detalle|movimiento|title|concept)/.test(n)
+      /(concepto|descrip|detalle|title|concept)/.test(n)
     ) {
       mapping.title = idx;
-    } else if (mapping.amount === -1 && /(importe|monto|amount|total|eur|€)/.test(n)) {
+    } else if (mapping.amount === -1 && /(importe|monto|amount|total)/.test(n)) {
       mapping.amount = idx;
-    } else if (mapping.type === -1 && /^tipo$/.test(n)) {
+    } else if (mapping.type === -1 && /(^tipo$|^movimiento$)/.test(n)) {
       mapping.type = idx;
     } else if (mapping.category === -1 && /(categor|grupo)/.test(n)) {
       mapping.category = idx;
@@ -310,6 +316,12 @@ export function autoDetectColumnMapping(headers: string[]): ColumnMapping {
       mapping.paidBy = idx;
     }
   });
+
+  if (mapping.title === -1) {
+    headers.forEach((h, idx) => {
+      if (mapping.title === -1 && /movimiento/.test(normHeader(h))) mapping.title = idx;
+    });
+  }
 
   if (mapping.date === -1) {
     headers.forEach((h, idx) => {
@@ -420,6 +432,7 @@ function buildDraft(params: {
   rawTitle: string;
   rawMerchant?: string;
   rawCategory?: string;
+  rawType?: string;
   signedAmount: number;
   paidBy: UserId;
   defaultFundingSource: ExpenseFundingSource;
@@ -429,13 +442,22 @@ function buildDraft(params: {
   const parsedDate = parseFlexibleDateStrict(params.rawDate);
   const dateInvalid = parsedDate === null;
 
-  const sTitle = sanitizeFinanceText(params.rawTitle || params.rawMerchant || 'Movimiento importado');
-  const sMerchant = sanitizeFinanceText(params.rawMerchant ?? '');
+  const sanitizeOpts = {
+    strictPersonalNames: true,
+    extraPrivateTerms: params.options?.memberNames,
+  };
+  const rawCombinedForInternal = `${params.rawTitle ?? ''} ${params.rawMerchant ?? ''} ${params.rawType ?? ''}`;
+  const isInternal =
+    isLikelyInternalTransfer(rawCombinedForInternal) ||
+    isTransferToHouseholdMember(rawCombinedForInternal, params.options?.memberNames);
+
+  const sTitle = sanitizeFinanceText(
+    params.rawTitle || params.rawMerchant || params.rawType || 'Movimiento importado',
+    sanitizeOpts
+  );
+  const sMerchant = sanitizeFinanceText(params.rawMerchant ?? '', sanitizeOpts);
   const cleanTitle = sTitle.text.replace(/\s+/g, ' ').trim();
   const fullText = `${cleanTitle} ${sMerchant.text}`;
-  const isInternal =
-    isLikelyInternalTransfer(fullText) ||
-    isTransferToHouseholdMember(fullText, params.options?.memberNames);
 
   const localClass = classifyMerchantLocal(fullText, params.merchantRules ?? []);
   const explicitCat = params.rawCategory ? normHeader(params.rawCategory) : '';
@@ -552,6 +574,7 @@ export function mapCsvRowsToDrafts(
         rawTitle,
         rawMerchant,
         rawCategory,
+        rawType,
         signedAmount: signedAmt,
         paidBy,
         defaultFundingSource,
@@ -577,39 +600,74 @@ function parseBbvaPdfText(
     .filter((l) => l.length > 0 && !BBVA_FOOTER_RE.test(l));
 
   const drafts: ExpenseImportDraft[] = [];
-  const startRe = /^(\d{2}\/\d{2}\/\d{4})\s+(\d{2}\/\d{2}\/\d{4})\s*(.*)$/;
-  const amountEndRe = /([+-]?\d{1,3}(?:[.,]\d{3})*[.,]\d{2})\s*€?(?:\s+[+-]?\d{1,3}(?:[.,]\d{3})*[.,]\d{2}\s*€?)?\s*$/;
+  const twoDateStartRe = /^(\d{2}\/\d{2}\/\d{4})\s+(\d{2}\/\d{2}\/\d{4})\s*(.*)$/;
+  const singleDateStartRe = /^(\d{2}\/\d{2}\/\d{4})\s+(.+)$/;
+  const valueDatePrefixRe = /^FECHA\s+VALOR\s+\d{2}\/\d{2}\/\d{4}\s*/i;
+  const amountTokenRe = /([+\-−–]?\s*\d{1,3}(?:[.,]\d{3})*[.,]\d{2})\s*€/g;
 
-  let current: { date: string; lines: string[] } | null = null;
-  const blocks: { date: string; lines: string[] }[] = [];
+  const blocks: { date: string; firstLine: string; extraLines: string[] }[] = [];
+  let current: { date: string; firstLine: string; extraLines: string[] } | null = null;
 
   for (const line of lines) {
-    if (/^FECHA\s+FECHA\s+VALOR|^ÚLTIMOS\s+MOVIMIENTOS|^SALDO\s+DISPONIBLE/i.test(line)) {
+    if (
+      /^(?:FECHA\s+(?:FECHA\s+VALOR|CONCEPTO)|ÚLTIMOS\s+MOVIMIENTOS|ULTIMOS\s+MOVIMIENTOS|SALDO\s+DISPONIBLE)/i.test(
+        line
+      )
+    ) {
       continue;
     }
-    const m = line.match(startRe);
-    if (m) {
+    if (valueDatePrefixRe.test(line)) {
+      if (current) {
+        const cleaned = line.replace(valueDatePrefixRe, '').trim();
+        if (cleaned) current.extraLines.push(cleaned);
+      }
+      continue;
+    }
+    const m2 = line.match(twoDateStartRe);
+    if (m2) {
       if (current) blocks.push(current);
-      current = { date: m[1], lines: m[3] ? [m[3]] : [] };
-    } else if (current) {
-      current.lines.push(line);
+      current = { date: m2[1], firstLine: m2[3] || '', extraLines: [] };
+      continue;
+    }
+    const m1 = line.match(singleDateStartRe);
+    if (m1) {
+      if (current) blocks.push(current);
+      current = { date: m1[1], firstLine: m1[2], extraLines: [] };
+      continue;
+    }
+    if (current) {
+      current.extraLines.push(line);
     }
   }
   if (current) blocks.push(current);
 
   blocks.forEach((blk, idx) => {
-    const joined = blk.lines.join(' ').replace(/\s+/g, ' ').trim();
-    const amtMatch = joined.match(amountEndRe);
-    if (!amtMatch) return;
-    const parsedAmt = parseLocalizedAmount(amtMatch[1]);
+    // Buscar primero los importes en la línea principal del movimiento (Importe + Saldo al final)
+    const firstMatches = Array.from(blk.firstLine.matchAll(amountTokenRe));
+    const joinedAll = [blk.firstLine, ...blk.extraLines].join(' ').replace(/\s+/g, ' ').trim();
+    const useMatches =
+      firstMatches.length > 0 ? firstMatches : Array.from(joinedAll.matchAll(amountTokenRe));
+    if (useMatches.length === 0) return;
+
+    // En BBVA PDF vienen [Importe, Saldo] al final -> SIEMPRE tomar Importe (penúltimo), nunca Saldo
+    const amtMatch = useMatches.length >= 2 ? useMatches[useMatches.length - 2] : useMatches[0];
+    const cleanAmtStr = amtMatch[1].replace(/[−–]/g, '-').replace(/\s+/g, '');
+    const parsedAmt = parseLocalizedAmount(cleanAmtStr);
     if (parsedAmt === null || Math.abs(parsedAmt) < 0.01) return;
 
-    const concept = joined.slice(0, amtMatch.index).trim() || 'Movimiento BBVA';
+    const conceptSource =
+      firstMatches.length > 0
+        ? blk.firstLine.slice(0, amtMatch.index).trim()
+        : joinedAll.slice(0, amtMatch.index).trim();
+    const rawType = blk.extraLines.join(' ').replace(/\s+/g, ' ').trim();
+    const concept = conceptSource || rawType || 'Movimiento BBVA';
+
     drafts.push(
       buildDraft({
         id: `bbva-${idx}-${Math.random().toString(36).slice(2, 6)}`,
         rawDate: blk.date,
         rawTitle: concept,
+        rawType,
         signedAmount: parsedAmt,
         paidBy: defaultPaidBy,
         defaultFundingSource,
@@ -633,14 +691,46 @@ function parseRevolutPdfText(
   const lines = rawText
     .split(/\r?\n/)
     .map((l) => l.trim())
-    .filter((l) => l.length > 0 && !/^(Fecha de la transacción|Revolut Ltd|Página\s+\d+)/i.test(l));
+    .filter(
+      (l) =>
+        l.length > 0 &&
+        !/^(Fecha de la transacción|Revolut Ltd|Revolut Bank UAB|Página\s+\d+|Resumen de saldo|Saldo inicial|Transacciones pendientes)/i.test(
+          l
+        )
+    );
 
   const drafts: ExpenseImportDraft[] = [];
   const lineDateRe =
-    /^(\d{1,2}\s+(?:ene|enero|feb|febrero|mar|marzo|abr|abril|may|mayo|jun|junio|jul|julio|ago|agosto|sept?|septiembre|set|oct|octubre|nov|noviembre|dic|diciembre)\.?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})\s+(.*)$/i;
-  const moneyRe = /([+-]?\d{1,3}(?:[.,]\d{3})*[.,]\d{2})\s*€/g;
+    /^(\d{1,2}\s+(?:ene|enero|feb|febrero|mar|marzo|abr|abril|may|mayo|jun|junio|jul|julio|ago|agosto|sept?|septiembre|set|oct|octubre|nov|noviembre|dic|diciembre)\.?\s+\d{4}|\d{4}-\d{2}-\d{2}|\d{2}\/\d{2}\/\d{4})[\t ]+(.*)$/i;
+  const moneyRe = /([+-]?\s*\d{1,3}(?:[.,]\d{3})*[.,]\d{2})\s*€/g;
 
   lines.forEach((line, idx) => {
+    // Formato exacto separado por tabuladores emitido por pdfStatementReader.ts
+    if (line.includes('\t')) {
+      const parts = line.split('\t').map((p) => p.trim());
+      if (parts.length >= 3) {
+        const rawDate = parts[0];
+        const concept = parts[1];
+        const rawAmt = parts[2].replace(/[−–]/g, '-').replace(/€/g, '').replace(/\s+/g, '');
+        const parsedAmt = parseLocalizedAmount(rawAmt);
+        if (parsedAmt !== null && Math.abs(parsedAmt) >= 0.01) {
+          drafts.push(
+            buildDraft({
+              id: `rev-${idx}-${Math.random().toString(36).slice(2, 6)}`,
+              rawDate,
+              rawTitle: concept || 'Movimiento Revolut',
+              signedAmount: parsedAmt,
+              paidBy: defaultPaidBy,
+              defaultFundingSource,
+              merchantRules,
+              options,
+            })
+          );
+          return;
+        }
+      }
+    }
+
     const m = line.match(lineDateRe);
     if (!m) return;
     const rawDate = m[1];
@@ -650,7 +740,9 @@ function parseRevolutPdfText(
 
     // En Revolut PDF suele haber [Saliente/Entrante, Saldo] al final de la línea
     const amountMatch = matches.length >= 2 ? matches[matches.length - 2] : matches[0];
-    const parsedAmt = parseLocalizedAmount(amountMatch[1]);
+    const rawToken = amountMatch[1].replace(/[−–]/g, '-').replace(/\s+/g, '');
+    const hasExplicitSign = /^[+-]/.test(rawToken);
+    const parsedAmt = parseLocalizedAmount(rawToken);
     if (parsedAmt === null || Math.abs(parsedAmt) < 0.01) return;
 
     const concept = rest
@@ -659,14 +751,16 @@ function parseRevolutPdfText(
       .replace(/\s+/g, ' ')
       .trim();
 
-    // Heurística ampliada de signo cuando Revolut PDF no muestra '-' explícito
-    const conceptNorm = normHeader(concept);
-    const looksIncome =
-      /^(transferencia de|transferencia recibida|abono|reembolso|devoluci|ingreso|recarga|pago recibido|recibido de|bizum recibido|nomina|intereses|cashback|de\s+|from\s+|money added|added from|top[\s-]?up by|refund|desde\s+pocket|desde\s+boveda|from\s+pocket|from\s+vault)/i.test(
-        conceptNorm
-      );
-    const signedAmount =
-      parsedAmt < 0 ? parsedAmt : looksIncome ? Math.abs(parsedAmt) : -Math.abs(parsedAmt);
+    let signedAmount = parsedAmt;
+    if (!hasExplicitSign) {
+      // Fallback solo para texto pegado manualmente sin tabuladores ni signo explícito
+      const conceptNorm = normHeader(concept);
+      const looksIncome =
+        /^(transferencia de|transferencia recibida|abono|reembolso|devoluci|ingreso|recarga|pago recibido|recibido de|bizum recibido|nomina|intereses|cashback|de\s+|from\s+|money added|added from|top[\s-]?up by|refund|desde\s+pocket|desde\s+boveda|from\s+pocket|from\s+vault)/i.test(
+          conceptNorm
+        );
+      signedAmount = looksIncome ? Math.abs(parsedAmt) : -Math.abs(parsedAmt);
+    }
 
     drafts.push(
       buildDraft({
@@ -701,15 +795,21 @@ export function parseStatementLines(
   let format: StatementFormat = 'generic';
   let drafts: ExpenseImportDraft[] = [];
 
+  const headerNorm = normHeader(rawText.slice(0, 350));
   if (
-    /ultimos movimientos|banco bilbao vizcaya|traspaso programa tu cuenta|abono de nomina/.test(norm) ||
-    /\d{2}\/\d{2}\/\d{4}\s+\d{2}\/\d{2}\/\d{4}/.test(rawText)
+    rawText.includes('\t') ||
+    /dinero saliente|dinero entrante|fecha de la transaccion|extracto de cuenta/.test(headerNorm)
+  ) {
+    format = 'revolut';
+    drafts = parseRevolutPdfText(rawText, defaultPaidBy, defaultFundingSource, merchantRules, options);
+  } else if (
+    /ultimos movimientos|banco bilbao vizcaya|fecha concepto importe saldo/.test(headerNorm) ||
+    /\d{2}\/\d{2}\/\d{4}\s+\d{2}\/\d{2}\/\d{4}/.test(rawText) ||
+    /traspaso programa tu cuenta|abono de nomina|fecha valor/.test(norm)
   ) {
     format = 'bbva';
     drafts = parseBbvaPdfText(rawText, defaultPaidBy, defaultFundingSource, merchantRules, options);
-  } else if (
-    /revolut|dinero saliente|dinero entrante|fecha de la transaccion/.test(norm)
-  ) {
+  } else if (/revolut|dinero saliente|dinero entrante|fecha de la transaccion/.test(norm)) {
     format = 'revolut';
     drafts = parseRevolutPdfText(rawText, defaultPaidBy, defaultFundingSource, merchantRules, options);
   }

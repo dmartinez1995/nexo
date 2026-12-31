@@ -38,7 +38,12 @@ import {
 import { getShortName } from '../../utils/names';
 import { extractTextFromPdfLocal } from '../../utils/pdfStatementReader';
 import {
+  auditFinancialTextsForPii,
+  sanitizeFinanceText,
+} from '../../utils/privacySanitizer';
+import {
   autoDetectColumnMapping,
+  detectStatementFormatFromHeaders,
   getFormatLabel,
   mapCsvRowsToDrafts,
   markPossibleDuplicates,
@@ -164,6 +169,35 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
     [drafts]
   );
 
+  const piiAudit = useMemo(
+    () =>
+      auditFinancialTextsForPii(
+        includedRows.flatMap((d) => [d.title, d.merchant]),
+        memberNames
+      ),
+    [includedRows, memberNames]
+  );
+
+  const handleReSanitizeDrafts = () => {
+    const sanitizeOpts = { strictPersonalNames: true, extraPrivateTerms: memberNames };
+    setDrafts((prev) =>
+      prev.map((d) => {
+        const sTitle = sanitizeFinanceText(d.title, sanitizeOpts);
+        const sMerchant = sanitizeFinanceText(d.merchant, sanitizeOpts);
+        return {
+          ...d,
+          title: sTitle.text || 'Movimiento importado',
+          merchant: sMerchant.text,
+          redactions: d.redactions + sTitle.redactedCount + sMerchant.redactedCount,
+        };
+      })
+    );
+    pushToast(
+      isEn ? 'Personal data scrubbed' : 'Datos personales ocultados',
+      { emoji: '🛡️', tone: 'success' }
+    );
+  };
+
   const handleClose = () => {
     if (receiptPreviewUrl) URL.revokeObjectURL(receiptPreviewUrl);
     setReceiptPreviewUrl(null);
@@ -175,6 +209,9 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
     setPdfWarning(null);
     setLastPdfFile(null);
     setPdfPassword('');
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (pdfInputRef.current) pdfInputRef.current.value = '';
+    if (imageInputRef.current) imageInputRef.current.value = '';
     onClose();
   };
 
@@ -201,14 +238,18 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
     setPdfLoading(true);
     setPdfWarning(null);
     setMode('pdf');
-    setLastPdfFile(file);
     try {
       const res = await extractTextFromPdfLocal(file, pwd);
       if (!res.ok) {
+        if (res.code === 'password_required') {
+          setLastPdfFile(file);
+        } else {
+          setLastPdfFile(null);
+          setPdfPassword('');
+        }
         setPdfWarning({ code: res.code, message: res.message });
         return;
       }
-      setRawText(res.text);
       const parsed = parseStatementLines(
         res.text,
         defaultPaidBy,
@@ -217,6 +258,10 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
         merchantRules,
         { memberNames, historicalOnly }
       );
+      // Retención mínima: no guardar el texto crudo ni el archivo PDF en memoria tras extraer los borradores
+      setRawText('');
+      setLastPdfFile(null);
+      setPdfPassword('');
       applyDrafts(parsed.drafts, parsed.format);
       pushToast(
         isEn
@@ -238,12 +283,59 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
       return;
     }
 
+    if (
+      lower.endsWith('.xlsx') ||
+      file.type === 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
+    ) {
+      setMode('csv');
+      setRawText('');
+      try {
+        const { extractXlsxTableLocal } = await import('../../utils/xlsxReader');
+        const xlsxRes = await extractXlsxTableLocal(file);
+        const formatDetected = detectStatementFormatFromHeaders(xlsxRes.headers);
+        const table: ParsedCsvTable = {
+          headers: xlsxRes.headers,
+          rows: xlsxRes.rows,
+          delimiter: '\t',
+          format: formatDetected,
+        };
+        const detected = autoDetectColumnMapping(table.headers);
+        setCsvTable(table);
+        setMapping(detected);
+        const mapped = mapCsvRowsToDrafts(
+          table.rows,
+          detected,
+          defaultPaidBy,
+          undefined,
+          defaultFundingSource,
+          merchantRules,
+          { memberNames, historicalOnly }
+        );
+        applyDrafts(mapped, formatDetected);
+        pushToast(
+          isEn
+            ? `Excel read locally (${mapped.length} rows)`
+            : `Excel leído en local (${mapped.length} movs.)`,
+          { emoji: '📊', tone: 'success' }
+        );
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : '';
+        pushToast(
+          msg || (isEn ? 'Could not read Excel (.xlsx) file' : 'No se pudo leer el archivo Excel (.xlsx)'),
+          { emoji: '⚠️' }
+        );
+      }
+      return;
+    }
+
     const text = await file.text();
-    setRawText(text);
+    // No retener el texto crudo completo del extracto en RAM tras procesarlo
+    setRawText('');
     if (lower.endsWith('.json') || text.trim().startsWith('{') || text.trim().startsWith('[')) {
       setMode('json');
       try {
         const parsed: unknown = JSON.parse(text);
+        const sanitizeOpts = { strictPersonalNames: true, extraPrivateTerms: memberNames };
         const list = Array.isArray(parsed)
           ? parsed
           : parsed && typeof parsed === 'object' && Array.isArray((parsed as { expenses?: unknown[] }).expenses)
@@ -262,18 +354,23 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
               catRaw === 'supermercado' || catRaw === 'alquiler' || catRaw === 'suministros' || catRaw === 'ocio'
                 ? catRaw
                 : 'otros';
+            const sTitle = sanitizeFinanceText(String(rec.title ?? 'Movimiento importado'), sanitizeOpts);
+            const sMerchant = sanitizeFinanceText(
+              typeof rec.merchant === 'string' ? rec.merchant : '',
+              sanitizeOpts
+            );
             return {
               id: `json-${idx}-${Math.random().toString(36).slice(2, 6)}`,
               include: validDate !== null,
               date: validDate ?? '',
               rawDate: rawDate || undefined,
               dateInvalid: validDate === null,
-              title: String(rec.title ?? 'Movimiento importado').slice(0, 90),
+              title: sTitle.text.slice(0, 90) || 'Movimiento importado',
               amount: Math.round(Math.abs(amt) * 100) / 100,
               direction: amt > 0 ? 'expense' : 'income',
               category,
               subcategory: 'otros',
-              merchant: typeof rec.merchant === 'string' ? rec.merchant : '',
+              merchant: sMerchant.text.slice(0, 50),
               paidBy: rec.paidBy === 'B' ? 'B' : 'A',
               splitType:
                 rec.splitType === 'proportional' || rec.splitType === '100_other' ? rec.splitType : '50_50',
@@ -290,7 +387,7 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
               countsTowardWaterfall: Boolean(rec.countsTowardWaterfall),
               isCostco: Boolean(rec.isCostco),
               prorateMonths: typeof rec.prorateMonths === 'number' ? rec.prorateMonths : 1,
-              redactions: 0,
+              redactions: sTitle.redactedCount + sMerchant.redactedCount,
             };
           })
           .filter((x): x is ExpenseImportDraft => x !== null);
@@ -696,8 +793,8 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
 
               <p className="text-ink/85 dark:text-night-ink/90 leading-snug">
                 {isEn
-                  ? 'CSV separates exact columns (Date, Description, Money Out / In, Balance) with zero guesswork. Use PDF only if your bank does not offer CSV.'
-                  : 'El CSV trae columnas exactas (Fecha, Concepto, Dinero saliente / entrante y Saldo) y no falla al detectar ingresos. Usa PDF solo si tu banco no permite bajar CSV.'}
+                  ? 'Excel (.xlsx) and CSV separate exact columns (Date, Description, Amount, Balance) with zero guesswork. Use PDF if your bank only offers PDF.'
+                  : 'Excel (.xlsx) y CSV traen columnas exactas (Fecha, Concepto, Importe / Dinero saliente-entrante y Saldo). BBVA permite Excel (.xlsx) o PDF y Revolut CSV o PDF — todo leído 100 % en local.'}
               </p>
 
               <ol className="space-y-1.5 text-ink dark:text-night-ink leading-snug">
@@ -927,10 +1024,10 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
               id="import-upload-csv-btn"
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="h-11 px-3 rounded-2xl border border-sage/45 bg-sage-soft/80 dark:bg-sage/20 text-sage dark:text-sage-light text-[12.5px] font-bold flex items-center justify-center gap-1.5 nexo-tactile"
+              className="h-11 px-3 rounded-2xl border border-sage/45 bg-sage-soft/80 dark:bg-sage/20 text-sage dark:text-sage-light text-[12px] font-bold flex items-center justify-center gap-1.5 nexo-tactile"
             >
               <FileSpreadsheet className="w-4 h-4 shrink-0" />
-              <span>{isEn ? 'CSV / JSON' : 'CSV / JSON'}</span>
+              <span>{isEn ? 'Excel / CSV / JSON' : 'Excel / CSV / JSON'}</span>
               <span className="px-1.5 py-0.5 rounded-full bg-sage text-white text-[9.5px] font-extrabold leading-none">
                 {isEn ? 'Best' : 'Recomendado'}
               </span>
@@ -967,7 +1064,7 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv,.tsv,.txt,.json,text/csv,application/json"
+            accept=".xlsx,.csv,.tsv,.txt,.json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv,application/json"
             className="hidden"
             onChange={(e) => {
               void handleDataFilePick(e.target.files?.[0]);
@@ -1552,6 +1649,36 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                 </div>
               </div>
             )}
+
+            {/* Verificación anti-fugas previa a guardar */}
+            <div
+              id="import-pii-audit-banner"
+              className={`rounded-2xl border px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[11.5px] font-semibold ${
+                piiAudit.clean
+                  ? 'bg-sage-soft/65 dark:bg-sage/15 border-sage/35 text-sage dark:text-sage-light'
+                  : 'bg-amber-soft/85 dark:bg-amber/20 border-amber/40 text-[#7A4D09] dark:text-[#F2C97D]'
+              }`}
+            >
+              <span className="flex items-center gap-1.5 leading-snug">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                {piiAudit.clean
+                  ? isEn
+                    ? `Leak check passed · 0 IBAN · 0 cards · 0 IDs · 0 phones · 0 emails (${summary.totalRedactions} masked)`
+                    : `Verificado sin fugas · 0 IBAN · 0 tarjetas · 0 DNI · 0 teléfonos · 0 emails (${summary.totalRedactions} datos ocultados)`
+                  : isEn
+                    ? `Detected ${piiAudit.totalHits} possible personal data item(s) before saving.`
+                    : `Detectados ${piiAudit.totalHits} posibles datos personales antes de guardar.`}
+              </span>
+              {!piiAudit.clean && (
+                <button
+                  type="button"
+                  onClick={handleReSanitizeDrafts}
+                  className="px-2.5 py-1 rounded-full bg-amber text-white text-[11px] font-bold nexo-tactile"
+                >
+                  {isEn ? 'Scrub now' : 'Limpiar ahora'}
+                </button>
+              )}
+            </div>
 
             {/* Botón final */}
             <div className="pt-2 border-t border-line dark:border-night-line flex items-center justify-between gap-2">

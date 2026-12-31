@@ -50,6 +50,7 @@ export function SettingsView() {
     regenerateInviteCode,
     logout,
     deleteAccountAndData,
+    clearLocalBrowserCache,
     migrateLocalDataToCloud,
     syncNow,
     exportBackup,
@@ -790,6 +791,25 @@ export function SettingsView() {
             onChange={handleImportFile}
             className="hidden"
           />
+        </div>
+
+        <div className="space-y-1.5">
+          <button
+            id="clear-temp-cache-btn"
+            type="button"
+            onClick={clearLocalBrowserCache}
+            className="w-full h-11 rounded-2xl bg-sage-soft/75 dark:bg-sage/15 text-sage dark:text-sage-light font-bold text-[12.5px] flex items-center justify-center gap-1.5 border border-sage/30 nexo-tactile"
+          >
+            <span>🧹</span>
+            {isEn
+              ? 'Clear temporary browser cache'
+              : 'Borrar caché temporal del navegador'}
+          </button>
+          <p className="text-[10.5px] text-ink-soft dark:text-night-muted px-1 leading-snug text-center">
+            {isEn
+              ? 'Raw bank files are never stored. Temporary caches expire automatically and wipe when you sign out.'
+              : 'Los extractos crudos nunca se guardan. La caché temporal caduca sola y se limpia al cerrar sesión.'}
+          </p>
         </div>
 
         <button

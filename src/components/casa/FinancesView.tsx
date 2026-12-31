@@ -146,7 +146,14 @@ export function FinancesView() {
   const [lastAction, setLastAction] = useState<{ label: string; run: () => void } | null>(null);
   const [hasSnapshot, setHasSnapshot] = useState<boolean>(() => {
     try {
-      return Boolean(localStorage.getItem('nexo_finance_snapshot'));
+      const raw = localStorage.getItem('nexo_finance_snapshot');
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as { expiresAt?: number };
+      if (parsed.expiresAt && Date.now() > parsed.expiresAt) {
+        localStorage.removeItem('nexo_finance_snapshot');
+        return false;
+      }
+      return true;
     } catch {
       return false;
     }
@@ -156,7 +163,11 @@ export function FinancesView() {
     try {
       localStorage.setItem(
         'nexo_finance_snapshot',
-        JSON.stringify({ jointAccount: fin.jointAccount, savedAt: new Date().toISOString() })
+        JSON.stringify({
+          jointAccount: fin.jointAccount,
+          savedAt: new Date().toISOString(),
+          expiresAt: Date.now() + 30 * 60 * 1000,
+        })
       );
       setHasSnapshot(true);
     } catch {
@@ -168,7 +179,20 @@ export function FinancesView() {
     try {
       const raw = localStorage.getItem('nexo_finance_snapshot');
       if (!raw) return;
-      const parsed = JSON.parse(raw) as { jointAccount?: typeof fin.jointAccount };
+      const parsed = JSON.parse(raw) as {
+        jointAccount?: typeof fin.jointAccount;
+        expiresAt?: number;
+      };
+      if (parsed.expiresAt && Date.now() > parsed.expiresAt) {
+        localStorage.removeItem('nexo_finance_snapshot');
+        setHasSnapshot(false);
+        pushToast(
+          isEn ? 'Temporary snapshot expired (30 min TTL)' : 'El snapshot temporal caducó (límite 30 min)',
+          { emoji: '⏳' }
+        );
+        setUndoMenuOpen(false);
+        return;
+      }
       if (parsed.jointAccount) {
         updateFinancePrefs({ jointAccount: parsed.jointAccount });
         pushToast(

@@ -113,6 +113,7 @@ export interface NexoContextValue {
   enterDemo: () => void;
   logout: () => Promise<void>;
   deleteAccountAndData: () => Promise<void>;
+  clearLocalBrowserCache: () => void;
   migrateLocalDataToCloud: () => Promise<MigrationResult>;
   syncNow: () => Promise<void>;
   updateCurrency: (currency: CurrencyConfig) => void;
