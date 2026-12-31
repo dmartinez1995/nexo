@@ -201,6 +201,55 @@ try {
   assert.equal(await lock.verifyPin('0000', creds), false);
   assert.notEqual(creds.pinHash, '4829');
 
+  // 7. Safe AI payload shield & day-1 quotas
+  const aiSvc = await server.ssrLoadModule('/src/services/aiAssistant.ts');
+  const safeAi = aiSvc.prepareSafeAiPayload(
+    'IBAN ES6621000418401234567891 DNI 12345678Z Pago de Ana Perez total 245.50',
+    ['Ana Perez']
+  );
+  assert.equal(safeAi.safe, true);
+  assert.ok(!safeAi.text.includes('ES6621000418401234567891'));
+  assert.ok(!safeAi.text.includes('12345678Z'));
+  assert.ok(!safeAi.text.includes('Ana Perez'));
+  const todayRef = new Date(2026, 11, 31);
+  const qByok = aiSvc.getAiQuotaStatus('byok', { date: '2026-12-31', used: 39 }, todayRef);
+  assert.equal(qByok.limit, 40);
+  assert.equal(qByok.remaining, 1);
+  assert.equal(aiSvc.canConsumeAiQuota('byok', { date: '2026-12-31', used: 40 }, todayRef), false);
+  const qLtd = aiSvc.getAiQuotaStatus('limited', { date: '2026-12-31', used: 8 }, todayRef);
+  assert.equal(qLtd.limit, 8);
+  assert.equal(qLtd.remaining, 0);
+  assert.equal(aiSvc.canConsumeAiQuota('limited', { date: '2026-12-31', used: 8 }, todayRef), false);
+
+  // 8. APK semver comparison
+  const appUpd = await server.ssrLoadModule('/src/services/appUpdate.ts');
+  assert.equal(appUpd.isNewerVersion('1.25.0', '1.24.0'), true);
+  assert.equal(appUpd.isNewerVersion('1.24.0', '1.24.0'), false);
+  assert.equal(appUpd.isNewerVersion('1.23.9', '1.24.0'), false);
+
+  // 9. Shopping recently used item appears immediately
+  const shopSug = await server.ssrLoadModule('/src/utils/shoppingSuggestions.ts');
+  const sugList = shopSug.computeShoppingSuggestions(
+    [
+      {
+        id: 'shop-1',
+        name: 'Leche entera',
+        emoji: '🥛',
+        category: 'lacteos',
+        note: '',
+        inCart: false,
+        addedBy: 'A',
+        updatedAt: todayRef.toISOString(),
+        buyCount: 1,
+        lastBoughtAt: todayRef.toISOString(),
+      },
+    ],
+    todayRef,
+    8
+  );
+  assert.equal(sugList.length, 1);
+  assert.equal(sugList[0].item.id, 'shop-1');
+
   console.log('NEXO_CORE_TESTS_PASSED', {
     redactions: cleaned.redactedCount,
     dedupTiers: deduped.map((d) => d.duplicateReason ?? 'new'),
@@ -208,6 +257,8 @@ try {
     healthScore: fiReport.healthScore,
     weightedCycle: coach.weightedCycleLength,
     symptomAlerts: coach.personalSymptomAlerts.length,
+    aiQuotas: { byokLimit: qByok.limit, limitedLimit: qLtd.limit },
+    recentSuggestions: sugList.length,
   });
 } finally {
   await server.close();

@@ -7,6 +7,9 @@ on:
     paths:
       - 'capacitor.config.ts'
       - 'android/**'
+      - 'src/**'
+      - 'public/**'
+      - 'index.html'
       - 'package.json'
       - 'package-lock.json'
       - '.github/workflows/android-apk.yml'
@@ -67,8 +70,9 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          APP_VER=$(node -p "require('./package.json').version")
           gh release delete android-beta --yes --cleanup-tag || true
           gh release create android-beta Nexo-beta.apk \
             --prerelease \
-            --title "Nexo Android Beta (APK)" \
-            --notes "APK beta de Nexo conectado a Supabase. Para instalar en Android: descarga Nexo-beta.apk, ábrelo y permite instalar apps de orígenes desconocidos. Usa correo y contraseña para iniciar sesión en esta primera beta."
+            --title "Nexo Android Beta v${APP_VER} (APK)" \
+            --notes "APK beta v${APP_VER} de Nexo conectado a Supabase. Para instalar o actualizar en Android: descarga Nexo-beta.apk y ábrelo encima de tu versión anterior (no pierdes tus datos). Usa correo y contraseña para iniciar sesión en esta beta."

@@ -25,10 +25,18 @@ import { LOCALE_OPTIONS } from '../../i18n/translations';
 import type { IntimateTone, UserId } from '../../types/nexo';
 import { DEFAULT_INTIMATE_CONFIG, INTIMATE_TONE_META } from '../../utils/intimate';
 import { Modal } from '../ui/Modal';
+import { AiSettingsCard } from './AiSettingsCard';
 import { PrivacyLockSettingsCard } from './PrivacyLockSettingsCard';
 import { CurrencySettingsCard } from './CurrencySettingsCard';
 import { HouseholdSettingsCard } from './HouseholdSettingsCard';
 import { NotificationsSettingsCard } from './NotificationsSettingsCard';
+import {
+  ANDROID_BETA_APK_URL,
+  NEXO_APP_VERSION,
+  checkForApkUpdate,
+  type ApkUpdateStatus,
+} from '../../services/appUpdate';
+import { isNativeApp } from '../../services/notifications';
 
 export function SettingsView() {
   const {
@@ -70,6 +78,29 @@ export function SettingsView() {
   const [migrateOpen, setMigrateOpen] = useState(false);
   const [migrating, setMigrating] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [apkStatus, setApkStatus] = useState<ApkUpdateStatus | null>(null);
+  const [checkingApk, setCheckingApk] = useState(false);
+  const nativeAndroid = isNativeApp();
+
+  const handleCheckApk = async () => {
+    setCheckingApk(true);
+    try {
+      const status = await checkForApkUpdate(true);
+      setApkStatus(status);
+      pushToast(
+        status.hasUpdate
+          ? isEn
+            ? `New APK v${status.latestVersion} available!`
+            : `¡Nueva versión APK v${status.latestVersion} disponible!`
+          : isEn
+          ? `Up to date (v${NEXO_APP_VERSION})`
+          : `Tienes la última versión (v${NEXO_APP_VERSION})`,
+        { emoji: status.hasUpdate ? '📲' : '✅', tone: status.hasUpdate ? 'accent' : 'success' }
+      );
+    } finally {
+      setCheckingApk(false);
+    }
+  };
 
   const isAdmin = state.auth.adminUserId === state.activeUserId;
 
@@ -442,6 +473,58 @@ export function SettingsView() {
 
       {/* Notificaciones y avisos (listo para app nativa) */}
       <NotificationsSettingsCard />
+
+      {/* IA Inteligente (BYOK recomendado + modo limitado con topes diarios) */}
+      <AiSettingsCard />
+
+      {/* Versión y actualización rápida APK Beta */}
+      <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="min-w-0">
+          <p className="text-[13.5px] font-bold text-ink dark:text-[#F4EFEA]">
+            Nexo <span className="tabular-nums text-terracotta">v{NEXO_APP_VERSION}</span>
+            {nativeAndroid && (
+              <span className="ml-1.5 px-2 py-0.5 rounded-full bg-cream-deep dark:bg-night-elevated text-[10px] font-bold text-ink-soft">
+                APK Beta
+              </span>
+            )}
+          </p>
+          <p className="text-[11px] text-ink-soft dark:text-[#A89F95]">
+            {apkStatus?.hasUpdate
+              ? isEn
+                ? `Update ready: v${apkStatus.latestVersion}`
+                : `Actualización lista: v${apkStatus.latestVersion}`
+              : nativeAndroid
+              ? isEn
+                ? 'Install updates over current APK without losing data.'
+                : 'Actualiza encima del APK actual sin perder datos.'
+              : isEn
+              ? 'Also available as Android Beta APK.'
+              : 'También disponible como APK beta de Android.'}
+          </p>
+        </div>
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={checkingApk}
+            onClick={() => void handleCheckApk()}
+            className="h-9 px-3 rounded-xl bg-cream-deep dark:bg-night-elevated text-[11.5px] font-bold text-ink dark:text-[#F4EFEA] flex items-center gap-1.5 disabled:opacity-60 nexo-tactile"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${checkingApk ? 'animate-spin' : ''}`} />
+            {isEn ? 'Check APK' : 'Buscar actualización APK'}
+          </button>
+          {(apkStatus?.hasUpdate || !nativeAndroid) && (
+            <a
+              href={apkStatus?.downloadUrl ?? ANDROID_BETA_APK_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="h-9 px-3 rounded-xl bg-terracotta text-white text-[11.5px] font-bold flex items-center gap-1 nexo-tactile"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {apkStatus?.hasUpdate ? (isEn ? 'Update' : 'Actualizar') : 'APK'}
+            </a>
+          )}
+        </div>
+      </section>
 
       {/* Apariencia */}
       <section className="rounded-[26px] bg-white dark:bg-night-surface border border-line dark:border-night-line p-4 flex items-center justify-between gap-3">

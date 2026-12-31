@@ -1731,6 +1731,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       for (const k of keysToDelete) window.localStorage.removeItem(k);
       window.localStorage.removeItem('nexo_finance_snapshot');
       window.localStorage.removeItem('nexo_last_import_batch');
+      window.localStorage.removeItem('nexo_ai_config_v1');
+      window.localStorage.removeItem('nexo_ai_usage_v1');
     } catch {
       // Ignorar si localStorage no está disponible
     }

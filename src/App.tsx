@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useMemo, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react';
 import { BottomNav } from './components/layout/BottomNav';
 import { Header } from './components/layout/Header';
 import { ToastHost } from './components/layout/ToastHost';
@@ -9,6 +9,8 @@ import { NexoProvider } from './context/NexoContext';
 import { useNexo } from './context/useNexo';
 import { pickNextUnanswered } from './data/questionBank';
 import { InicioPage } from './pages/InicioPage';
+import { checkForApkUpdate, type ApkUpdateStatus } from './services/appUpdate';
+import { isNativeApp } from './services/notifications';
 import type { CasaSubTab, MainTab, NosotrosSubTab } from './types/nexo';
 
 const AuthScreen = lazy(() =>
@@ -41,6 +43,19 @@ function AppShell() {
   const privacyLock = usePrivacyLock();
   const [activeTab, setActiveTab] = useState<MainTab>('inicio');
   const [nosotrosSubTab, setNosotrosSubTab] = useState<NosotrosSubTab>('match');
+  const [apkUpdate, setApkUpdate] = useState<ApkUpdateStatus | null>(null);
+  const [dismissedApkVer, setDismissedApkVer] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!isNativeApp()) return;
+    let active = true;
+    void checkForApkUpdate(false).then((status) => {
+      if (active && status.hasUpdate) setApkUpdate(status);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const showFinance = state.settings.finance.showFinanceTab !== false;
   const cartCount = state.shopping.filter((item) => item.inCart).length;
@@ -104,6 +119,33 @@ function AppShell() {
   return (
     <div className="min-h-dvh w-full max-w-[460px] sm:max-w-[700px] lg:max-w-[880px] mx-auto bg-cream/75 dark:bg-[#141210]/80 sm:bg-cream/65 dark:sm:bg-[#141210]/70 sm:shadow-[0_0_60px_rgba(29,27,24,0.08)] dark:sm:shadow-[0_0_70px_rgba(0,0,0,0.48)] flex flex-col relative overflow-x-hidden">
       <Header activeTab={effectiveTab} onOpenSettings={openSettings} />
+      {apkUpdate?.hasUpdate && apkUpdate.latestVersion !== dismissedApkVer && (
+        <div className="safe-px pt-2">
+          <div className="rounded-2xl bg-terracotta text-white px-3.5 py-2 flex items-center justify-between gap-2 text-[11.5px] font-bold shadow-sm">
+            <span className="truncate">
+              Nueva versión de Nexo APK disponible (v{apkUpdate.latestVersion})
+            </span>
+            <div className="flex items-center gap-2 shrink-0">
+              <a
+                href={apkUpdate.downloadUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="px-2.5 py-1 rounded-full bg-white text-terracotta font-extrabold"
+              >
+                Actualizar
+              </a>
+              <button
+                type="button"
+                aria-label="Cerrar aviso"
+                onClick={() => setDismissedApkVer(apkUpdate.latestVersion)}
+                className="text-white/85 hover:text-white px-1"
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <ToastHost />
 
       <main className="flex-1 safe-px pt-4 sm:pt-5 pb-32">

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
   ChevronDown,
@@ -6,6 +6,7 @@ import {
   Package,
   Pencil,
   Plus,
+  RotateCcw,
   Search,
   Sparkles,
   Store,
@@ -46,6 +47,47 @@ interface DisplayShoppingItem extends ShoppingItem {
 
 function stripAccents(value: string): string {
   return value.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim();
+}
+
+const RECENT_REMOVED_KEY = 'nexo_shopping_recent_removed_v1';
+const MAX_RECENT_REMOVED = 12;
+
+interface RecentRemovedEntry {
+  key: string;
+  kind: 'deleted' | 'checked';
+  item: ShoppingItem;
+  at: number;
+}
+
+function loadRecentRemoved(): RecentRemovedEntry[] {
+  try {
+    const raw = window.localStorage.getItem(RECENT_REMOVED_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter(
+        (e): e is RecentRemovedEntry =>
+          Boolean(e) &&
+          typeof e === 'object' &&
+          (e.kind === 'deleted' || e.kind === 'checked') &&
+          Boolean(e.item?.id && e.item?.name)
+      )
+      .slice(0, MAX_RECENT_REMOVED);
+  } catch {
+    return [];
+  }
+}
+
+function saveRecentRemoved(entries: RecentRemovedEntry[]): void {
+  try {
+    window.localStorage.setItem(
+      RECENT_REMOVED_KEY,
+      JSON.stringify(entries.slice(0, MAX_RECENT_REMOVED))
+    );
+  } catch {
+    // Ignore storage errors
+  }
 }
 
 export function ShoppingView() {
@@ -102,6 +144,83 @@ export function ShoppingView() {
   );
   const allStores = useMemo(() => getAllStores(customStores), [customStores]);
   const [mountNow] = useState(() => new Date());
+  const [recentlyRemoved, setRecentlyRemoved] = useState<RecentRemovedEntry[]>(() =>
+    loadRecentRemoved()
+  );
+  const [undoEntry, setUndoEntry] = useState<RecentRemovedEntry | null>(null);
+
+  useEffect(() => {
+    if (!undoEntry) return;
+    const timer = window.setTimeout(() => setUndoEntry(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [undoEntry]);
+
+  const recordRemoved = (kind: 'deleted' | 'checked', item: ShoppingItem) => {
+    const entry: RecentRemovedEntry = {
+      key: `${kind}-${item.id}-${Date.now()}`,
+      kind,
+      item: { ...item },
+      at: Date.now(),
+    };
+    setRecentlyRemoved((prev) => {
+      const next = [
+        entry,
+        ...prev.filter((p) => !(p.kind === kind && p.item.id === item.id)),
+      ].slice(0, MAX_RECENT_REMOVED);
+      saveRecentRemoved(next);
+      return next;
+    });
+    setUndoEntry(entry);
+  };
+
+  const handleRestoreEntry = (entry: RecentRemovedEntry) => {
+    if (entry.kind === 'deleted') {
+      addShoppingItem({
+        id: entry.item.id,
+        name: entry.item.name,
+        emoji: entry.item.emoji,
+        category: entry.item.category,
+        note: entry.item.note,
+        inCart: true,
+        store: entry.item.store,
+        urgency: entry.item.urgency,
+        isBulkRestock: entry.item.isBulkRestock,
+        buyCount: entry.item.buyCount,
+        lastBoughtAt: entry.item.lastBoughtAt,
+        buyHistory: entry.item.buyHistory,
+        avgIntervalDays: entry.item.avgIntervalDays,
+      });
+    } else {
+      const exists = state.shopping.find((i) => i.id === entry.item.id);
+      if (exists && !exists.inCart) {
+        toggleShoppingItem(exists.id);
+      } else if (!exists) {
+        addShoppingItem({
+          id: entry.item.id,
+          name: entry.item.name,
+          emoji: entry.item.emoji,
+          category: entry.item.category,
+          note: entry.item.note,
+          inCart: true,
+          store: entry.item.store,
+          urgency: entry.item.urgency,
+          isBulkRestock: entry.item.isBulkRestock,
+        });
+      }
+    }
+    setRecentlyRemoved((prev) => {
+      const next = prev.filter((p) => p.key !== entry.key);
+      saveRecentRemoved(next);
+      return next;
+    });
+    setUndoEntry((cur) => (cur?.key === entry.key ? null : cur));
+  };
+
+  const handleClearRemoved = () => {
+    setRecentlyRemoved([]);
+    saveRecentRemoved([]);
+    setUndoEntry(null);
+  };
 
   const catalogMaps = useMemo(() => {
     const byId = new Map<string, string[]>();
@@ -224,10 +343,8 @@ export function ShoppingView() {
     }
   };
 
-  const exactMatchExists = useMemo(() => {
-    if (!normalizedQuery) return true;
-    return mergedItems.some((i) => stripAccents(i.name) === normalizedQuery);
-  }, [mergedItems, normalizedQuery]);
+  const exactMatchExists =
+    !normalizedQuery || mergedItems.some((i) => stripAccents(i.name) === normalizedQuery);
 
   const openQuickCreate = (prefillName = '') => {
     const suggestion = suggestProductMeta(prefillName);
@@ -278,6 +395,9 @@ export function ShoppingView() {
 
   const handleTileTap = (item: DisplayShoppingItem) => {
     if (item.persisted) {
+      if (item.inCart) {
+        recordRemoved('checked', item);
+      }
       toggleShoppingItem(item.id);
     } else {
       addShoppingItem({
@@ -604,8 +724,8 @@ export function ShoppingView() {
         </div>
       </div>
 
-      {/* Sugeridas / Recientes (heurística local determinista) */}
-      {!normalizedQuery && suggestions.length > 0 && (
+      {/* Usados recientemente y papelera (heurística local + recuperación) */}
+      {!normalizedQuery && (recentlyRemoved.length > 0 || suggestions.length > 0) && (
         <section
           aria-labelledby="shopping-suggestions-heading"
           className="rounded-[28px] nexo-glass-card border p-3.5 space-y-2.5"
@@ -616,37 +736,84 @@ export function ShoppingView() {
               className="text-[12.5px] font-bold text-ink dark:text-night-ink flex items-center gap-1.5"
             >
               <Sparkles className="w-3.5 h-3.5 text-amber dark:text-amber-light" />
-              {isEn ? 'Suggested & recent' : 'Sugeridas y recientes'}
+              {isEn ? 'Recently used & recovery' : 'Usados recientemente y papelera'}
             </h2>
-            <span className="text-[10.5px] font-medium text-ink-soft dark:text-night-muted">
-              {isEn ? '1-tap add' : 'Toca para añadir'}
-            </span>
+            <div className="flex items-center gap-2">
+              {recentlyRemoved.length > 0 && (
+                <button
+                  type="button"
+                  onClick={handleClearRemoved}
+                  className="text-[10.5px] font-bold text-ink-soft hover:text-rose dark:text-night-muted"
+                >
+                  {isEn ? 'Clear' : 'Limpiar'}
+                </button>
+              )}
+              <span className="text-[10.5px] font-medium text-ink-soft dark:text-night-muted">
+                {isEn ? '1-tap restore' : 'Toca para añadir'}
+              </span>
+            </div>
           </div>
           <div className="flex gap-2 overflow-x-auto no-scrollbar pb-0.5">
-            {suggestions.map(({ item, reason, label }) => (
+            {recentlyRemoved.map((entry) => (
               <button
-                key={item.id}
+                key={entry.key}
                 type="button"
-                onClick={() => toggleShoppingItem(item.id)}
-                className="shrink-0 flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-2xl nexo-glass-chip border hover:border-terracotta/50 nexo-tactile"
+                onClick={() => handleRestoreEntry(entry)}
+                className={`shrink-0 flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-2xl border nexo-tactile ${
+                  entry.kind === 'deleted'
+                    ? 'bg-rose-soft/65 dark:bg-rose/15 border-rose/35'
+                    : 'bg-amber-soft/55 dark:bg-amber/15 border-amber/35'
+                }`}
               >
-                <ProductGlyph value={item.emoji} size={24} />
+                <ProductGlyph value={entry.item.emoji} size={24} />
                 <span className="text-left leading-tight">
                   <span className="block text-[11.5px] font-bold text-ink dark:text-night-ink whitespace-nowrap">
-                    {item.name}
+                    {entry.item.name}
                   </span>
                   <span
                     className={`block text-[9.5px] font-bold whitespace-nowrap ${
-                      reason === 'due'
-                        ? 'text-terracotta dark:text-terracotta-light'
-                        : 'text-sage dark:text-sage-light'
+                      entry.kind === 'deleted'
+                        ? 'text-rose dark:text-rose-light'
+                        : 'text-[#9E6B18] dark:text-[#F2C97D]'
                     }`}
                   >
-                    {label}
+                    {entry.kind === 'deleted'
+                      ? isEn
+                        ? 'Recover'
+                        : 'Recuperar'
+                      : isEn
+                      ? 'Just checked'
+                      : 'Recién tachado'}
                   </span>
                 </span>
               </button>
             ))}
+            {suggestions
+              .filter((s) => !recentlyRemoved.some((r) => r.item.id === s.item.id))
+              .map(({ item, reason, label }) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => toggleShoppingItem(item.id)}
+                  className="shrink-0 flex items-center gap-2 pl-2 pr-3 py-1.5 rounded-2xl nexo-glass-chip border hover:border-terracotta/50 nexo-tactile"
+                >
+                  <ProductGlyph value={item.emoji} size={24} />
+                  <span className="text-left leading-tight">
+                    <span className="block text-[11.5px] font-bold text-ink dark:text-night-ink whitespace-nowrap">
+                      {item.name}
+                    </span>
+                    <span
+                      className={`block text-[9.5px] font-bold whitespace-nowrap ${
+                        reason === 'due'
+                          ? 'text-terracotta dark:text-terracotta-light'
+                          : 'text-sage dark:text-sage-light'
+                      }`}
+                    >
+                      {label}
+                    </span>
+                  </span>
+                </button>
+              ))}
           </div>
         </section>
       )}
@@ -665,6 +832,42 @@ export function ShoppingView() {
           })),
         ]}
       />
+
+      {/* Barra rápida Deshacer */}
+      {undoEntry && (
+        <div
+          id="shopping-undo-bar"
+          className="rounded-2xl bg-ink dark:bg-night-ink text-cream dark:text-night px-3.5 py-2.5 flex items-center justify-between gap-2 shadow-sm"
+        >
+          <span className="text-[12px] font-semibold truncate">
+            {undoEntry.kind === 'deleted'
+              ? isEn
+                ? `Deleted «${undoEntry.item.name}»`
+                : `Eliminado «${undoEntry.item.name}»`
+              : isEn
+              ? `Checked off «${undoEntry.item.name}»`
+              : `Quitado «${undoEntry.item.name}»`}
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => handleRestoreEntry(undoEntry)}
+              className="px-2.5 py-1 rounded-full bg-terracotta text-white text-[11.5px] font-extrabold flex items-center gap-1 nexo-tactile"
+            >
+              <RotateCcw className="w-3 h-3" />
+              {isEn ? 'Undo' : 'Deshacer'}
+            </button>
+            <button
+              type="button"
+              onClick={() => setUndoEntry(null)}
+              aria-label={isEn ? 'Dismiss' : 'Cerrar'}
+              className="text-cream/70 dark:text-night/70 px-1"
+            >
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Por comprar */}
       <section aria-labelledby="shopping-cart-heading">
@@ -1105,6 +1308,7 @@ export function ShoppingView() {
               <button
                 type="button"
                 onClick={() => {
+                  recordRemoved('deleted', editingItem);
                   deleteShoppingItem(editingItem.id);
                   setEditingItem(null);
                 }}

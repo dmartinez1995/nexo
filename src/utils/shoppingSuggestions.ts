@@ -67,14 +67,14 @@ export function computeShoppingSuggestions(
     }
 
     if (daysSinceUpdate !== null && daysSinceUpdate <= 14) {
-      score += Math.max(2, 22 - daysSinceUpdate * 1.4);
+      score += Math.max(4, 24 - daysSinceUpdate * 1.4);
       if (reason === 'recent') {
         label = daysSinceUpdate < 1 ? 'Hoy' : `Hace ${Math.round(daysSinceUpdate)} d`;
       }
     } else if (daysSinceLast !== null && daysSinceLast <= 21) {
-      score += Math.max(2, 18 - daysSinceLast * 0.7);
+      score += Math.max(3, 18 - daysSinceLast * 0.7);
       if (reason === 'recent') {
-        label = `Hace ${Math.round(daysSinceLast)} d`;
+        label = daysSinceLast < 1 ? 'Hoy' : `Hace ${Math.round(daysSinceLast)} d`;
       }
     }
 
@@ -83,7 +83,7 @@ export function computeShoppingSuggestions(
       score += 10;
     }
 
-    if (score >= 12) {
+    if (score >= 8) {
       candidates.push({ item, reason, label, score });
     }
   }
