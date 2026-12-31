@@ -2,6 +2,7 @@ const QUEUE_KEY = 'nexo_offline_queue_v1';
 
 export type SyncOpName =
   | 'UPDATE_HOUSEHOLD_SETTINGS'
+  | 'MERGE_FINANCE_PREFS'
   | 'UPDATE_HOUSEHOLD_FLAGS'
   | 'UPSERT_DEPENDENT'
   | 'DELETE_DEPENDENT'

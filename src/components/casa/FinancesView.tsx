@@ -55,6 +55,8 @@ import {
 } from '../../utils/statementParser';
 import { FilterPillBar } from '../ui/FilterPillBar';
 import { Modal } from '../ui/Modal';
+import { PrivacyLockGate } from '../ui/PrivacyLockGate';
+import { usePrivacyLock } from '../../hooks/usePrivacyLock';
 import { SegmentedControl } from '../ui/SegmentedControl';
 import { getVisibleLoans } from '../../utils/loans';
 import { JointFundPanel } from './JointFundPanel';
@@ -111,6 +113,7 @@ export function FinancesView() {
     updateFinancePrefs,
     pushToast,
   } = useNexo();
+  const privacyLock = usePrivacyLock();
 
   const isEn = locale === 'en';
   const currency = state.settings.currency;
@@ -919,6 +922,15 @@ export function FinancesView() {
           />
         </Suspense>
       ) : effectiveSubTab === 'bolsillo' ? (
+        privacyLock.isLockedPrivateZone ? (
+          <PrivacyLockGate
+            mode="inline"
+            locked
+            config={privacyLock.config}
+            title={isEn ? 'Unlock My pocket' : 'Desbloquea Mi bolsillo'}
+            onUnlocked={privacyLock.unlock}
+          />
+        ) : (
         <div className="space-y-3">
           <div className="flex items-center gap-2">
             {(
@@ -1039,6 +1051,7 @@ export function FinancesView() {
             </>
           )}
         </div>
+        )
       ) : (
         <div className="space-y-3">
           {/* Sub-selector compacto: Movimientos vs Recurrentes vs Préstamos + Ticket → Mercado */}
@@ -1097,15 +1110,25 @@ export function FinancesView() {
           {gastosView === 'recurrentes' ? (
             <RecurringExpensesPanel fmt={fmt} />
           ) : gastosView === 'prestamos' ? (
-            <Suspense
-              fallback={
-                <div className="rounded-3xl nexo-glass-card p-6 text-center text-[12px] text-ink-soft dark:text-night-muted">
-                  {isEn ? 'Loading loans…' : 'Cargando préstamos…'}
-                </div>
-              }
-            >
-              <LoansPanel fmt={fmt} defaultScope="household" />
-            </Suspense>
+            privacyLock.isLockedPrivateZone ? (
+              <PrivacyLockGate
+                mode="inline"
+                locked
+                config={privacyLock.config}
+                title={isEn ? 'Unlock Loans & Cards' : 'Desbloquea Préstamos y tarjetas'}
+                onUnlocked={privacyLock.unlock}
+              />
+            ) : (
+              <Suspense
+                fallback={
+                  <div className="rounded-3xl nexo-glass-card p-6 text-center text-[12px] text-ink-soft dark:text-night-muted">
+                    {isEn ? 'Loading loans…' : 'Cargando préstamos…'}
+                  </div>
+                }
+              >
+                <LoansPanel fmt={fmt} defaultScope="household" />
+              </Suspense>
+            )
           ) : (
             <>
               {/* Filtro de origen: Todos | Fondo común | Personales */}

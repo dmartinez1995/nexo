@@ -310,6 +310,16 @@ export interface HouseholdContribution {
   createdAt: string;
 }
 
+export interface BankAccountProfile {
+  id: string;
+  label: string;
+  kind: 'personal' | 'credit_card' | 'joint';
+  bankHint?: 'bbva' | 'revolut' | 'other';
+  lastImportedDate?: string; // YYYY-MM-DD
+  lastImportedAt?: string;   // ISO timestamp
+  importedCount: number;
+}
+
 export interface FinancePreferences {
   discreetMode: boolean;
   prorateCostco: boolean;
@@ -323,6 +333,8 @@ export interface FinancePreferences {
   aiLookupConsent?: 'unset' | 'accepted' | 'declined';
   /** Reglas locales aprendidas de comercios ("Recordar siempre"). */
   merchantRules?: MerchantRule[];
+  /** Perfiles de cuentas bancarias recordadas para deduplicación inteligente entre importaciones. */
+  bankAccounts?: BankAccountProfile[];
   categoryBudgets: Partial<Record<ExpenseCategory, number>>;
   jointAccount: JointAccountConfig;
 }

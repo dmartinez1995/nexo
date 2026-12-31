@@ -3,6 +3,8 @@ import { BottomNav } from './components/layout/BottomNav';
 import { Header } from './components/layout/Header';
 import { ToastHost } from './components/layout/ToastHost';
 import { QuestionFlowModal } from './components/questions/QuestionFlowModal';
+import { PrivacyLockGate } from './components/ui/PrivacyLockGate';
+import { usePrivacyLock } from './hooks/usePrivacyLock';
 import { NexoProvider } from './context/NexoContext';
 import { useNexo } from './context/useNexo';
 import { pickNextUnanswered } from './data/questionBank';
@@ -36,6 +38,7 @@ function TabLoadingFallback() {
 
 function AppShell() {
   const { state, activeUser } = useNexo();
+  const privacyLock = usePrivacyLock();
   const [activeTab, setActiveTab] = useState<MainTab>('inicio');
   const [nosotrosSubTab, setNosotrosSubTab] = useState<NosotrosSubTab>('match');
 
@@ -80,6 +83,20 @@ function AppShell() {
         >
           <AuthScreen />
         </Suspense>
+      </>
+    );
+  }
+
+  if (privacyLock.isLockedFullApp) {
+    return (
+      <>
+        <ToastHost />
+        <PrivacyLockGate
+          mode="overlay"
+          locked
+          config={privacyLock.config}
+          onUnlocked={privacyLock.unlock}
+        />
       </>
     );
   }

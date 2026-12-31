@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { lazy, Suspense, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Coffee,
@@ -22,6 +22,10 @@ import { getShortName } from '../../utils/names';
 import { computeLoanSummary, getVisibleLoans } from '../../utils/loans';
 import { exportSanitizedExpensesCsv } from '../../utils/statementParser';
 import { FinanceAnalyticsPanel } from './FinanceAnalyticsPanel';
+
+const FinanceIntelligenceCard = lazy(() =>
+  import('./FinanceIntelligenceCard').then((m) => ({ default: m.FinanceIntelligenceCard }))
+);
 
 type RangePreset = 'this_month' | 'last_month' | 'last_30' | 'quarter' | 'year' | 'custom';
 
@@ -323,6 +327,14 @@ export function FinanceReportsPanel({
             </div>
           </div>
         )}
+
+        <Suspense
+          fallback={
+            <div className="h-24 rounded-[28px] bg-cream-deep/50 dark:bg-night-elevated/50 animate-pulse" />
+          }
+        >
+          <FinanceIntelligenceCard fmt={fmt} scope={scope} />
+        </Suspense>
 
         {/* Origen del gasto: separa Cuenta conjunta (ambos) de aportes personales */}
         {report.total > 0 && scope !== 'personal' && (

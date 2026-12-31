@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import type {
+  BankAccountProfile,
   ExpenseCategory,
   ExpenseFundingSource,
   MerchantRule,
@@ -106,6 +107,12 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
   const [importAccountKind, setImportAccountKind] = useState<'personal' | 'credit_card' | 'joint'>('joint');
   const [historicalOnly, setHistoricalOnly] = useState(false);
   const [accountLabel, setAccountLabel] = useState('');
+  const [selectedAccountId, setSelectedAccountId] = useState<string | null>(null);
+  const bankAccounts = useMemo(() => fin.bankAccounts ?? [], [fin.bankAccounts]);
+  const selectedAccount = useMemo(
+    () => (selectedAccountId ? bankAccounts.find((a) => a.id === selectedAccountId) ?? null : null),
+    [bankAccounts, selectedAccountId]
+  );
   const [guideOpen, setGuideOpen] = useState(() => {
     try {
       return !window.localStorage.getItem('nexo_import_guide_seen');
@@ -216,7 +223,9 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
   };
 
   const applyDrafts = (next: ExpenseImportDraft[], detectedFormat: StatementFormat) => {
-    const withDups = markPossibleDuplicates(next, state.expenses);
+    const withDups = markPossibleDuplicates(next, state.expenses, {
+      lastImportedDate: selectedAccount?.lastImportedDate,
+    });
     setFormat(detectedFormat);
     setDrafts(withDups);
     setPage(0);
@@ -659,6 +668,55 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
     });
 
     addExpensesBatch(payload, batchId);
+
+    // Recordar perfil de cuenta bancaria + última fecha importada (sanitizado)
+    const maxDate = payload.reduce((acc, p) => (p.date > acc ? p.date : acc), '');
+    const cleanLabel = sanitizeFinanceText(
+      trimmedAcct ||
+        (importAccountKind === 'joint'
+          ? isEn ? 'Joint account' : 'Cuenta conjunta'
+          : importAccountKind === 'credit_card'
+          ? isEn ? 'Credit card' : 'Tarjeta crédito'
+          : isEn ? 'Personal account' : 'Cuenta personal'),
+      { strictPersonalNames: true, extraPrivateTerms: memberNames }
+    ).text.slice(0, 40);
+    if (cleanLabel) {
+      const bankHint: BankAccountProfile['bankHint'] =
+        format === 'bbva' ? 'bbva' : format === 'revolut' ? 'revolut' : 'other';
+      const existingMatch = selectedAccount
+        ? selectedAccount
+        : bankAccounts.find(
+            (a) => a.label.toLowerCase() === cleanLabel.toLowerCase() && a.kind === importAccountKind
+          );
+      const nowIso = new Date().toISOString();
+      const updatedAccount: BankAccountProfile = existingMatch
+        ? {
+            ...existingMatch,
+            label: cleanLabel,
+            kind: importAccountKind,
+            bankHint: bankHint !== 'other' ? bankHint : existingMatch.bankHint,
+            lastImportedDate:
+              !existingMatch.lastImportedDate || maxDate > existingMatch.lastImportedDate
+                ? maxDate || existingMatch.lastImportedDate
+                : existingMatch.lastImportedDate,
+            lastImportedAt: nowIso,
+            importedCount: (existingMatch.importedCount ?? 0) + payload.length,
+          }
+        : {
+            id: `acct-${Date.now()}`,
+            label: cleanLabel,
+            kind: importAccountKind,
+            bankHint,
+            lastImportedDate: maxDate || undefined,
+            lastImportedAt: nowIso,
+            importedCount: payload.length,
+          };
+      const nextAccounts = existingMatch
+        ? bankAccounts.map((a) => (a.id === existingMatch.id ? updatedAccount : a))
+        : [...bankAccounts, updatedAccount];
+      updateFinancePrefs({ bankAccounts: nextAccounts });
+    }
+
     onImported?.(batchId, payload.length);
     handleClose();
   };
@@ -890,8 +948,8 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                     <li>
                       <strong>BBVA:</strong>{' '}
                       {isEn
-                        ? 'Account → Movements → Download → Excel / CSV (if .xlsx, Save As CSV or use PDF).'
-                        : 'Cuenta → Movimientos → Descargar → Excel / CSV (si baja .xlsx, Guardar como CSV o usa PDF).'}
+                        ? 'Account → Movements → Download → Excel (.xlsx) or PDF (both read 100% locally).'
+                        : 'Cuenta → Movimientos → Descargar → Excel (.xlsx) o PDF (ambos se leen 100 % en local).'}
                     </li>
                     <li>
                       <strong>{isEn ? 'Other banks' : 'Otros bancos'} (ING, CaixaBank, Santander, N26):</strong>{' '}
@@ -916,6 +974,60 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
               ? '1. Which account is this statement from?'
               : '1. ¿De qué cuenta es este extracto?'}
           </p>
+
+          {bankAccounts.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex flex-wrap gap-1.5">
+                {bankAccounts.map((acct) => {
+                  const icon =
+                    acct.kind === 'joint' ? '🤝' : acct.kind === 'credit_card' ? '💳' : '👤';
+                  const active = selectedAccountId === acct.id;
+                  return (
+                    <button
+                      key={acct.id}
+                      type="button"
+                      onClick={() => {
+                        setSelectedAccountId(acct.id);
+                        setAccountLabel(acct.label);
+                        handleSelectAccountKind(acct.kind);
+                      }}
+                      className={`h-8 px-2.5 rounded-full text-[11px] font-bold border nexo-tactile flex items-center gap-1 ${
+                        active
+                          ? 'bg-ink dark:bg-night-ink text-cream dark:text-night border-transparent'
+                          : 'bg-white dark:bg-night-surface border-line dark:border-night-line text-ink-soft dark:text-night-muted'
+                      }`}
+                    >
+                      <span>{icon}</span>
+                      <span>{acct.label}</span>
+                      {acct.lastImportedDate && (
+                        <span className="opacity-75 text-[10px]">
+                          · {acct.lastImportedDate.slice(5)}
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedAccountId(null);
+                    setAccountLabel('');
+                  }}
+                  className="h-8 px-2.5 rounded-full text-[11px] font-bold border border-dashed border-line dark:border-night-line text-ink-soft dark:text-night-muted hover:text-ink"
+                >
+                  + {isEn ? 'New account' : 'Nueva cuenta'}
+                </button>
+              </div>
+              {selectedAccount?.lastImportedDate && (
+                <p className="text-[11px] rounded-xl bg-sage-soft/65 dark:bg-sage/15 border border-sage/30 px-2.5 py-1.5 text-sage dark:text-sage-light font-semibold">
+                  🛡️{' '}
+                  {isEn
+                    ? `Last saved up to ${selectedAccount.lastImportedDate} — duplicates and overlaps will be auto-skipped.`
+                    : `Último extracto guardado hasta ${selectedAccount.lastImportedDate} — Nexo detectará y omitirá duplicados o solapamientos automáticamente.`}
+                </p>
+              )}
+            </div>
+          )}
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
             <button
               id="import-source-personal-btn"
@@ -1592,8 +1704,15 @@ export function FinanceImportModal({ open, onClose, onImported }: FinanceImportM
                       </span>
                     )}
                     {d.possibleDuplicate && (
-                      <span className="px-2 py-0.5 rounded-full bg-amber-soft text-[10px] font-bold text-amber">
-                        Posible duplicado
+                      <span
+                        title={d.duplicateMatchTitle}
+                        className="px-2 py-0.5 rounded-full bg-amber-soft text-[10px] font-bold text-amber"
+                      >
+                        {d.duplicateReason === 'cross_account_mirror'
+                          ? isEn ? '⇄ Account mirror' : '⇄ Espejo entre cuentas'
+                          : d.duplicateReason === 'fuzzy_window'
+                          ? isEn ? '≈ Duplicate (±2d)' : '≈ Duplicado (±2d)'
+                          : isEn ? 'Exact duplicate' : 'Duplicado exacto'}
                       </span>
                     )}
                     {d.dateInvalid && d.rawDate && (

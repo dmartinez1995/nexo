@@ -25,6 +25,7 @@ import { LOCALE_OPTIONS } from '../../i18n/translations';
 import type { IntimateTone, UserId } from '../../types/nexo';
 import { DEFAULT_INTIMATE_CONFIG, INTIMATE_TONE_META } from '../../utils/intimate';
 import { Modal } from '../ui/Modal';
+import { PrivacyLockSettingsCard } from './PrivacyLockSettingsCard';
 import { CurrencySettingsCard } from './CurrencySettingsCard';
 import { HouseholdSettingsCard } from './HouseholdSettingsCard';
 import { NotificationsSettingsCard } from './NotificationsSettingsCard';
@@ -792,6 +793,8 @@ export function SettingsView() {
             className="hidden"
           />
         </div>
+
+        <PrivacyLockSettingsCard />
 
         <div className="space-y-1.5">
           <button

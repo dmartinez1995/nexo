@@ -1,0 +1,214 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+
+const server = await createServer({
+  server: { middlewareMode: true },
+  appType: 'custom',
+  logLevel: 'error',
+});
+
+try {
+  const sanitizer = await server.ssrLoadModule('/src/utils/privacySanitizer.ts');
+  const parser = await server.ssrLoadModule('/src/utils/statementParser.ts');
+  const loans = await server.ssrLoadModule('/src/utils/loans.ts');
+  const financeAI = await server.ssrLoadModule('/src/utils/financeIntelligence.ts');
+  const cycleAI = await server.ssrLoadModule('/src/utils/cycleIntelligence.ts');
+  const lock = await server.ssrLoadModule('/src/utils/privacyLock.ts');
+
+  // 1. Privacy sanitizer & audit
+  const dirty =
+    'Titular: Juan Perez IBAN ES6621000418401234567891 DNI 12345678Z tarjeta 416598******2301 tel 612345678 email test@example.com Transferencia a Maria Lopez';
+  const cleaned = sanitizer.sanitizeFinanceText(dirty, {
+    strictPersonalNames: true,
+    extraPrivateTerms: ['Juan Perez'],
+  });
+  assert.ok(cleaned.redactedCount >= 5, `Expected >=5 redactions, got ${cleaned.redactedCount}`);
+  assert.ok(!cleaned.text.includes('ES6621000418401234567891'));
+  assert.ok(!cleaned.text.includes('12345678Z'));
+  assert.ok(!cleaned.text.includes('test@example.com'));
+  assert.ok(!cleaned.text.includes('612345678'));
+  assert.ok(!cleaned.text.includes('Juan Perez'));
+  assert.ok(!cleaned.text.includes('Maria Lopez'));
+  const auditClean = sanitizer.auditFinancialTextsForPii([cleaned.text], ['Juan Perez']);
+  assert.equal(auditClean.clean, true, `Sanitized text should audit clean: ${JSON.stringify(auditClean.counts)}`);
+
+  const auditDirty = sanitizer.auditFinancialTextsForPii(['IBAN ES6621000418401234567891']);
+  assert.equal(auditDirty.clean, false, 'Raw IBAN must fail audit');
+
+  // 2. Statement parser & 3-tier deduplication
+  const bbvaPdfSample = [
+    'Últimos movimientos',
+    'Fecha Concepto Importe Saldo',
+    '28/12/2026 Mercadona Madrid ES -45,60 € 1.200,40 €',
+    'Fecha valor 28/12/2026 Pago con tarjeta',
+    '27/12/2026 Traspaso programa tu cuenta -5,00 € 1.246,00 €',
+    'Fecha valor 27/12/2026 Trp redondeo tarjeta 4603321059465008',
+  ].join('\n');
+  const bbvaRes = parser.parseStatementLines(bbvaPdfSample, 'A', undefined, 'personal', []);
+  assert.equal(bbvaRes.format, 'bbva');
+  assert.equal(bbvaRes.drafts.length, 2);
+  const merc = bbvaRes.drafts.find((d) => d.title.includes('Mercadona'));
+  const trp = bbvaRes.drafts.find((d) => d.title.includes('Traspaso'));
+  assert.equal(merc?.amount, 45.6);
+  assert.equal(merc?.direction, 'expense');
+  assert.equal(trp?.isInternalTransfer, true);
+
+  const existing = [
+    {
+      id: 'e1',
+      title: 'Mercadona Madrid',
+      amount: 45.6,
+      category: 'supermercado',
+      paidBy: 'A',
+      splitType: '50_50',
+      splitPercentA: 50,
+      date: '2026-12-28',
+      createdAt: '2026-12-28T00:00:00Z',
+      fundingSource: 'personal',
+    },
+    {
+      id: 'e2',
+      title: 'Lidl Vallecas',
+      amount: 22.1,
+      category: 'supermercado',
+      paidBy: 'A',
+      splitType: '50_50',
+      splitPercentA: 50,
+      date: '2026-12-20',
+      createdAt: '2026-12-20T00:00:00Z',
+      fundingSource: 'personal',
+      merchant: 'Lidl',
+    },
+    {
+      id: 'e3',
+      title: 'Transferencia cuenta conjunta',
+      amount: 500,
+      category: 'otros',
+      paidBy: 'A',
+      splitType: '50_50',
+      splitPercentA: 50,
+      date: '2026-12-10',
+      createdAt: '2026-12-10T00:00:00Z',
+      fundingSource: 'joint',
+    },
+  ];
+  const deduped = parser.markPossibleDuplicates(
+    [
+      { ...merc, id: 'd1', date: '2026-12-28', title: 'Mercadona Madrid ES', amount: 45.6, fundingSource: 'personal' },
+      { ...merc, id: 'd2', date: '2026-12-22', title: 'Pago tarjeta Lidl Vallecas', amount: 22.1, merchant: 'Lidl', fundingSource: 'personal' },
+      { ...merc, id: 'd3', date: '2026-12-12', title: 'Recarga Revolut', amount: 500, fundingSource: 'personal' },
+      { ...merc, id: 'd4', date: '2026-12-15', title: 'Farmacia Central', amount: 14.2, fundingSource: 'personal' },
+    ],
+    existing
+  );
+  assert.equal(deduped[0].duplicateReason, 'exact');
+  assert.equal(deduped[1].duplicateReason, 'fuzzy_window');
+  assert.equal(deduped[2].duplicateReason, 'cross_account_mirror');
+  assert.equal(deduped[3].possibleDuplicate, false);
+
+  // 3. Loans math engine
+  const french = loans.calculateFrenchMonthlyPayment(10000, 7.5, 48);
+  assert.ok(Math.abs(french - 241.79) < 0.02);
+  assert.equal(loans.calculateFrenchMonthlyPayment(1200, 0, 12), 100);
+  const trap = loans.computeLoanSummary({
+    id: 't1',
+    name: 'Card',
+    loanType: 'credit_card',
+    scope: 'personal',
+    isPrivate: true,
+    ownerUserId: 'A',
+    fundingSource: 'personal',
+    initialAmount: 3000,
+    remainingBalance: 2400,
+    annualInterestRate: 24,
+    monthlyPayment: 48,
+    paymentDay: 5,
+    creditLimit: 3000,
+    startDate: '2025-01-01',
+    paidInstallments: 4,
+    active: true,
+    createdAt: '2025-01-01T00:00:00Z',
+  });
+  assert.equal(trap.revolvingTrap, true);
+  assert.equal(trap.utilizationPct, 80);
+
+  // 4. Finance Intelligence (projection, price hike, hormiga, PII-free brief)
+  const ref = new Date(2026, 11, 20); // 20 Dec 2026
+  const sampleExp = [
+    // Price hike on streaming (+25%)
+    { id: 'h1', title: 'StreamPlus', merchant: 'StreamPlus', amount: 10, category: 'ocio', paidBy: 'A', splitType: '50_50', splitPercentA: 50, date: '2026-09-10', createdAt: '2026-09-10T00:00:00Z', expenseScope: 'household' },
+    { id: 'h2', title: 'StreamPlus', merchant: 'StreamPlus', amount: 10, category: 'ocio', paidBy: 'A', splitType: '50_50', splitPercentA: 50, date: '2026-10-10', createdAt: '2026-10-10T00:00:00Z', expenseScope: 'household' },
+    { id: 'h3', title: 'StreamPlus', merchant: 'StreamPlus', amount: 10, category: 'ocio', paidBy: 'A', splitType: '50_50', splitPercentA: 50, date: '2026-11-10', createdAt: '2026-11-10T00:00:00Z', expenseScope: 'household' },
+    { id: 'h4', title: 'StreamPlus', merchant: 'StreamPlus', amount: 15, category: 'ocio', paidBy: 'A', splitType: '50_50', splitPercentA: 50, date: '2026-12-10', createdAt: '2026-12-10T00:00:00Z', expenseScope: 'household' },
+    // Gastos hormiga (6x <= 12 €)
+    ...Array.from({ length: 6 }, (_, i) => ({
+      id: `a${i}`, title: 'Cafe', amount: 4.5, category: 'ocio', paidBy: 'A', splitType: '50_50', splitPercentA: 50,
+      date: `2026-12-${String(i + 1).padStart(2, '0')}`, createdAt: '2026-12-01T00:00:00Z', expenseScope: 'household',
+    })),
+  ];
+  const fiReport = financeAI.analyzeFinanceIntelligence(
+    sampleExp,
+    [],
+    'A',
+    'household',
+    'es-ES',
+    (n) => `${n.toFixed(2)} €`,
+    ref
+  );
+  assert.ok(fiReport.insights.some((i) => i.kind === 'hike'), 'Should detect StreamPlus price hike');
+  assert.ok(fiReport.insights.some((i) => i.kind === 'hormiga'), 'Should detect gastos hormiga');
+  assert.ok(fiReport.anonymizedBriefText.length > 40, 'Should generate PII-free anonymized brief');
+  assert.equal(sanitizer.auditFinancialTextsForPii([fiReport.anonymizedBriefText]).clean, true);
+
+  // 5. Cycle Intelligence (weighted length, pre-period symptom alert, menopause trend)
+  const regularCfg = {
+    enabled: true,
+    stage: 'regular',
+    ownerUserId: 'B',
+    lastPeriodStart: '2026-11-25',
+    cycleLength: 28,
+    periodLength: 5,
+    privacy: { shareSymptoms: true, shareNotes: false },
+    periodHistory: [
+      { id: 'p1', startDate: '2026-09-29', endDate: '2026-10-03' },
+      { id: 'p2', startDate: '2026-10-27', endDate: '2026-10-31' },
+      { id: 'p3', startDate: '2026-11-25', endDate: '2026-11-29' },
+    ],
+    dailyLogs: {
+      '2026-09-27': { symptoms: ['fatiga'] },
+      '2026-10-25': { symptoms: ['fatiga'] },
+      '2026-11-23': { symptoms: ['fatiga'] },
+    },
+  };
+  const coach = cycleAI.computeSmartCycleCoach(regularCfg, 'es-ES', new Date(2026, 11, 21));
+  assert.ok(coach.weightedCycleLength >= 28 && coach.weightedCycleLength <= 30);
+  assert.ok(coach.personalSymptomAlerts.some((a) => a.symptomId === 'fatiga'));
+
+  const menoCfg = {
+    ...regularCfg,
+    stage: 'menopause',
+    dailyLogs: {
+      '2026-12-10': { symptoms: ['sofocos'] },
+      '2026-12-15': { symptoms: ['sofocos'] },
+    },
+  };
+  const menoCoach = cycleAI.computeSmartCycleCoach(menoCfg, 'es-ES', new Date(2026, 11, 21));
+  assert.ok(menoCoach.wellnessTrend30d && menoCoach.wellnessTrend30d.topSymptoms[0].id === 'sofocos');
+
+  // 6. Privacy lock salted SHA-256 PIN verification
+  const creds = await lock.createPinCredentials('4829');
+  assert.equal(await lock.verifyPin('4829', creds), true);
+  assert.equal(await lock.verifyPin('0000', creds), false);
+  assert.notEqual(creds.pinHash, '4829');
+
+  console.log('NEXO_CORE_TESTS_PASSED', {
+    redactions: cleaned.redactedCount,
+    dedupTiers: deduped.map((d) => d.duplicateReason ?? 'new'),
+    french,
+    healthScore: fiReport.healthScore,
+    weightedCycle: coach.weightedCycleLength,
+    symptomAlerts: coach.personalSymptomAlerts.length,
+  });
+} finally {
+  await server.close();
+}

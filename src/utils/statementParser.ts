@@ -65,6 +65,8 @@ export interface ExpenseImportDraft {
   redactions: number;
   isInternalTransfer?: boolean;
   possibleDuplicate?: boolean;
+  duplicateReason?: 'exact' | 'fuzzy_window' | 'cross_account_mirror';
+  duplicateMatchTitle?: string;
 }
 
 export interface ImportSummary {
@@ -860,27 +862,121 @@ export function parseStatementLines(
   return { drafts, totalRedactions, format };
 }
 
+const DEDUP_STOPWORDS = new Set([
+  'pago', 'con', 'tarjeta', 'compra', 'en', 'de', 'del', 'la', 'el', 'los', 'las', 'por',
+  'para', 'es', 'madrid', 'spain', 'espana', 'eur', 'movimiento', 'importado', 'bizum',
+  'transferencia', 'recibo', 'cargo', 'the', 'at', 'to', 'from', 'payment', 'card',
+]);
+
+const MIRROR_TRANSFER_RE =
+  /(traspaso|transferencia|recarga|top[\s-]?up|revolut|bbva|cuenta\s+conjunta|fondo\s+comun|recibo\s+tarjeta|liquidacion\s+tarjeta|cargo\s+tarjeta)/i;
+
+function meaningfulTokens(text: string): Set<string> {
+  const norm = normHeader(text).replace(/[^a-z0-9\s]/g, ' ');
+  const out = new Set<string>();
+  for (const w of norm.split(/\s+/)) {
+    if (w.length < 2 || DEDUP_STOPWORDS.has(w)) continue;
+    if (/^\d+$/.test(w)) continue;
+    out.add(w);
+  }
+  return out;
+}
+
+function tokenSimilarity(a: string, b: string): number {
+  const ta = meaningfulTokens(a);
+  const tb = meaningfulTokens(b);
+  if (ta.size === 0 || tb.size === 0) return 0;
+  let inter = 0;
+  for (const tok of ta) {
+    if (tb.has(tok)) inter++;
+  }
+  return (2 * inter) / (ta.size + tb.size); // Dice coefficient
+}
+
+function daysBetweenIso(isoA: string, isoB: string): number {
+  const a = Date.parse(`${isoA}T00:00:00Z`);
+  const b = Date.parse(`${isoB}T00:00:00Z`);
+  if (!Number.isFinite(a) || !Number.isFinite(b)) return 9999;
+  return Math.round(Math.abs(a - b) / 86_400_000);
+}
+
 /**
- * Marca posibles duplicados comparando (fecha + importe redondeado + título normalizado)
- * contra los gastos ya guardados en Nexo.
+ * Deduplicación inteligente en 3 niveles:
+ * 1. Exacto: misma fecha, importe ±0,02 € y título muy similar (Dice >= 0.70 o prefijo 16 chars).
+ * 2. Ventana difusa (±2 días): captura desfases Fecha / Fecha valor entre Excel, PDF y bancos.
+ * 3. Espejo entre cuentas (±3 días): detecta traspasos/recibos entre cuenta personal y conjunta.
  */
 export function markPossibleDuplicates(
   drafts: ExpenseImportDraft[],
-  existing: Expense[]
+  existing: Expense[],
+  _options?: { lastImportedDate?: string }
 ): ExpenseImportDraft[] {
-  const existingKeys = new Set<string>();
-  for (const e of existing) {
-    const key = `${e.date}|${Math.round(e.amount * 100)}|${normHeader(e.title).slice(0, 18)}`;
-    existingKeys.add(key);
-  }
+  const indexed = existing.map((e) => ({
+    date: e.date,
+    amountCents: Math.round(e.amount * 100),
+    title: e.title,
+    normTitle16: normHeader(e.title).slice(0, 16),
+    normMerchant: normHeader(e.merchant ?? ''),
+    fundingSource: e.fundingSource ?? 'personal',
+    hasMirrorKeyword: MIRROR_TRANSFER_RE.test(e.title),
+  }));
+
   return drafts.map((d) => {
-    if (!d.date) return { ...d, possibleDuplicate: false };
-    const key = `${d.date}|${Math.round(d.amount * 100)}|${normHeader(d.title).slice(0, 18)}`;
-    const dup = existingKeys.has(key);
+    if (!d.date) {
+      return { ...d, possibleDuplicate: false, duplicateReason: undefined, duplicateMatchTitle: undefined };
+    }
+    const dCents = Math.round(d.amount * 100);
+    const dNorm16 = normHeader(d.title).slice(0, 16);
+    const dMerch = normHeader(d.merchant ?? '');
+    const dHasMirror = MIRROR_TRANSFER_RE.test(d.title);
+
+    let matchedReason: ExpenseImportDraft['duplicateReason'];
+    let matchedTitle: string | undefined;
+
+    for (const e of indexed) {
+      if (Math.abs(e.amountCents - dCents) > 2) continue;
+      const dayDiff = daysBetweenIso(d.date, e.date);
+      if (dayDiff > 3) continue;
+
+      if (dayDiff === 0) {
+        if (
+          (dNorm16.length >= 4 && dNorm16 === e.normTitle16) ||
+          tokenSimilarity(d.title, e.title) >= 0.7
+        ) {
+          matchedReason = 'exact';
+          matchedTitle = e.title;
+          break;
+        }
+      }
+
+      if (dayDiff <= 2 && !matchedReason) {
+        const sameMerchant = dMerch.length >= 3 && e.normMerchant.length >= 3 && dMerch === e.normMerchant;
+        if (sameMerchant || tokenSimilarity(d.title, e.title) >= 0.5) {
+          matchedReason = 'fuzzy_window';
+          matchedTitle = e.title;
+        }
+      }
+
+      if (
+        dayDiff <= 3 &&
+        !matchedReason &&
+        e.fundingSource !== d.fundingSource &&
+        (dHasMirror || e.hasMirrorKeyword)
+      ) {
+        matchedReason = 'cross_account_mirror';
+        matchedTitle = e.title;
+      }
+    }
+
+    if (!matchedReason) {
+      return { ...d, possibleDuplicate: false, duplicateReason: undefined, duplicateMatchTitle: undefined };
+    }
     return {
       ...d,
-      possibleDuplicate: dup,
-      include: dup ? false : d.include,
+      possibleDuplicate: true,
+      duplicateReason: matchedReason,
+      duplicateMatchTitle: matchedTitle,
+      include: false,
     };
   });
 }

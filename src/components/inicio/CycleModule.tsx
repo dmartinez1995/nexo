@@ -41,6 +41,9 @@ import {
   getIntimateDailyGuidance,
   INTIMATE_TONE_META,
 } from '../../utils/intimate';
+import { computeSmartCycleCoach } from '../../utils/cycleIntelligence';
+import { PrivacyLockGate } from '../ui/PrivacyLockGate';
+import { usePrivacyLock } from '../../hooks/usePrivacyLock';
 import { Modal } from '../ui/Modal';
 
 const WEEKDAYS_ES = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
@@ -107,6 +110,8 @@ export function CycleModule() {
   const predictions = useMemo(() => predictNextCycles(cycle, 6), [cycle]);
   const patterns = useMemo(() => computeCyclePatterns(cycle), [cycle]);
   const insights = useMemo(() => computeCycleInsights(cycle, locale), [cycle, locale]);
+  const smartCoach = useMemo(() => computeSmartCycleCoach(cycle, locale), [cycle, locale]);
+  const privacyLock = usePrivacyLock();
   const wellnessSummary = useMemo(() => computeWellnessSymptomCounts(cycle, 90), [cycle]);
   const phaseGuide = CYCLE_PHASE_GUIDE[status.phase.id][locale];
   const todayDesire = cycle.dailyLogs?.[todayISO]?.desireLevel;
@@ -562,7 +567,52 @@ export function CycleModule() {
         </div>
       )}
 
-      {/* ESPACIO «ÍNTIMO HOY» (100% opt-in, respeta modo discreto) */}
+      {/* INTELIGENCIA ADAPTATIVA DEL CICLO (100% local, respeta privacidad) */}
+      <div
+        id="cycle-smart-coach-card"
+        className="rounded-2xl bg-cream/75 dark:bg-night-elevated/75 border border-line/70 dark:border-night-line p-3 space-y-2"
+      >
+        <div className="flex items-center justify-between gap-2">
+          <p className="text-[11.5px] font-extrabold text-ink dark:text-night-ink flex items-center gap-1.5">
+            <Sparkles className="w-3.5 h-3.5 text-terracotta" />
+            {isEn ? 'Nexo Smart Cycle' : 'Nexo Inteligente · Ciclo'}
+          </p>
+          {stage === 'regular' && (
+            <span className="px-2 py-0.5 rounded-full bg-white/80 dark:bg-night-surface text-[10px] font-bold text-ink-soft dark:text-night-muted border border-line/60 dark:border-night-line tabular-nums">
+              {isEn
+                ? `~${smartCoach.weightedCycleLength}d (±${smartCoach.confidenceDays}d)`
+                : `~${smartCoach.weightedCycleLength}d (±${smartCoach.confidenceDays}d)`}
+            </span>
+          )}
+        </div>
+
+        {isOwner && smartCoach.personalSymptomAlerts.length > 0 && (
+          <div className="space-y-1">
+            {smartCoach.personalSymptomAlerts.map((alert) => (
+              <p
+                key={alert.symptomId}
+                className="text-[11px] font-semibold rounded-xl bg-amber-soft/70 dark:bg-amber/15 border border-amber/30 px-2.5 py-1.5 text-ink dark:text-night-ink leading-snug"
+              >
+                🔎 {alert.message}
+              </p>
+            ))}
+          </div>
+        )}
+
+        {(stage === 'menopause' || stage === 'perimenopause') && smartCoach.wellnessTrend30d && (
+          <p className="text-[11px] text-ink-soft dark:text-night-muted leading-snug">
+            📊 {smartCoach.wellnessTrend30d.summary}
+          </p>
+        )}
+
+        <ul className="space-y-1 text-[11.5px] text-ink dark:text-[#EFE9E2] leading-snug">
+          {(isOwner ? smartCoach.dailyCoachForHer : smartCoach.dailyCoachForPartner).map((tip) => (
+            <li key={tip}>• {tip}</li>
+          ))}
+        </ul>
+      </div>
+
+      {/* ESPACIO «ÍNTIMO HOY» (100% opt-in, respeta modo discreto y bloqueo biométrico) */}
       {intimate.enabled && (
         <div
           id="cycle-intimate-card"
@@ -577,7 +627,7 @@ export function CycleModule() {
           >
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-7 h-7 rounded-xl bg-rose-soft dark:bg-rose/25 flex items-center justify-center shrink-0">
-                {intimate.discreetMode && !intimateOpen ? (
+                {(intimate.discreetMode && !intimateOpen) || privacyLock.isLockedPrivateZone ? (
                   <Lock className="w-3.5 h-3.5 text-rose dark:text-rose-light" />
                 ) : (
                   <Heart className="w-3.5 h-3.5 text-rose dark:text-rose-light" />
@@ -593,7 +643,7 @@ export function CycleModule() {
                     ? 'Intimate today'
                     : 'Íntimo hoy'}
                 </p>
-                {!(intimate.discreetMode && !intimateOpen) && (
+                {!(intimate.discreetMode && !intimateOpen) && !privacyLock.isLockedPrivateZone && (
                   <p className="text-[10.5px] text-ink-soft dark:text-night-muted truncate">
                     {INTIMATE_TONE_META[intimate.tone].emoji} {INTIMATE_TONE_META[intimate.tone].label[locale]} · {intimateGuidance.headline}
                   </p>
@@ -607,7 +657,19 @@ export function CycleModule() {
             )}
           </button>
 
-          {intimateOpen && (
+          {intimateOpen && privacyLock.isLockedPrivateZone && (
+            <div className="p-3 border-t border-rose/15 dark:border-rose/20">
+              <PrivacyLockGate
+                mode="inline"
+                locked
+                config={privacyLock.config}
+                title={isEn ? 'Unlock Intimate space' : 'Desbloquea Espacio íntimo'}
+                onUnlocked={privacyLock.unlock}
+              />
+            </div>
+          )}
+
+          {intimateOpen && !privacyLock.isLockedPrivateZone && (
             <div className="px-3.5 pb-3.5 pt-1 space-y-3 border-t border-rose/15 dark:border-rose/20">
               {/* Termómetro rápido para ella (owner) o señal compartida para él */}
               {isOwner ? (

@@ -39,6 +39,7 @@ import { calculateAvgIntervalDays } from '../utils/shoppingSuggestions';
 import { advanceDueDate } from '../utils/finance';
 import { computeLoanSummary } from '../utils/loans';
 import { sanitizeFinanceText } from '../utils/privacySanitizer';
+import { lockSessionNow } from '../utils/privacyLock';
 import { createInitialState } from '../data/mockData';
 import {
   NexoContext,
@@ -1749,6 +1750,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
     if (cloud) {
       clearCloudCache(cloud.householdId);
     }
+    lockSessionNow();
     try {
       window.localStorage.removeItem('nexo_finance_snapshot');
       window.localStorage.removeItem('nexo_last_import_batch');
@@ -2089,7 +2091,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
           : cur.jointAccount,
       };
       dispatch({ type: 'UPDATE_FINANCE_PREFS', patch });
-      syncOp('UPDATE_HOUSEHOLD_SETTINGS', { finance_prefs: next });
+      syncOp('MERGE_FINANCE_PREFS', { patch, fallback: next });
     },
     [syncOp]
   );

@@ -1137,6 +1137,24 @@ export async function executeSyncOp(
       err = error;
       break;
     }
+    case 'MERGE_FINANCE_PREFS': {
+      const patch = payload.patch ?? payload;
+      const { error } = await supabase.rpc('merge_household_finance_prefs', {
+        p_household_id: householdId,
+        p_patch: patch,
+      });
+      if (error && (error.code === 'PGRST202' || /merge_household_finance_prefs/i.test(error.message))) {
+        const fallbackPrefs = payload.fallback ?? patch;
+        const { error: fbErr } = await supabase
+          .from('households')
+          .update({ finance_prefs: fallbackPrefs })
+          .eq('id', householdId);
+        err = fbErr;
+      } else {
+        err = error;
+      }
+      break;
+    }
     case 'UPDATE_HOUSEHOLD_FLAGS': {
       const { error } = await supabase.from('households').update(payload).eq('id', householdId);
       err = error;
