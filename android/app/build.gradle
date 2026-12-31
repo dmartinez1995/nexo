@@ -1,4 +1,16 @@
+import groovy.json.JsonSlurper
+
 apply plugin: 'com.android.application'
+
+def pkgFile = file('../../package.json')
+def pkgJson = pkgFile.exists() ? new JsonSlurper().parseText(pkgFile.text) : [:]
+def appVersionName = (pkgJson?.version ?: '1.26.0').toString()
+def verParts = appVersionName.tokenize('.').collect { it.isInteger() ? it.toInteger() : 0 }
+def appVersionCode = (verParts.size() > 0 ? verParts[0] : 1) * 10000 +
+    (verParts.size() > 1 ? verParts[1] : 0) * 100 +
+    (verParts.size() > 2 ? verParts[2] : 0)
+def releaseKeystorePath = System.getenv('ANDROID_KEYSTORE_PATH')
+def hasReleaseKeystore = releaseKeystorePath != null && file(releaseKeystorePath).exists()
 
 android {
     namespace = "com.dmartinez.nexo"
@@ -7,8 +19,8 @@ android {
         applicationId "com.dmartinez.nexo"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 1
-        versionName "1.0"
+        versionCode appVersionCode
+        versionName appVersionName
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +28,21 @@ android {
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        release {
+            if (hasReleaseKeystore) {
+                storeFile file(releaseKeystorePath)
+                storePassword System.getenv('ANDROID_KEYSTORE_PASSWORD')
+                keyAlias System.getenv('ANDROID_KEY_ALIAS')
+                keyPassword System.getenv('ANDROID_KEY_PASSWORD')
+            }
+        }
+    }
     buildTypes {
         release {
+            if (hasReleaseKeystore) {
+                signingConfig signingConfigs.release
+            }
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
