@@ -2,6 +2,8 @@ import { Bell, Send, Smartphone } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import {
   getNotificationPermission,
+  isIosSafariNotStandalone,
+  isNativeApp,
   requestNotificationPermission,
   sendLocalNotification,
 } from '../../services/notifications';
@@ -11,6 +13,8 @@ export function NotificationsSettingsCard() {
   const isEn = locale === 'en';
   const prefs = state.settings.notifications;
   const perm = getNotificationPermission();
+  const iosNeedsInstall = isIosSafariNotStandalone();
+  const native = isNativeApp();
 
   const handleToggleMaster = async (next: boolean) => {
     if (!next) {
@@ -39,8 +43,8 @@ export function NotificationsSettingsCard() {
     const sent = await sendLocalNotification(
       'Nexo 💛',
       isEn
-        ? 'Notifications are ready for future native app sync!'
-        : '¡Los avisos están listos para la futura app móvil!'
+        ? 'Notifications are ready on this device!'
+        : '¡Los avisos funcionan en este dispositivo!'
     );
     pushToast(
       sent
@@ -70,9 +74,13 @@ export function NotificationsSettingsCard() {
             </p>
             <p className="text-[11px] text-ink-soft dark:text-[#A89F95] flex items-center gap-1">
               <Smartphone className="w-3 h-3" />
-              {isEn
+              {native
+                ? isEn
+                  ? 'Native Android notifications active'
+                  : 'Notificaciones nativas Android activas'
+                : isEn
                 ? 'Ready for PWA Push & native app'
-                : 'Preparado para app nativa (iOS / Android)'}
+                : 'Preparado para PWA (iOS / Android) y app nativa'}
             </p>
           </div>
         </div>
@@ -90,6 +98,21 @@ export function NotificationsSettingsCard() {
           <span className="w-6 h-6 rounded-full bg-white shadow-sm block" />
         </button>
       </div>
+
+      {iosNeedsInstall && (
+        <div className="rounded-2xl bg-amber-soft/75 dark:bg-amber/15 border border-amber/30 px-3 py-2 text-[11.5px] text-[#7A4D09] dark:text-[#F2C97D] leading-snug">
+          📱{' '}
+          {isEn ? (
+            <>
+              On iPhone, tap <strong>Share → Add to Home Screen</strong> and open Nexo from its icon to enable notifications and Face ID.
+            </>
+          ) : (
+            <>
+              En iPhone, primero pulsa <strong>Compartir → Añadir a pantalla de inicio</strong> y abre Nexo desde su icono para activar notificaciones y Face ID.
+            </>
+          )}
+        </div>
+      )}
 
       {prefs.enabled && (
         <div className="rounded-2xl bg-cream dark:bg-night-elevated p-3 space-y-2.5">
