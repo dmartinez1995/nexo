@@ -107,15 +107,20 @@ export type CloudBackendMode = 'local' | 'supabase';
 export type CloudSyncStatus = 'local' | 'connecting' | 'synced' | 'syncing' | 'offline' | 'error';
 
 export type ShoppingCategory =
-  | 'fruta_verdura'
-  | 'lacteos'
-  | 'despensa'
-  | 'carniceria'
-  | 'farmacia'
-  | 'bebes'
+  | 'frutas_vegetales'
+  | 'pan_pasteles'
+  | 'leche_queso'
+  | 'carne_pescado'
+  | 'ingredientes_especias'
+  | 'congelados_conveniencia'
+  | 'cereales_pasta'
+  | 'aperitivos_dulces'
+  | 'bebidas'
+  | 'hogar'
+  | 'aseo_salud'
   | 'mascotas'
-  | 'limpieza'
-  | 'otros';
+  | 'jardin_hogar'
+  | 'propios';
 
 export type ShoppingUrgency = 'normal' | 'alta';
 

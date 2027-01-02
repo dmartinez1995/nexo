@@ -928,7 +928,7 @@ const GUIDE_MENSTRUAL_ES: PhaseGuideCopy = {
     'Minimizar cólicos, cansancio o cambios de humor',
     'Saturar el día con compromisos innecesarios',
   ],
-  quickGiftItem: { name: 'Chocolate negro / Infusión', emoji: '🍫', category: 'despensa' },
+  quickGiftItem: { name: 'Chocolate negro (70% / 85%)', emoji: 'svg:tableta-choco-negro', category: 'aperitivos_dulces' },
 };
 
 const GUIDE_FOLLICULAR_ES: PhaseGuideCopy = {
@@ -957,7 +957,7 @@ const GUIDE_OVULATION_ES: PhaseGuideCopy = {
   whatToAvoid: [
     'Dejar pasar la semana entera en piloto automático',
   ],
-  quickGiftItem: { name: 'Vino o postre especial', emoji: '🍷', category: 'despensa' },
+  quickGiftItem: { name: 'Vino o postre especial', emoji: 'svg:vino-tinto', category: 'bebidas' },
 };
 
 const GUIDE_LUTEAL_ES: PhaseGuideCopy = {
@@ -973,7 +973,7 @@ const GUIDE_LUTEAL_ES: PhaseGuideCopy = {
     'Tomar a la ligera o bromear con «¿estás con la regla?»',
     'Dejar discusiones importantes para un día de cansancio alto',
   ],
-  quickGiftItem: { name: 'Frutas frescas y chocolate', emoji: '🍓', category: 'fruta_verdura' },
+  quickGiftItem: { name: 'Frutas frescas y chocolate', emoji: '🍓', category: 'frutas_vegetales' },
 };
 
 export const CYCLE_PHASE_GUIDE: Record<CyclePhaseId, Record<Locale, PhaseGuideCopy>> = {
@@ -993,7 +993,7 @@ export const CYCLE_PHASE_GUIDE: Record<CyclePhaseId, Record<Locale, PhaseGuideCo
         'Downplaying cramps, fatigue, or mood shifts',
         'Packing the schedule with unnecessary errands',
       ],
-      quickGiftItem: { name: 'Dark chocolate & herbal tea', emoji: '🍫', category: 'despensa' },
+      quickGiftItem: { name: 'Dark chocolate & herbal tea', emoji: 'svg:tableta-choco-negro', category: 'aperitivos_dulces' },
     },
   },
   follicular: {
@@ -1024,7 +1024,7 @@ export const CYCLE_PHASE_GUIDE: Record<CyclePhaseId, Record<Locale, PhaseGuideCo
         'Enjoy social plans or a weekend getaway',
       ],
       whatToAvoid: ['Letting the whole week slip by on autopilot'],
-      quickGiftItem: { name: 'Wine or favorite dessert', emoji: '🍷', category: 'despensa' },
+      quickGiftItem: { name: 'Wine or favorite dessert', emoji: 'svg:vino-tinto', category: 'bebidas' },
     },
   },
   luteal: {
@@ -1043,7 +1043,7 @@ export const CYCLE_PHASE_GUIDE: Record<CyclePhaseId, Record<Locale, PhaseGuideCo
         'Joking or dismissing feelings as "just PMS"',
         'Saving heated talks for high-fatigue days',
       ],
-      quickGiftItem: { name: 'Fresh berries & chocolate', emoji: '🍓', category: 'fruta_verdura' },
+      quickGiftItem: { name: 'Fresh berries & chocolate', emoji: '🍓', category: 'frutas_vegetales' },
     },
   },
 };

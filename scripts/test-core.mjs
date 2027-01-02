@@ -250,26 +250,126 @@ try {
   assert.equal(sugList.length, 1);
   assert.equal(sugList[0].item.id, 'shop-1');
 
-  // 10. Shopping catalog & matcher icon integrity (no broken svg: refs)
+  // 10. Bring v3 catalog (14 categories, 0 duplicates, SVG integrity, visual coherence)
   const fsMod = await import('node:fs');
   const matcher = await server.ssrLoadModule('/src/utils/shoppingMatcher.ts');
   const catalogMod = await server.ssrLoadModule('/src/data/defaultCatalog.ts');
-  const glyphSrc = fsMod.readFileSync('src/components/ui/ProductGlyph.tsx', 'utf8');
-  const definedSvgs = new Set(
-    [...glyphSrc.matchAll(/^\s*'([a-z0-9-]+)':\s*\{/gm)].map((m) => `svg:${m[1]}`)
-  );
+  const catMeta = await server.ssrLoadModule('/src/data/shoppingCategories.ts');
+  const svgFiles = [
+    'src/components/ui/ProductGlyph.tsx',
+    'src/components/ui/glyphs/dairyAndMeatGlyphs.tsx',
+    'src/components/ui/glyphs/pantryAndProduceGlyphs.tsx',
+    'src/components/ui/glyphs/homeAndCareGlyphs.tsx',
+  ];
+  const definedSvgs = new Set();
+  for (const sf of svgFiles) {
+    const src = fsMod.readFileSync(sf, 'utf8');
+    for (const m of src.matchAll(/^\s*'([a-z0-9-]+)':\s*\{/gm)) {
+      definedSvgs.add(`svg:${m[1]}`);
+    }
+  }
+
+  const catalog = catalogMod.DEFAULT_SHOPPING_CATALOG;
+  assert.ok(catalog.length >= 1200, `Expected >=1200 catalog items, got ${catalog.length}`);
+  assert.equal(catMeta.SHOPPING_CATEGORY_ORDER.length, 14);
+  const validCatSet = new Set(catMeta.SHOPPING_CATEGORY_ORDER);
+  const catCounts = {};
+  for (const c of catMeta.SHOPPING_CATEGORY_ORDER) catCounts[c] = 0;
+
+  const seenIds = new Set();
+  const seenNames = new Set();
+  const normKey = (s) =>
+    s
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .trim();
+
   const brokenSvgs = [];
-  for (const item of catalogMod.DEFAULT_SHOPPING_CATALOG) {
+  const yellowCheeseIcons = new Set([
+    '🧀',
+    'svg:queso-lonchas-amarillo',
+    'svg:queso-lonchas-cheddar',
+    'svg:queso-agujeros',
+    'svg:queso-manchego',
+    'svg:queso-parmesano',
+    'svg:queso-bola-roja',
+    'svg:queso-cheddar-rallado',
+  ]);
+  const whiteCheeseRe =
+    /\b(de mano|telita|guayanes|llanero|burgos|crema|ricotta|requeson|feta|mozzarella|burrata|cabra|brie|mascarpone|quark|halloumi|paneer|fresco)\b/;
+
+  const byName = new Map();
+  for (const item of catalog) {
+    assert.ok(validCatSet.has(item.category), `Invalid category: ${item.category}`);
+    assert.ok(!seenIds.has(item.clientId), `Duplicate clientId: ${item.clientId}`);
+    const nk = normKey(item.name);
+    assert.ok(!seenNames.has(nk), `Duplicate item name: ${item.name}`);
+    seenIds.add(item.clientId);
+    seenNames.add(nk);
+    catCounts[item.category]++;
+    byName.set(item.name, item);
+
     if (item.emoji.startsWith('svg:') && !definedSvgs.has(item.emoji)) {
       brokenSvgs.push(`${item.name}:${item.emoji}`);
     }
+
+    // Visual coherence assertions
+    if (item.category === 'leche_queso' && nk.includes('queso')) {
+      if (nk.includes('rallad')) {
+        assert.ok(
+          ['svg:queso-rallado', 'svg:queso-parmesano-rallado', 'svg:queso-cheddar-rallado'].includes(
+            item.emoji
+          ),
+          `Grated cheese must use grated icon: ${item.name} -> ${item.emoji}`
+        );
+      } else if (nk.includes('en lonchas')) {
+        assert.ok(
+          ['svg:queso-lonchas-amarillo', 'svg:queso-lonchas-cheddar'].includes(item.emoji),
+          `Sliced cheese must use sliced icon: ${item.name} -> ${item.emoji}`
+        );
+      } else if (whiteCheeseRe.test(nk)) {
+        assert.ok(
+          !yellowCheeseIcons.has(item.emoji),
+          `White cheese must NOT use yellow icon: ${item.name} -> ${item.emoji}`
+        );
+      }
+    }
+    if (item.category === 'carne_pescado') {
+      if (nk.includes('carne picada') || nk.includes('carne molida')) {
+        assert.ok(
+          ['svg:carne-picada', 'svg:carne-picada-ave'].includes(item.emoji),
+          `Minced meat must use ground meat icon: ${item.name} -> ${item.emoji}`
+        );
+      }
+      if (/\b(pollo|pavo|ternera|cerdo)\b/.test(nk)) {
+        assert.ok(
+          !item.emoji.startsWith('svg:pescado-'),
+          `Meat/poultry must NOT use fish icon: ${item.name} -> ${item.emoji}`
+        );
+      }
+    }
   }
+  assert.equal(catCounts.propios, 0, 'propios category must start empty');
+  for (const c of catMeta.SHOPPING_CATEGORY_ORDER) {
+    if (c !== 'propios') assert.ok(catCounts[c] > 0, `Category ${c} must not be empty`);
+  }
+
   for (const entry of matcher.ICON_CATALOG) {
     if (entry.emoji.startsWith('svg:') && !definedSvgs.has(entry.emoji)) {
       brokenSvgs.push(`icon:${entry.label}:${entry.emoji}`);
     }
   }
   assert.deepEqual(brokenSvgs, [], `Missing SVG specs: ${brokenSvgs.join(', ')}`);
+
+  assert.equal(byName.get('Manzana roja')?.emoji, '🍎');
+  assert.equal(byName.get('Manzana verde')?.emoji, '🍏');
+  assert.equal(byName.get('Leche condensada')?.emoji, 'svg:leche-condensada');
+  assert.equal(byName.get('Leche entera')?.emoji, 'svg:leche-entera');
+  assert.equal(byName.get('Espaguetis')?.emoji, 'svg:pasta-larga');
+  assert.equal(byName.get('Macarrones / penne')?.emoji, 'svg:pasta-corta');
+  assert.equal(byName.get('Pastillas de lavavajillas')?.emoji, 'svg:pastillas-lavavajillas');
+  assert.equal(byName.get('Detergente ropa blanca')?.emoji, 'svg:detergente');
   assert.equal(matcher.suggestProductMeta('Servilletas').emoji, 'svg:servilletas');
   assert.equal(matcher.suggestProductMeta('Queso manchego').emoji, 'svg:queso-manchego');
 

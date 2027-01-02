@@ -1,11 +1,14 @@
-import type { ReactNode } from 'react';
+import { DAIRY_AND_MEAT_GLYPHS } from './glyphs/dairyAndMeatGlyphs';
+import { HOME_AND_CARE_GLYPHS } from './glyphs/homeAndCareGlyphs';
+import { PANTRY_AND_PRODUCE_GLYPHS } from './glyphs/pantryAndProduceGlyphs';
+import type { ProductSvgSpec } from './glyphs/types';
 
 /**
  * Ilustraciones vectoriales estilo Bring! para productos clave de supermercado,
- * despensa venezolana, bebés, mascotas y limpieza que no tienen un emoji fiel.
+ * despensa venezolana, bebés, mascotas, limpieza, farmacia y jardín.
  * Se guardan como `svg:<id>` en `ShoppingItem.emoji`.
  */
-const SVG_SPECS: Record<string, { bg: string; render: () => ReactNode }> = {
+const BASE_SVG_SPECS: Record<string, ProductSvgSpec> = {
   'harina-pan': {
     bg: '#FFE14D',
     render: () => (
@@ -962,6 +965,13 @@ const SVG_SPECS: Record<string, { bg: string; render: () => ReactNode }> = {
       </g>
     ),
   },
+};
+
+const SVG_SPECS: Record<string, ProductSvgSpec> = {
+  ...BASE_SVG_SPECS,
+  ...DAIRY_AND_MEAT_GLYPHS,
+  ...PANTRY_AND_PRODUCE_GLYPHS,
+  ...HOME_AND_CARE_GLYPHS,
 };
 
 interface ProductGlyphProps {

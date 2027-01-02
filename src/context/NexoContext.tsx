@@ -3743,13 +3743,14 @@ export function NexoProvider({ children }: { children: ReactNode }) {
               { name: `Premios${suffix}`, emoji: '🦴', note: '' },
             ];
       let added = 0;
+      const targetCategory: ShoppingCategory = category === 'bebes' ? 'aseo_salud' : 'mascotas';
       for (const tpl of templates) {
         if (existingNames.has(tpl.name.toLowerCase())) continue;
         const item: ShoppingItem = {
           id: createId('shop'),
           name: tpl.name,
           emoji: tpl.emoji,
-          category,
+          category: targetCategory,
           note: tpl.note,
           inCart: false,
           addedBy: cur.activeUserId,

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useNexo } from '../../context/useNexo';
 import { DEFAULT_SHOPPING_CATALOG } from '../../data/defaultCatalog';
+import { SHOPPING_CATEGORY_EMOJI, SHOPPING_CATEGORY_ORDER } from '../../data/shoppingCategories';
 import { getAllStores, isCostcoStore, resolveStoreMeta } from '../../data/stores';
 import type { ShoppingCategory, ShoppingItem, ShoppingUrgency } from '../../types/nexo';
 import { suggestProductMeta } from '../../utils/shoppingMatcher';
@@ -25,24 +26,14 @@ import { IconPicker } from '../ui/IconPicker';
 import { Modal } from '../ui/Modal';
 import { ProductGlyph } from '../ui/ProductGlyph';
 
-const CATEGORY_EMOJI: Record<ShoppingCategory, string> = {
-  fruta_verdura: '🥬',
-  lacteos: '🧀',
-  despensa: '🫙',
-  carniceria: '🥩',
-  farmacia: '💊',
-  bebes: '👶',
-  mascotas: '🐾',
-  limpieza: '🧼',
-  otros: '🧺',
-};
-
-const ALL_CATEGORIES = Object.keys(CATEGORY_EMOJI) as ShoppingCategory[];
+const CATEGORY_EMOJI = SHOPPING_CATEGORY_EMOJI;
+const ALL_CATEGORIES = SHOPPING_CATEGORY_ORDER;
 
 interface DisplayShoppingItem extends ShoppingItem {
   persisted: boolean;
   isCatalog: boolean;
   tags: string[];
+  searchText: string;
 }
 
 function stripAccents(value: string): string {
@@ -117,7 +108,7 @@ export function ShoppingView() {
   const [createOpen, setCreateOpen] = useState(false);
   const [newName, setNewName] = useState('');
   const [newEmoji, setNewEmoji] = useState('🛒');
-  const [newCategory, setNewCategory] = useState<ShoppingCategory>('despensa');
+  const [newCategory, setNewCategory] = useState<ShoppingCategory>('propios');
   const [newNote, setNewNote] = useState('');
   const [newStore, setNewStore] = useState('');
   const [newUrgency, setNewUrgency] = useState<ShoppingUrgency>('normal');
@@ -130,7 +121,7 @@ export function ShoppingView() {
   const [editingItem, setEditingItem] = useState<DisplayShoppingItem | null>(null);
   const [editName, setEditName] = useState('');
   const [editEmoji, setEditEmoji] = useState('🛒');
-  const [editCategory, setEditCategory] = useState<ShoppingCategory>('despensa');
+  const [editCategory, setEditCategory] = useState<ShoppingCategory>('propios');
   const [editNote, setEditNote] = useState('');
   const [editStore, setEditStore] = useState('');
   const [editUrgency, setEditUrgency] = useState<ShoppingUrgency>('normal');
@@ -236,19 +227,37 @@ export function ShoppingView() {
   const mergedItems = useMemo<DisplayShoppingItem[]>(() => {
     const existingIds = new Set<string>();
     const existingNames = new Set<string>();
+    const buildSearchText = (
+      name: string,
+      note: string,
+      store: string | undefined,
+      category: ShoppingCategory,
+      tags: string[]
+    ) =>
+      stripAccents(
+        `${name} ${note} ${store ?? ''} ${t.shoppingCategories[category] ?? ''} ${tags.join(' ')}`
+      );
+
     const persistedList: DisplayShoppingItem[] = state.shopping.map((item) => {
       const normName = stripAccents(item.name);
       existingIds.add(item.id);
       existingNames.add(normName);
       const isCatalog = catalogMaps.byId.has(item.id) || catalogMaps.byName.has(normName);
       const tags = catalogMaps.byId.get(item.id) ?? catalogMaps.byName.get(normName) ?? [];
-      return { ...item, persisted: true, isCatalog, tags };
+      return {
+        ...item,
+        persisted: true,
+        isCatalog,
+        tags,
+        searchText: buildSearchText(item.name, item.note, item.store, item.category, tags),
+      };
     });
 
     const catalogOnly: DisplayShoppingItem[] = [];
     for (const c of DEFAULT_SHOPPING_CATALOG) {
       const normName = stripAccents(c.name);
       if (existingIds.has(c.clientId) || existingNames.has(normName)) continue;
+      const tags = c.tags ?? [];
       catalogOnly.push({
         id: c.clientId,
         name: c.name,
@@ -260,12 +269,13 @@ export function ShoppingView() {
         updatedAt: '',
         persisted: false,
         isCatalog: true,
-        tags: c.tags ?? [],
+        tags,
+        searchText: buildSearchText(c.name, c.note, undefined, c.category, tags),
       });
     }
 
     return [...persistedList, ...catalogOnly];
-  }, [catalogMaps, state.activeUserId, state.shopping]);
+  }, [catalogMaps, state.activeUserId, state.shopping, t.shoppingCategories]);
 
   // Heurística local determinista (sin llamadas LLM)
   const suggestions = useMemo(
@@ -284,11 +294,7 @@ export function ShoppingView() {
     if (onlyUrgent && item.urgency !== 'alta') return false;
     if (onlyBulk && !item.isBulkRestock && !isCostcoStore(item.store)) return false;
     if (!normalizedQuery) return true;
-    if (stripAccents(item.name).includes(normalizedQuery)) return true;
-    if (stripAccents(item.note).includes(normalizedQuery)) return true;
-    if (item.store && stripAccents(item.store).includes(normalizedQuery)) return true;
-    if (stripAccents(t.shoppingCategories[item.category]).includes(normalizedQuery)) return true;
-    return item.tags.some((tag) => stripAccents(tag).includes(normalizedQuery));
+    return item.searchText.includes(normalizedQuery);
   };
 
   const filteredItems = useMemo(
@@ -318,13 +324,13 @@ export function ShoppingView() {
     [filteredItems]
   );
 
-  // Agrupado por categoría con contador de pendientes (`inCart`)
+  // Agrupado por categoría con contador de pendientes (`inCart`); mantiene `propios` siempre visible
   const groupedAll = useMemo(() => {
     return ALL_CATEGORIES.map((cat) => {
       const pendingCount = filteredItems.filter((i) => i.category === cat && i.inCart).length;
       const items = pantryItems.filter((i) => i.category === cat);
       return { cat, items, pendingCount };
-    }).filter((g) => g.items.length > 0 || g.pendingCount > 0);
+    }).filter((g) => g.cat === 'propios' || g.items.length > 0 || g.pendingCount > 0);
   }, [filteredItems, pantryItems]);
 
   const anyExpanded = groupedAll.some((g) => expandedCategories[g.cat]);
@@ -354,7 +360,7 @@ export function ShoppingView() {
       suggestion.matched
         ? suggestion.category
         : selectedCategory === 'all'
-        ? 'despensa'
+        ? 'propios'
         : selectedCategory
     );
     const defaultStore = selectedStore !== 'all' ? selectedStore : '';
@@ -987,6 +993,24 @@ export function ShoppingView() {
                   {isOpen && items.length > 0 && (
                     <div className="px-3 pb-3 pt-1 border-t border-line/50 dark:border-night-line/60 grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2">
                       {items.map((item) => renderTile(item, 'pantry'))}
+                    </div>
+                  )}
+
+                  {isOpen && items.length === 0 && cat === 'propios' && (
+                    <div className="px-4 py-4 border-t border-line/50 dark:border-night-line/60 flex items-center justify-between gap-3 flex-wrap">
+                      <p className="text-[12px] text-ink-soft dark:text-night-muted">
+                        {isEn
+                          ? 'Items you create will appear here.'
+                          : 'Aquí aparecen los artículos personalizados que crees tú.'}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => openQuickCreate('')}
+                        className="h-8 px-3 rounded-full bg-terracotta text-white text-[11.5px] font-bold inline-flex items-center gap-1 nexo-tactile"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        {isEn ? 'Create custom item' : 'Crear artículo propio'}
+                      </button>
                     </div>
                   )}
                 </div>

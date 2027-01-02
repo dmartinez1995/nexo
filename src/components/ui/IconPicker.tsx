@@ -1,20 +1,13 @@
 import { useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
+import { SHOPPING_CATEGORY_EMOJI, SHOPPING_CATEGORY_ORDER } from '../../data/shoppingCategories';
 import type { ShoppingCategory } from '../../types/nexo';
 import { searchIcons } from '../../utils/shoppingMatcher';
 import { ProductGlyph } from './ProductGlyph';
 
 const PICKER_CATS: { id: ShoppingCategory | 'all'; emoji: string }[] = [
   { id: 'all', emoji: '✨' },
-  { id: 'fruta_verdura', emoji: '🥬' },
-  { id: 'lacteos', emoji: '🧀' },
-  { id: 'despensa', emoji: '🫙' },
-  { id: 'carniceria', emoji: '🥩' },
-  { id: 'farmacia', emoji: '💊' },
-  { id: 'bebes', emoji: '👶' },
-  { id: 'mascotas', emoji: '🐾' },
-  { id: 'limpieza', emoji: '🧼' },
-  { id: 'otros', emoji: '📦' },
+  ...SHOPPING_CATEGORY_ORDER.map((id) => ({ id, emoji: SHOPPING_CATEGORY_EMOJI[id] })),
 ];
 
 interface IconPickerProps {

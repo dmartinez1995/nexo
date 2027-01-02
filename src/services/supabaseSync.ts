@@ -1,3 +1,4 @@
+import { normalizeShoppingCategory } from '../data/shoppingCategories';
 import type {
   BucketCategory,
   BucketItem,
@@ -542,7 +543,7 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
     id: s.client_id,
     name: s.name,
     emoji: s.emoji,
-    category: s.category,
+    category: normalizeShoppingCategory(s.category),
     note: s.note ?? '',
     inCart: s.in_cart,
     addedBy: s.added_by,
@@ -1631,7 +1632,7 @@ export async function migrateLocalStateToCloud(
         client_id: s.id,
         name: s.name,
         emoji: s.emoji,
-        category: s.category,
+        category: normalizeShoppingCategory(s.category),
         note: s.note,
         in_cart: s.inCart,
         added_by: s.addedBy,

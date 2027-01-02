@@ -1,9 +1,11 @@
 import { createInitialState } from '../data/mockData';
+import { normalizeShoppingCategory } from '../data/shoppingCategories';
 import type { Locale, NexoState, QuestionAnswer } from '../types/nexo';
 import { normalizeJointAccount } from '../utils/finance';
 
 export const STORAGE_KEY = 'nexo_state_v1';
 const CYCLE_SHARE_MIGRATION_KEY = 'nexo_v7_cycle_share_migrated';
+const CATALOG_V3_MIGRATION_KEY = 'nexo_catalog_v3_migrated';
 
 const LEGACY_QUESTION_ID_MAP: Record<string, string> = {
   'q-coffee-drink': 'q-coffee-order',
@@ -192,7 +194,27 @@ export function normalizeState(raw: unknown): NexoState {
       A: moodA,
       B: moodB,
     },
-    shopping: Array.isArray(raw.shopping) ? (raw.shopping as NexoState['shopping']) : fallback.shopping,
+    shopping: (() => {
+      const rawList = Array.isArray(raw.shopping)
+        ? (raw.shopping as NexoState['shopping'])
+        : fallback.shopping;
+      let shouldCleanLegacy = false;
+      try {
+        if (typeof window !== 'undefined' && !window.localStorage.getItem(CATALOG_V3_MIGRATION_KEY)) {
+          shouldCleanLegacy = true;
+          window.localStorage.setItem(CATALOG_V3_MIGRATION_KEY, '1');
+        }
+      } catch {
+        // ignore storage errors
+      }
+      const cleaned = shouldCleanLegacy
+        ? rawList.filter((item) => item.inCart || !item.id.startsWith('shop-'))
+        : rawList;
+      return cleaned.map((item) => ({
+        ...item,
+        category: normalizeShoppingCategory(item.category),
+      }));
+    })(),
     expenses: Array.isArray(raw.expenses) ? (raw.expenses as NexoState['expenses']) : fallback.expenses,
     recurringExpenses: Array.isArray(raw.recurringExpenses)
       ? (raw.recurringExpenses as NexoState['recurringExpenses'])
