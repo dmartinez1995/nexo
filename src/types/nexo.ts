@@ -394,7 +394,9 @@ export interface CycleDailyLog {
 export interface CyclePeriodRecord {
   id: string;
   startDate: string; // YYYY-MM-DD
-  lengthDays?: number;
+  lengthDays?: number; // Duración del ciclo completo (15..60)
+  endDate?: string; // YYYY-MM-DD (último día de sangrado)
+  periodDays?: number; // Duración real del sangrado (1..15)
 }
 
 export interface CyclePrivacy {

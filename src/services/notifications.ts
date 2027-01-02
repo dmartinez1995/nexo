@@ -119,3 +119,63 @@ export async function sendLocalNotification(
     return false;
   }
 }
+
+export const PERIOD_CHECKIN_NOTIFICATION_ID = 904210;
+
+export async function cancelPeriodEndReminderNative(): Promise<void> {
+  if (!isNativeApp()) return;
+  try {
+    await LocalNotifications.cancel({
+      notifications: [{ id: PERIOD_CHECKIN_NOTIFICATION_ID }],
+    });
+  } catch {
+    // Ignore cancellation failures when no notification is pending
+  }
+}
+
+/**
+ * Programa una notificación local nativa en Android a las 10:00 (hora local) de `fireDateISO`
+ * (YYYY-MM-DD). No solicita permisos de forma intrusiva en segundo plano.
+ */
+export async function schedulePeriodEndReminderNative(
+  fireDateISO: string,
+  title: string,
+  body: string
+): Promise<boolean> {
+  if (!isNativeApp()) return false;
+  try {
+    const perm = await LocalNotifications.checkPermissions();
+    if (perm.display !== 'granted') return false;
+
+    const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(fireDateISO);
+    if (!match) return false;
+    const fireAt = new Date(
+      Number(match[1]),
+      Number(match[2]) - 1,
+      Number(match[3]),
+      10,
+      0,
+      0,
+      0
+    );
+    if (Number.isNaN(fireAt.getTime()) || fireAt.getTime() <= Date.now() + 5000) {
+      return false;
+    }
+
+    await cancelPeriodEndReminderNative();
+    await LocalNotifications.schedule({
+      notifications: [
+        {
+          id: PERIOD_CHECKIN_NOTIFICATION_ID,
+          title,
+          body,
+          schedule: { at: fireAt },
+        },
+      ],
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+

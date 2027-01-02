@@ -273,6 +273,62 @@ try {
   assert.equal(matcher.suggestProductMeta('Servilletas').emoji, 'svg:servilletas');
   assert.equal(matcher.suggestProductMeta('Queso manchego').emoji, 'svg:queso-manchego');
 
+  // 11. Adaptive period length, early period end & check-in reminder
+  const cycleMod = await server.ssrLoadModule('/src/utils/cycle.ts');
+  const adaptiveCycle = {
+    enabled: true,
+    stage: 'regular',
+    ownerId: 'B',
+    lastPeriodStart: '2026-12-27',
+    cycleLength: 28,
+    periodLength: 5,
+    privacy: { shareSymptoms: true, shareNotes: false },
+    dailyLogs: {},
+    periodHistory: [
+      { id: 'p1', startDate: '2026-10-04', endDate: '2026-10-07', periodDays: 4 },
+      { id: 'p2', startDate: '2026-11-01', endDate: '2026-11-03', periodDays: 3 },
+      { id: 'p3', startDate: '2026-11-29', endDate: '2026-12-02', periodDays: 4 },
+      { id: 'p4', startDate: '2026-12-27' },
+    ],
+  };
+  const autoPeriodLen = cycleMod.getEffectivePeriodLength(adaptiveCycle, new Date(2026, 11, 30));
+  assert.equal(autoPeriodLen, 4);
+
+  // Day 4 (Dec 30) while period still open with avg 4 => menstrual, no prompt yet
+  const statusOpen = cycleMod.calculateCycleStatus(adaptiveCycle, new Date(2026, 11, 30));
+  assert.equal(statusOpen.phase.id, 'menstrual');
+  const checkInDay4 = cycleMod.evaluatePeriodEndCheckIn(adaptiveCycle, new Date(2026, 11, 30));
+  assert.equal(checkInDay4.isPeriodOpen, true);
+  assert.equal(checkInDay4.shouldPromptEndCheckIn, false);
+  assert.equal(checkInDay4.nextReminderDateISO, '2026-12-31');
+
+  // Day 5 (Dec 31 = expectedDays + 1) with no update => prompt check-in
+  const checkInDay5 = cycleMod.evaluatePeriodEndCheckIn(adaptiveCycle, new Date(2026, 11, 31));
+  assert.equal(checkInDay5.shouldPromptEndCheckIn, true);
+
+  // Day 5 with explicit bleeding logged today => silence prompt until tomorrow
+  const stillBleedingCycle = {
+    ...adaptiveCycle,
+    dailyLogs: { '2026-12-31': { date: '2026-12-31', symptoms: [], note: '', isPeriodDay: true } },
+  };
+  const checkInBleeding = cycleMod.evaluatePeriodEndCheckIn(stillBleedingCycle, new Date(2026, 11, 31));
+  assert.equal(checkInBleeding.shouldPromptEndCheckIn, false);
+  assert.equal(checkInBleeding.nextReminderDateISO, '2027-01-01');
+
+  // Closed at day 3 (endDate = Dec 29) => day 4 transitions immediately to follicular & stops prompting
+  const closedEarlyCycle = {
+    ...adaptiveCycle,
+    periodHistory: [
+      ...adaptiveCycle.periodHistory.slice(0, 3),
+      { id: 'p4', startDate: '2026-12-27', endDate: '2026-12-29', periodDays: 3 },
+    ],
+  };
+  const statusClosed = cycleMod.calculateCycleStatus(closedEarlyCycle, new Date(2026, 11, 30));
+  assert.equal(statusClosed.phase.id, 'follicular');
+  const checkInClosed = cycleMod.evaluatePeriodEndCheckIn(closedEarlyCycle, new Date(2026, 11, 31));
+  assert.equal(checkInClosed.isPeriodOpen, false);
+  assert.equal(checkInClosed.shouldPromptEndCheckIn, false);
+
   console.log('NEXO_CORE_TESTS_PASSED', {
     redactions: cleaned.redactedCount,
     dedupTiers: deduped.map((d) => d.duplicateReason ?? 'new'),
@@ -284,6 +340,7 @@ try {
     recentSuggestions: sugList.length,
     catalogCount: catalogMod.DEFAULT_SHOPPING_CATALOG.length,
     svgCount: definedSvgs.size,
+    autoPeriodLen,
   });
 } finally {
   await server.close();

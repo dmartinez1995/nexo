@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import {
   Calendar,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -27,7 +28,9 @@ import {
   CYCLE_PHASE_GUIDE,
   CYCLE_PHASES,
   CYCLE_STAGE_META,
+  evaluatePeriodEndCheckIn,
   getCycleDayOverlay,
+  getEffectivePeriodLength,
   getSymptomMeta,
   getSymptomsForStage,
   isPeriodTrackingActive,
@@ -65,6 +68,7 @@ export function CycleModule() {
     updateIntimateConfig,
     setCycleDesireLevel,
     startPeriodToday,
+    endCurrentPeriod,
     addShoppingItem,
     pushToast,
   } = useNexo();
@@ -109,6 +113,8 @@ export function CycleModule() {
   const status = useMemo(() => calculateCycleStatus(cycle), [cycle]);
   const predictions = useMemo(() => predictNextCycles(cycle, 6), [cycle]);
   const patterns = useMemo(() => computeCyclePatterns(cycle), [cycle]);
+  const checkIn = useMemo(() => evaluatePeriodEndCheckIn(cycle), [cycle]);
+  const effectivePeriodLen = useMemo(() => getEffectivePeriodLength(cycle), [cycle]);
   const insights = useMemo(() => computeCycleInsights(cycle, locale), [cycle, locale]);
   const smartCoach = useMemo(() => computeSmartCycleCoach(cycle, locale), [cycle, locale]);
   const privacyLock = usePrivacyLock();
@@ -945,6 +951,45 @@ export function CycleModule() {
       ) : (
         /* VISTA PROPIETARIA (Ella): Resumen + Guía de fase + Flujo + Registro rápido */
         <div className="space-y-3">
+          {!isWellnessOnly && checkIn.shouldPromptEndCheckIn && (
+            <div
+              id="cycle-end-checkin-banner"
+              className="rounded-2xl border border-rose/35 bg-rose-soft/80 dark:bg-rose/15 dark:border-rose/40 p-3.5 space-y-2.5"
+            >
+              <div className="space-y-0.5">
+                <p className="text-[12.5px] font-bold text-rose dark:text-rose-light flex items-center gap-1.5">
+                  <span>🔔</span>
+                  <span>{isEn ? 'How is your period today?' : '¿Cómo va tu periodo hoy?'}</span>
+                </p>
+                <p className="text-[11.5px] text-ink dark:text-[#EFE9E2] leading-snug">
+                  {isEn
+                    ? `Your estimated ~${checkIn.expectedDays} bleeding days have passed with no update yet.`
+                    : `Se cumplieron los ~${checkIn.expectedDays} días que estima Nexo según tu historial y no hemos detectado cambios.`}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => endCurrentPeriod()}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-sage text-white text-[11.5px] font-bold shadow-xs active:scale-95 transition-transform"
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  <span>{isEn ? 'It already ended' : 'Ya dejó de venir'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!todayLog?.isPeriodDay) toggleCyclePeriodDay(todayISO);
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-white dark:bg-night-surface border border-rose/40 text-rose dark:text-rose-light text-[11.5px] font-bold active:scale-95 transition-transform"
+                >
+                  <span>🩸</span>
+                  <span>{isEn ? 'Still bleeding today' : 'Sigo con regla hoy'}</span>
+                </button>
+              </div>
+            </div>
+          )}
+
           {!isWellnessOnly && (
             <div className="rounded-2xl p-3.5 bg-cream dark:bg-night-elevated space-y-2.5">
               <p className="text-[12.5px] text-ink dark:text-[#E7E0D8] leading-relaxed">
@@ -959,14 +1004,39 @@ export function CycleModule() {
                   {isEn ? 'Phase guide today' : 'Guía de tu fase hoy'}
                   {guideOpen ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                 </button>
-                <button
-                  id="cycle-started-today-btn"
-                  type="button"
-                  onClick={startPeriodToday}
-                  className="shrink-0 px-3 py-1.5 rounded-xl bg-rose text-white text-[11.5px] font-bold active:scale-95 transition-transform"
-                >
-                  {t.inicio.startedToday}
-                </button>
+                <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                  {checkIn.isPeriodOpen ? (
+                    <button
+                      id="cycle-ended-today-btn"
+                      type="button"
+                      onClick={() => endCurrentPeriod()}
+                      className="shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-sage text-white text-[11.5px] font-bold shadow-xs active:scale-95 transition-transform"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      <span>{isEn ? 'Period ended' : 'Ya dejó de venir'}</span>
+                    </button>
+                  ) : checkIn.activeRecord?.endDate && checkIn.daysElapsed <= 12 ? (
+                    <span
+                      id="cycle-ended-badge"
+                      className="shrink-0 inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light text-[11px] font-bold tabular-nums"
+                    >
+                      <Check className="w-3 h-3" />
+                      <span>
+                        {isEn
+                          ? `Ended (${checkIn.activeRecord.periodDays ?? effectivePeriodLen}d)`
+                          : `Regla cerrada (${checkIn.activeRecord.periodDays ?? effectivePeriodLen}d)`}
+                      </span>
+                    </span>
+                  ) : null}
+                  <button
+                    id="cycle-started-today-btn"
+                    type="button"
+                    onClick={startPeriodToday}
+                    className="shrink-0 px-3 py-1.5 rounded-xl bg-rose text-white text-[11.5px] font-bold active:scale-95 transition-transform"
+                  >
+                    {t.inicio.startedToday}
+                  </button>
+                </div>
               </div>
               {guideOpen && (
                 <div className="pt-2 border-t border-line/60 dark:border-night-line space-y-2 text-[11.5px]">
@@ -1336,6 +1406,19 @@ export function CycleModule() {
                         )}
                       </span>
                     </div>
+                    <div className="flex items-center justify-between gap-2 text-[11.5px]">
+                      <span className="font-semibold text-ink-soft dark:text-[#B6ACA2]">
+                        {isEn ? 'Average bleeding' : 'Sangrado medio'}
+                      </span>
+                      <span className="font-bold text-rose dark:text-rose-light tabular-nums">
+                        ~{effectivePeriodLen} {t.inicio.daysWord}
+                        {patterns.isAutoPeriodLength && (
+                          <span className="ml-1.5 px-1.5 py-0.5 rounded-full bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light text-[9.5px] font-bold">
+                            {isEn ? 'auto' : 'auto'}
+                          </span>
+                        )}
+                      </span>
+                    </div>
                     <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
                       <span className="px-2 py-0.5 rounded-full bg-sage-soft dark:bg-sage/20 text-sage dark:text-sage-light font-bold">
                         {insights.regularityLabel}
@@ -1492,6 +1575,11 @@ export function CycleModule() {
                     onChange={(e) => setPeriodLenDraft(e.target.value)}
                     className="w-full h-11 px-3.5 rounded-2xl bg-white dark:bg-night-elevated border border-line dark:border-night-line text-[14px] font-bold text-ink dark:text-[#F4EFEA]"
                   />
+                  <p className="text-[10.5px] text-ink-soft dark:text-night-muted mt-1 leading-tight">
+                    {isEn
+                      ? 'Auto-adjusts from your recent ended periods.'
+                      : 'Se ajusta automáticamente según tus últimos periodos cerrados.'}
+                  </p>
                 </div>
               </div>
             </>

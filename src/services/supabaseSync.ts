@@ -277,6 +277,8 @@ export interface CyclePeriodRow {
   client_id: string;
   start_date: string;
   length_days: number | null;
+  end_date?: string | null;
+  period_days?: number | null;
 }
 
 export interface CyclePeriodDayRow {
@@ -719,6 +721,8 @@ export function assembleCloudState(bundle: CloudBundle, mySlot: UserId): NexoSta
       id: p.client_id,
       startDate: p.start_date,
       lengthDays: p.length_days ?? undefined,
+      endDate: p.end_date ?? undefined,
+      periodDays: p.period_days ?? undefined,
     }))
     .sort((a, b) => a.startDate.localeCompare(b.startDate));
 
@@ -1922,7 +1926,7 @@ export async function migrateLocalStateToCloud(
     }
 
     if (cyc.periodHistory.length > 0) {
-      await supabase
+      const { error: cpErr } = await supabase
         .from('cycle_periods')
         .upsert(
           cyc.periodHistory.map((p) => ({
@@ -1930,9 +1934,24 @@ export async function migrateLocalStateToCloud(
             client_id: p.id,
             start_date: p.startDate,
             length_days: p.lengthDays ?? null,
+            end_date: p.endDate ?? null,
+            period_days: p.periodDays ?? null,
           })),
           { onConflict: 'household_id,start_date' }
         );
+      if (cpErr && /end_date|period_days/i.test(cpErr.message ?? '')) {
+        await supabase
+          .from('cycle_periods')
+          .upsert(
+            cyc.periodHistory.map((p) => ({
+              household_id: householdId,
+              client_id: p.id,
+              start_date: p.startDate,
+              length_days: p.lengthDays ?? null,
+            })),
+            { onConflict: 'household_id,start_date' }
+          );
+      }
     }
 
     const logEntries = Object.values(cyc.dailyLogs);

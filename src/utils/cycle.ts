@@ -1,6 +1,7 @@
 import type {
   CycleConfig,
   CycleFlowLevel,
+  CyclePeriodRecord,
   CyclePhaseId,
   CycleStage,
   CycleSymptomId,
@@ -392,6 +393,200 @@ export function getEffectiveCycleLength(
   return Math.round(sum / recent.length);
 }
 
+function addDaysLocal(base: Date, days: number): Date {
+  return new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
+}
+
+export function addDaysISO(dateISO: string, days: number): string {
+  return formatLocalISO(addDaysLocal(parseLocalDate(dateISO), days));
+}
+
+function clampInt(value: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, Math.round(value)));
+}
+
+/**
+ * Extrae las duraciones reales de sangrado (2..10 días) de periodos completados:
+ * 1) `periodDays` o `endDate` explícito en `periodHistory`
+ * 2) Para periodos pasados (>= 12 días atrás) sin `endDate`, racha registrada con `isPeriodDay: true` en `dailyLogs` (>= 2 días).
+ */
+export function getCompletedPeriodDurations(
+  config: Pick<CycleConfig, 'lastPeriodStart' | 'periodHistory' | 'dailyLogs'>,
+  referenceDate: Date = getTodayLocal()
+): number[] {
+  const byStart = new Map<string, CyclePeriodRecord>();
+  for (const rec of config.periodHistory ?? []) {
+    if (rec?.startDate) {
+      byStart.set(rec.startDate, rec);
+    }
+  }
+  if (config.lastPeriodStart && !byStart.has(config.lastPeriodStart)) {
+    byStart.set(config.lastPeriodStart, {
+      id: `fallback-${config.lastPeriodStart}`,
+      startDate: config.lastPeriodStart,
+    });
+  }
+
+  const sorted = [...byStart.values()].sort((a, b) => a.startDate.localeCompare(b.startDate));
+  const dailyLogs = config.dailyLogs ?? {};
+  const durations: number[] = [];
+
+  for (const rec of sorted) {
+    const startDate = parseLocalDate(rec.startDate);
+    if (Number.isNaN(startDate.getTime())) continue;
+
+    if (typeof rec.periodDays === 'number' && Number.isFinite(rec.periodDays) && rec.periodDays >= 2 && rec.periodDays <= 10) {
+      durations.push(Math.round(rec.periodDays));
+      continue;
+    }
+
+    if (rec.endDate && rec.endDate >= rec.startDate) {
+      const span = diffDaysLocal(parseLocalDate(rec.endDate), startDate) + 1;
+      if (span >= 2 && span <= 10) {
+        durations.push(span);
+        continue;
+      }
+    }
+
+    // Inferencia conservadora para ciclos pasados (>= 12 días atrás) con días marcados manualmente
+    const ageDays = diffDaysLocal(referenceDate, startDate);
+    if (ageDays >= 12) {
+      let count = 0;
+      let lastOffset = -1;
+      for (let offset = 0; offset <= 10; offset++) {
+        const dISO = formatLocalISO(addDaysLocal(startDate, offset));
+        if (dailyLogs[dISO]?.isPeriodDay) {
+          count++;
+          lastOffset = offset;
+        }
+      }
+      if (count >= 2 && lastOffset >= 1) {
+        const inferred = lastOffset + 1;
+        if (inferred >= 2 && inferred <= 10) {
+          durations.push(inferred);
+        }
+      }
+    }
+  }
+
+  return durations;
+}
+
+/**
+ * Calcula la duración media efectiva del sangrado usando media ponderada por recencia
+ * de los últimos hasta 6 periodos completados (acotada entre 2 y 10 días).
+ */
+export function getEffectivePeriodLength(
+  config: Pick<CycleConfig, 'periodLength' | 'lastPeriodStart' | 'periodHistory' | 'dailyLogs'>,
+  referenceDate: Date = getTodayLocal()
+): number {
+  const fallback = clampInt(config.periodLength || 5, 2, 10);
+  const completed = getCompletedPeriodDurations(config, referenceDate).slice(-6);
+  if (completed.length === 0) return fallback;
+
+  let weightedSum = 0;
+  let totalWeight = 0;
+  for (let i = 0; i < completed.length; i++) {
+    const weight = 1 + i * 0.25;
+    weightedSum += completed[i] * weight;
+    totalWeight += weight;
+  }
+  return clampInt(weightedSum / totalWeight, 2, 10);
+}
+
+export interface PeriodEndCheckInStatus {
+  isPeriodOpen: boolean;
+  activeStartDate: string | null;
+  activeRecord: CyclePeriodRecord | null;
+  daysElapsed: number; // 1 = primer día de regla
+  expectedDays: number; // getEffectivePeriodLength
+  shouldPromptEndCheckIn: boolean;
+  nextReminderDateISO: string | null; // YYYY-MM-DD en que debe saltar el recordatorio
+}
+
+/**
+ * Evalúa si el periodo actual sigue abierto y si ya se cumplieron los días estimados
+ * de sangrado sin que se haya marcado fin ni registro de flujo hoy.
+ */
+export function evaluatePeriodEndCheckIn(
+  config: Pick<
+    CycleConfig,
+    'enabled' | 'stage' | 'lastPeriodStart' | 'periodLength' | 'periodHistory' | 'dailyLogs'
+  >,
+  referenceDate: Date = getTodayLocal()
+): PeriodEndCheckInStatus {
+  const expectedDays = getEffectivePeriodLength(config, referenceDate);
+  if (!config.enabled || !isPeriodTrackingActive(config.stage) || !config.lastPeriodStart) {
+    return {
+      isPeriodOpen: false,
+      activeStartDate: null,
+      activeRecord: null,
+      daysElapsed: 0,
+      expectedDays,
+      shouldPromptEndCheckIn: false,
+      nextReminderDateISO: null,
+    };
+  }
+
+  const todayISO = formatLocalISO(referenceDate);
+  const activeStartDate = config.lastPeriodStart;
+  const startDate = parseLocalDate(activeStartDate);
+  if (Number.isNaN(startDate.getTime()) || activeStartDate > todayISO) {
+    return {
+      isPeriodOpen: false,
+      activeStartDate: null,
+      activeRecord: null,
+      daysElapsed: 0,
+      expectedDays,
+      shouldPromptEndCheckIn: false,
+      nextReminderDateISO: null,
+    };
+  }
+
+  const daysElapsed = diffDaysLocal(referenceDate, startDate) + 1;
+  const activeRecord =
+    (config.periodHistory ?? []).find((p) => p.startDate === activeStartDate) ?? null;
+  const isPeriodOpen = !activeRecord?.endDate && daysElapsed >= 1 && daysElapsed <= 14;
+  const todayLog = config.dailyLogs?.[todayISO];
+  const shouldPromptEndCheckIn =
+    isPeriodOpen && daysElapsed >= expectedDays + 1 && !todayLog?.isPeriodDay;
+
+  let nextReminderDateISO: string | null = null;
+  if (isPeriodOpen) {
+    if (daysElapsed <= expectedDays) {
+      nextReminderDateISO = addDaysISO(activeStartDate, expectedDays);
+    } else if (todayLog?.isPeriodDay) {
+      nextReminderDateISO = addDaysISO(todayISO, 1);
+    } else {
+      nextReminderDateISO = todayISO;
+    }
+  }
+
+  return {
+    isPeriodOpen,
+    activeStartDate,
+    activeRecord,
+    daysElapsed,
+    expectedDays,
+    shouldPromptEndCheckIn,
+    nextReminderDateISO,
+  };
+}
+
+function getRecordBleedingDays(
+  rec: CyclePeriodRecord | undefined,
+  fallbackLen: number
+): number {
+  if (rec?.endDate && rec.startDate && rec.endDate >= rec.startDate) {
+    const span = diffDaysLocal(parseLocalDate(rec.endDate), parseLocalDate(rec.startDate)) + 1;
+    return clampInt(span, 1, 15);
+  }
+  if (typeof rec?.periodDays === 'number' && Number.isFinite(rec.periodDays) && rec.periodDays >= 1) {
+    return clampInt(rec.periodDays, 1, 15);
+  }
+  return fallbackLen;
+}
+
 /**
  * Determina día y fase del ciclo para cualquier fecha de referencia.
  */
@@ -409,14 +604,17 @@ export function getPhaseForDay(
 
 /**
  * Calcula día del ciclo, fase y días hasta el próximo periodo a partir de
- * `lastPeriodStart`, `cycleLength` y `periodLength`.
+ * `lastPeriodStart`, `cycleLength`, `periodLength` y el historial/cierre explícito del periodo.
  */
 export function calculateCycleStatus(
-  config: Pick<CycleConfig, 'lastPeriodStart' | 'cycleLength' | 'periodLength' | 'periodHistory'>,
+  config: Pick<
+    CycleConfig,
+    'lastPeriodStart' | 'cycleLength' | 'periodLength' | 'periodHistory' | 'dailyLogs'
+  >,
   referenceDate: Date = getTodayLocal()
 ): CycleStatus {
   const cycleLength = getEffectiveCycleLength(config);
-  const periodLength = Math.max(2, Math.min(10, Math.round(config.periodLength || 5)));
+  const effectivePeriodLength = getEffectivePeriodLength(config, referenceDate);
 
   const start = parseLocalDate(config.lastPeriodStart);
   const rawDiff = diffDaysLocal(referenceDate, start);
@@ -424,13 +622,24 @@ export function calculateCycleStatus(
   const zeroBasedDay = ((rawDiff % cycleLength) + cycleLength) % cycleLength;
   const dayOfCycle = zeroBasedDay + 1;
   const daysUntilNextPeriod = cycleLength - zeroBasedDay;
-  const ovulationDay = Math.max(periodLength + 3, cycleLength - 14);
-  const phaseId = getPhaseForDay(dayOfCycle, cycleLength, periodLength);
+
+  // Si el periodo actual ya tiene un `endDate` registrado, respetarlo para salir al instante de la fase menstrual
+  const isFirstCycleWindow = rawDiff >= 0 && rawDiff < cycleLength;
+  const activeRecord = (config.periodHistory ?? []).find(
+    (p) => p.startDate === config.lastPeriodStart
+  );
+  const phasePeriodLength =
+    isFirstCycleWindow && activeRecord?.endDate
+      ? getRecordBleedingDays(activeRecord, effectivePeriodLength)
+      : effectivePeriodLength;
+
+  const ovulationDay = Math.max(effectivePeriodLength + 3, cycleLength - 14);
+  const phaseId = getPhaseForDay(dayOfCycle, cycleLength, phasePeriodLength);
 
   return {
     dayOfCycle,
     cycleLength,
-    periodLength,
+    periodLength: effectivePeriodLength,
     daysUntilNextPeriod,
     progress: dayOfCycle / cycleLength,
     phase: CYCLE_PHASES[phaseId],
@@ -448,15 +657,14 @@ export interface PredictedCycleWindow {
   isCurrent: boolean;
 }
 
-function addDaysLocal(base: Date, days: number): Date {
-  return new Date(base.getFullYear(), base.getMonth(), base.getDate() + days);
-}
-
 /**
  * Predice las ventanas de periodo, ventana fértil y ovulación para los próximos `monthsAhead` meses.
  */
 export function predictNextCycles(
-  config: Pick<CycleConfig, 'stage' | 'lastPeriodStart' | 'cycleLength' | 'periodLength' | 'periodHistory'>,
+  config: Pick<
+    CycleConfig,
+    'stage' | 'lastPeriodStart' | 'cycleLength' | 'periodLength' | 'periodHistory' | 'dailyLogs'
+  >,
   monthsAhead = 6,
   referenceDate: Date = getTodayLocal()
 ): PredictedCycleWindow[] {
@@ -464,8 +672,11 @@ export function predictNextCycles(
     return [];
   }
   const cycleLength = getEffectiveCycleLength(config);
-  const periodLength = Math.max(2, Math.min(10, Math.round(config.periodLength || 5)));
+  const periodLength = getEffectivePeriodLength(config, referenceDate);
   const ovulationOffset = Math.max(periodLength + 2, cycleLength - 15); // 0-indexed offset desde startDate
+  const activeRecord = (config.periodHistory ?? []).find(
+    (p) => p.startDate === config.lastPeriodStart
+  );
 
   const lastStart = parseLocalDate(config.lastPeriodStart);
   const horizonDays = monthsAhead * 31;
@@ -475,7 +686,11 @@ export function predictNextCycles(
   for (let i = 0; i < 12; i++) {
     const start = addDaysLocal(lastStart, i * cycleLength);
     if (start > horizonDate) break;
-    const end = addDaysLocal(start, periodLength - 1);
+    const windowPeriodLen =
+      i === 0 && activeRecord?.endDate
+        ? getRecordBleedingDays(activeRecord, periodLength)
+        : periodLength;
+    const end = addDaysLocal(start, windowPeriodLen - 1);
     const ovulation = addDaysLocal(start, ovulationOffset);
     const fertileStart = addDaysLocal(ovulation, -4);
     const fertileEnd = addDaysLocal(ovulation, 1);
@@ -519,22 +734,36 @@ export function getCycleDayOverlay(
   }
 
   const history = config.periodHistory ?? [];
-  const periodLength = Math.max(2, Math.min(10, Math.round(config.periodLength || 5)));
+  const today = getTodayLocal();
+  const todayISO = formatLocalISO(today);
+  const periodLength = getEffectivePeriodLength(config, today);
   const target = parseLocalDate(dateISO);
 
-  // Revisar si cae en un periodo real registrado en periodHistory o en el actual lastPeriodStart
-  const actualStarts = [config.lastPeriodStart, ...history.map((h) => h.startDate)];
-  for (const s of actualStarts) {
-    const diff = diffDaysLocal(target, parseLocalDate(s));
-    if (diff >= 0 && diff < periodLength && dateISO <= formatLocalISO(getTodayLocal())) {
-      return 'period_actual';
+  // Construir mapa de inicios reales -> registro (para respetar endDate explícito)
+  const recordByStart = new Map<string, CyclePeriodRecord | undefined>();
+  if (config.lastPeriodStart) {
+    recordByStart.set(config.lastPeriodStart, undefined);
+  }
+  for (const h of history) {
+    if (h?.startDate) recordByStart.set(h.startDate, h);
+  }
+
+  const explicitNotPeriod = log?.isPeriodDay === false;
+  if (!explicitNotPeriod) {
+    for (const [startISO, rec] of recordByStart.entries()) {
+      const recDays = getRecordBleedingDays(rec, periodLength);
+      const diff = diffDaysLocal(target, parseLocalDate(startISO));
+      if (diff >= 0 && diff < recDays && dateISO <= todayISO) {
+        return 'period_actual';
+      }
     }
   }
 
-  const wins = predictions ?? predictNextCycles(config, 7);
+  const wins = predictions ?? predictNextCycles(config, 7, today);
   for (const w of wins) {
     if (dateISO >= w.periodStart && dateISO <= w.periodEnd) {
-      return w.isCurrent && dateISO <= formatLocalISO(getTodayLocal())
+      if (explicitNotPeriod) continue;
+      return w.isCurrent && dateISO <= todayISO
         ? 'period_actual'
         : 'period_predicted';
     }
@@ -606,18 +835,21 @@ export function computeWellnessSymptomCounts(
 
 export interface CyclePatternSummary {
   averageCycleLength: number;
+  averagePeriodDays: number;
+  isAutoPeriodLength: boolean;
   recordedCyclesCount: number;
   topSymptomsByPhase: Record<CyclePhaseId, { id: CycleSymptomId; count: number }[]>;
 }
 
 /**
- * Resume la duración media de los ciclos y los 3 síntomas más frecuentes en cada fase.
+ * Resume la duración media de los ciclos, la media automática del sangrado y los 3 síntomas más frecuentes en cada fase.
  */
 export function computeCyclePatterns(
   config: Pick<CycleConfig, 'lastPeriodStart' | 'cycleLength' | 'periodLength' | 'dailyLogs' | 'periodHistory'>
 ): CyclePatternSummary {
   const averageCycleLength = getEffectiveCycleLength(config);
-  const periodLength = Math.max(2, Math.min(10, Math.round(config.periodLength || 5)));
+  const completedDurations = getCompletedPeriodDurations(config);
+  const periodLength = getEffectivePeriodLength(config);
   const start = parseLocalDate(config.lastPeriodStart);
 
   const counts: Record<CyclePhaseId, Partial<Record<CycleSymptomId, number>>> = {
@@ -649,6 +881,8 @@ export function computeCyclePatterns(
 
   return {
     averageCycleLength,
+    averagePeriodDays: periodLength,
+    isAutoPeriodLength: completedDurations.length > 0,
     recordedCyclesCount: (config.periodHistory ?? []).length,
     topSymptomsByPhase: {
       menstrual: pickTop3(counts.menstrual),

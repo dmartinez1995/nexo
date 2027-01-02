@@ -213,6 +213,7 @@ export interface NexoContextValue {
   updateIntimateConfig: (patch: Partial<IntimateConfig>) => void;
   setCycleDesireLevel: (dateISO: string, desireLevel: IntimateDesireLevel | undefined) => void;
   startPeriodToday: () => void;
+  endCurrentPeriod: (endDateISO?: string) => void;
   updateHousehold: (patch: Partial<HouseholdProfile>) => void;
   toggleCareTaskToday: (id: string) => void;
   addCareTask: (input: Omit<CareTask, 'id'>) => void;

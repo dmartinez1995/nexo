@@ -34,12 +34,23 @@ import {
   subscribeHouseholdRealtime,
 } from '../services/supabaseSync';
 import { generateInviteCode, hashPassword, normalizeEmail, validatePassword } from '../utils/auth';
-import { addIntervalLocal, formatLocalISO, parseLocalDate, resolveDateRecurrence } from '../utils/dates';
+import { addIntervalLocal, diffDaysLocal, formatLocalISO, parseLocalDate, resolveDateRecurrence } from '../utils/dates';
 import { calculateAvgIntervalDays } from '../utils/shoppingSuggestions';
 import { advanceDueDate } from '../utils/finance';
 import { computeLoanSummary } from '../utils/loans';
 import { sanitizeFinanceText } from '../utils/privacySanitizer';
 import { lockSessionNow } from '../utils/privacyLock';
+import {
+  addDaysISO,
+  evaluatePeriodEndCheckIn,
+  getEffectivePeriodLength,
+  isPeriodTrackingActive,
+} from '../utils/cycle';
+import {
+  cancelPeriodEndReminderNative,
+  schedulePeriodEndReminderNative,
+  sendLocalNotification,
+} from '../services/notifications';
 import { createInitialState } from '../data/mockData';
 import {
   NexoContext,
@@ -170,6 +181,15 @@ type Action =
       desireLevel: IntimateDesireLevel | undefined;
     }
   | { type: 'START_PERIOD_TODAY'; dateISO: string; recordId: string }
+  | {
+      type: 'END_CURRENT_PERIOD';
+      startDateISO: string;
+      endDateISO: string;
+      todayISO: string;
+      recordId: string;
+      periodDays: number;
+      nextPeriodLength: number;
+    }
   | { type: 'UPDATE_HOUSEHOLD'; patch: Partial<HouseholdProfile> }
   | { type: 'TOGGLE_CARE_TASK'; id: string; dateISO: string; userId: UserId }
   | { type: 'ADD_CARE_TASK'; task: CareTask }
@@ -728,7 +748,11 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
       const history = state.settings.cycle.periodHistory ?? [];
       const alreadyLogged = history.some((h) => h.startDate === action.dateISO);
       const nextHistory = alreadyLogged
-        ? history
+        ? history.map((h) =>
+            h.startDate === action.dateISO
+              ? { ...h, endDate: undefined, periodDays: undefined }
+              : h
+          )
         : [...history, { id: action.recordId, startDate: action.dateISO }].sort((a, b) =>
             a.startDate.localeCompare(b.startDate)
           );
@@ -749,6 +773,58 @@ function nexoReducer(state: NexoState, action: Action): NexoState {
               ...state.settings.cycle.dailyLogs,
               [action.dateISO]: { ...existing, isPeriodDay: true },
             },
+          },
+        },
+      };
+    }
+
+    case 'END_CURRENT_PERIOD': {
+      const history = state.settings.cycle.periodHistory ?? [];
+      const hasMatch = history.some((h) => h.startDate === action.startDateISO);
+      const nextHistory = hasMatch
+        ? history.map((h) =>
+            h.startDate === action.startDateISO
+              ? { ...h, endDate: action.endDateISO, periodDays: action.periodDays }
+              : h
+          )
+        : [
+            ...history,
+            {
+              id: action.recordId,
+              startDate: action.startDateISO,
+              endDate: action.endDateISO,
+              periodDays: action.periodDays,
+            },
+          ].sort((a, b) => a.startDate.localeCompare(b.startDate));
+
+      const nextLogs = { ...state.settings.cycle.dailyLogs };
+      // Asegurar que los días entre inicio y fin queden marcados como sangrado
+      const spanDays = Math.min(14, Math.max(0, action.periodDays - 1));
+      for (let i = 0; i <= spanDays; i++) {
+        const dISO = addDaysISO(action.startDateISO, i);
+        if (dISO > action.endDateISO) break;
+        const prev = nextLogs[dISO] ?? { date: dISO, symptoms: [], note: '' };
+        nextLogs[dISO] = { ...prev, isPeriodDay: true };
+      }
+      // Si el último día de sangrado fue antes de hoy, hoy ya está limpia
+      if (action.endDateISO < action.todayISO) {
+        const prevToday = nextLogs[action.todayISO] ?? {
+          date: action.todayISO,
+          symptoms: [],
+          note: '',
+        };
+        nextLogs[action.todayISO] = { ...prevToday, isPeriodDay: false, flowLevel: undefined };
+      }
+
+      return {
+        ...state,
+        settings: {
+          ...state.settings,
+          cycle: {
+            ...state.settings.cycle,
+            periodLength: action.nextPeriodLength,
+            periodHistory: nextHistory,
+            dailyLogs: nextLogs,
           },
         },
       };
@@ -3211,7 +3287,8 @@ export function NexoProvider({ children }: { children: ReactNode }) {
 
   const toggleCyclePeriodDay = useCallback(
     (dateISO: string) => {
-      const existing = stateRef.current.settings.cycle.dailyLogs[dateISO];
+      const cycle = stateRef.current.settings.cycle;
+      const existing = cycle.dailyLogs[dateISO];
       const nextVal = !existing?.isPeriodDay;
       dispatch({ type: 'TOGGLE_CYCLE_PERIOD_DAY', dateISO });
       syncOp('UPSERT_CYCLE_PERIOD_DAY', {
@@ -3219,6 +3296,23 @@ export function NexoProvider({ children }: { children: ReactNode }) {
         is_period_day: nextVal,
         flow_level: nextVal ? (existing?.flowLevel ?? null) : null,
       });
+
+      const nextLogs = {
+        ...cycle.dailyLogs,
+        [dateISO]: {
+          ...(existing ?? { date: dateISO, symptoms: [], note: '' }),
+          isPeriodDay: nextVal,
+          flowLevel: nextVal ? existing?.flowLevel : undefined,
+        },
+      };
+      const autoPeriodLen = getEffectivePeriodLength({
+        ...cycle,
+        dailyLogs: nextLogs,
+      });
+      if (autoPeriodLen !== cycle.periodLength) {
+        dispatch({ type: 'UPDATE_CYCLE', patch: { periodLength: autoPeriodLen } });
+        syncOp('UPDATE_CYCLE_CONFIG', { period_length: autoPeriodLen });
+      }
     },
     [syncOp]
   );
@@ -3279,13 +3373,162 @@ export function NexoProvider({ children }: { children: ReactNode }) {
 
   const startPeriodToday = useCallback(() => {
     const todayISO = formatLocalISO(new Date());
-    const recordId = createId('ph');
+    const cycle = stateRef.current.settings.cycle;
+    const existingRec = (cycle.periodHistory ?? []).find((h) => h.startDate === todayISO);
+    const recordId = existingRec?.id ?? createId('ph');
     dispatch({ type: 'START_PERIOD_TODAY', dateISO: todayISO, recordId });
     syncOp('UPDATE_CYCLE_CONFIG', { last_period_start: todayISO });
-    syncOp('UPSERT_CYCLE_PERIOD', { client_id: recordId, start_date: todayISO });
+    syncOp('UPSERT_CYCLE_PERIOD', {
+      client_id: recordId,
+      start_date: todayISO,
+      length_days: existingRec?.lengthDays ?? null,
+      end_date: null,
+      period_days: null,
+    });
     syncOp('UPSERT_CYCLE_PERIOD_DAY', { log_date: todayISO, is_period_day: true });
     pushToast(t.inicio.startedToday, { emoji: '🌙', tone: 'success' });
   }, [pushToast, syncOp, t.inicio.startedToday]);
+
+  const endCurrentPeriod = useCallback(
+    (endDateISO?: string) => {
+      const cycle = stateRef.current.settings.cycle;
+      const activeStart = cycle.lastPeriodStart;
+      if (!activeStart) return;
+
+      const todayISO = formatLocalISO(new Date());
+      const yesterdayISO = addDaysISO(todayISO, -1);
+
+      let resolvedEndDate = endDateISO;
+      if (!resolvedEndDate) {
+        const hasFlowToday = Boolean(cycle.dailyLogs?.[todayISO]?.flowLevel);
+        resolvedEndDate = todayISO > activeStart && !hasFlowToday ? yesterdayISO : todayISO;
+      }
+      if (resolvedEndDate < activeStart) resolvedEndDate = activeStart;
+      if (resolvedEndDate > todayISO) resolvedEndDate = todayISO;
+
+      const periodDays = Math.max(
+        1,
+        Math.min(15, diffDaysLocal(parseLocalDate(resolvedEndDate), parseLocalDate(activeStart)) + 1)
+      );
+
+      const history = cycle.periodHistory ?? [];
+      const existingRec = history.find((h) => h.startDate === activeStart);
+      const recordId = existingRec?.id ?? createId('ph');
+      const draftHistory = existingRec
+        ? history.map((h) =>
+            h.startDate === activeStart ? { ...h, endDate: resolvedEndDate, periodDays } : h
+          )
+        : [
+            ...history,
+            { id: recordId, startDate: activeStart, endDate: resolvedEndDate, periodDays },
+          ];
+      const nextPeriodLength = getEffectivePeriodLength({
+        ...cycle,
+        periodHistory: draftHistory,
+      });
+
+      dispatch({
+        type: 'END_CURRENT_PERIOD',
+        startDateISO: activeStart,
+        endDateISO: resolvedEndDate,
+        todayISO,
+        recordId,
+        periodDays,
+        nextPeriodLength,
+      });
+
+      syncOp('UPSERT_CYCLE_PERIOD', {
+        client_id: recordId,
+        start_date: activeStart,
+        length_days: existingRec?.lengthDays ?? null,
+        end_date: resolvedEndDate,
+        period_days: periodDays,
+      });
+      syncOp('UPDATE_CYCLE_CONFIG', { period_length: nextPeriodLength });
+
+      const spanDays = Math.min(14, Math.max(0, periodDays - 1));
+      for (let i = 0; i <= spanDays; i++) {
+        const dISO = addDaysISO(activeStart, i);
+        if (dISO > resolvedEndDate) break;
+        const prev = cycle.dailyLogs?.[dISO];
+        syncOp('UPSERT_CYCLE_PERIOD_DAY', {
+          log_date: dISO,
+          is_period_day: true,
+          flow_level: prev?.flowLevel ?? null,
+        });
+      }
+      if (resolvedEndDate < todayISO) {
+        syncOp('UPSERT_CYCLE_PERIOD_DAY', {
+          log_date: todayISO,
+          is_period_day: false,
+          flow_level: null,
+        });
+      }
+
+      void cancelPeriodEndReminderNative();
+      const isEn = stateRef.current.settings.locale === 'en';
+      pushToast(
+        isEn
+          ? `Period ended (${periodDays}d) · Avg updated to ${nextPeriodLength}d`
+          : `Periodo cerrado (${periodDays} ${periodDays === 1 ? 'día' : 'días'}) · Media ajustada a ${nextPeriodLength} días`,
+        { emoji: '✅', tone: 'success' }
+      );
+    },
+    [pushToast, syncOp]
+  );
+
+  // Recordatorio automático (Android nativo + Web/PWA local deduplicado) cuando se cumplen los días estimados de sangrado
+  useEffect(() => {
+    const cycle = state.settings.cycle;
+    const notif = state.settings.notifications;
+    const isOwner = state.activeUserId === cycle.ownerId;
+    if (!isOwner || !cycle.enabled || !isPeriodTrackingActive(cycle.stage) || !notif.enabled || !notif.cycleAlerts) {
+      void cancelPeriodEndReminderNative();
+      return;
+    }
+
+    const checkIn = evaluatePeriodEndCheckIn(cycle);
+    const isEn = state.settings.locale === 'en';
+    if (!checkIn.isPeriodOpen) {
+      void cancelPeriodEndReminderNative();
+      return;
+    }
+
+    if (checkIn.nextReminderDateISO) {
+      void schedulePeriodEndReminderNative(
+        checkIn.nextReminderDateISO,
+        isEn ? 'Nexo · How is your period?' : 'Nexo · ¿Cómo va tu periodo?',
+        isEn
+          ? `Based on your ~${checkIn.expectedDays}-day average, your period may be ending. Tap to update.`
+          : `Según tu media de ~${checkIn.expectedDays} días, tu regla podría haber terminado. Toca para confirmar cómo sigues.`
+      );
+    }
+
+    if (checkIn.shouldPromptEndCheckIn && checkIn.activeStartDate) {
+      const todayISO = formatLocalISO(new Date());
+      const dedupKey = `${checkIn.activeStartDate}:${todayISO}`;
+      const storageKey = 'nexo_period_end_reminder_v1';
+      try {
+        if (window.localStorage.getItem(storageKey) !== dedupKey) {
+          window.localStorage.setItem(storageKey, dedupKey);
+          void sendLocalNotification(
+            isEn ? 'Nexo · How is your period?' : 'Nexo · ¿Cómo va tu periodo?',
+            isEn
+              ? `Your usual ~${checkIn.expectedDays} days have passed with no update. Mark whether it ended or if you are still bleeding.`
+              : `Ya pasaron tus ~${checkIn.expectedDays} días habituales de sangrado sin cambios. Entra para marcar si ya terminó o si sigues con regla.`,
+            'nexo-period-checkin'
+          );
+        }
+      } catch {
+        // Ignore storage errors in restricted webviews
+      }
+    }
+  }, [
+    state.activeUserId,
+    state.settings.cycle,
+    state.settings.locale,
+    state.settings.notifications,
+  ]);
 
   const updateHousehold = useCallback(
     (patch: Partial<HouseholdProfile>) => {
@@ -3649,6 +3892,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       updateIntimateConfig,
       setCycleDesireLevel,
       startPeriodToday,
+      endCurrentPeriod,
       updateHousehold,
       toggleCareTaskToday,
       addCareTask,
@@ -3752,6 +3996,7 @@ export function NexoProvider({ children }: { children: ReactNode }) {
       updateIntimateConfig,
       setCycleDesireLevel,
       startPeriodToday,
+      endCurrentPeriod,
       updateHousehold,
       toggleCareTaskToday,
       addCareTask,
